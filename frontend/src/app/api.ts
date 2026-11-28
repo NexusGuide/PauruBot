@@ -36,6 +36,8 @@ export interface Me {
   partner_apply?: boolean;
   /** The shop shows a reseller badge next to the customer's name (0.1.2). */
   reseller_badge?: boolean;
+  /** USDT/TRX in Toman when the shop turns the ticker on. */
+  rates?: { usdt: number; trx: number } | null;
   trial: {
     available: boolean;
     reason: string | null;

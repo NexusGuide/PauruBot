@@ -256,6 +256,8 @@ SPECS: dict[str, Spec] = {
     "trx_rate": Spec(int, 0, "crypto"),
     "ton_rate": Spec(int, 0, "crypto"),
     "fx_markup_percent": Spec(int, 0, "crypto"),
+    # Show the live USDT/TRX rates as a small ticker in the Mini App (Foxima parity).
+    "fx_ticker_enabled": Spec(bool, False, "crypto"),
     # service lifecycle
     "renew_resets_usage": Spec(bool, True, "services"),
     "renew_mode": Spec(str, "", "services"),  # "" follows renew_resets_usage (SVC-13)

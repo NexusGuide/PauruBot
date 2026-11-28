@@ -351,6 +351,11 @@ async def me(ctx: WebApp) -> dict[str, Any]:
         },
         "partner_apply": ctx.shop.parent_id is None,
         "reseller_badge": bool(cfg.get("show_reseller_badge") and customer.is_reseller),
+        "rates": (
+            {"usdt": int(cfg["usdt_rate"]), "trx": int(cfg["trx_rate"])}
+            if cfg.get("fx_ticker_enabled") and (cfg["usdt_rate"] or cfg["trx_rate"])
+            else None
+        ),
         "trial": {
             "available": trial_reason is None,
             "reason": trial_reason,

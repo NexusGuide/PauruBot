@@ -250,6 +250,7 @@ Each shop's settings, changed in the admin panel under Settings (appearance ones
 | `trx_rate` | int | 0 | Manual TRX rate (Toman) |
 | `ton_rate` | int | 0 | Manual TON rate (Toman) |
 | `fx_markup_percent` | int | 0 | Markup on the rate (%). Covers price swings and fees |
+| `fx_ticker_enabled` | bool | false | USDT/TRX ticker in the Mini App |
 
 ## Services
 

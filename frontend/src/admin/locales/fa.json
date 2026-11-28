@@ -2957,5 +2957,6 @@
   "settings_group_foxima": "هم‌ترازی فاکسیما",
   "setting_child_bot_default_features": "قابلیت‌های پیش‌فرض ربات‌های فرزند",
   "setting_child_bot_features": "بازنویسی قابلیت‌های ربات فرزند",
-  "setting_usage_coefficient": "ضریب مصرف (۱ = دقیق)"
+  "setting_usage_coefficient": "ضریب مصرف (۱ = دقیق)",
+  "setting_fx_ticker_enabled": "تیکر USDT/TRX در مینی‌اپ"
 }

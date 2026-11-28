@@ -133,6 +133,17 @@ function HomeBody() {
         </div>
       </header>
 
+      {me.rates && (
+        <div className="app-note mb-3 flex flex-wrap items-center gap-4 text-xs" dir="ltr">
+          <span>
+            USDT <b className="num">{money(me.rates.usdt, locale)}</b>
+          </span>
+          <span>
+            TRX <b className="num">{money(me.rates.trx, locale)}</b>
+          </span>
+        </div>
+      )}
+
       {me.maintenance && (
         <p className="app-brand-notice" role="status">
           {t("shop_maintenance")}
