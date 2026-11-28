@@ -29,10 +29,15 @@ router = Router(name="shop")
 
 async def priced(session: AsyncSession, plans: list[Plan], customer: Customer) -> list[tuple[Plan, int]]:
     from paurubot.core import resale
+    from paurubot.core import settings as shop_settings
+    from paurubot.core.panel_pricing import fx_base_price
 
+    cfg = await shop_settings.load(session, customer.shop_id)
     out = []
     for plan in plans:
         listed = await resale.list_price(session, plan, customer.shop_id)
+        if listed == plan.price:
+            listed = fx_base_price(cfg, plan)
         out.append((plan, (await pricing.plan_quote(session, customer, plan.id, listed)).amount))
     return out
 

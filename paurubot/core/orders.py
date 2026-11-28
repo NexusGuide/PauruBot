@@ -16,6 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from paurubot.core import catalog, pricing, resellers
 from paurubot.core import settings as shop_settings
+from paurubot.core.panel_pricing import fx_base_price
 from paurubot.db.base import affected, utcnow
 from paurubot.db.models import (
     Customer,
@@ -242,6 +243,11 @@ def custom_price(cfg: dict[str, Any], gb: int, days: int) -> int:
         limits["min_days"] <= days <= limits["max_days"]
     ):
         raise OrderError("custom_out_of_range", **limits)
+    from paurubot.core.panel_pricing import custom_duration_price
+
+    tariff = custom_duration_price(cfg, days=days, gb=gb)
+    if tariff is not None:
+        return pricing.round_price(int(cfg["custom_base_price"]) + tariff)
     return pricing.round_price(
         int(cfg["custom_base_price"]) + gb * int(cfg["custom_gb_price"]) + days * int(cfg["custom_day_price"])
     )
@@ -433,7 +439,7 @@ async def _draft(
 
             if (await stock.counts(session, [plan.id]))[plan.id][stock.AVAILABLE] < 1:
                 raise OrderError("out_of_stock")
-        return Draft(kind, plan, None, params, plan.price)
+        return Draft(kind, plan, None, params, fx_base_price(cfg, plan))
     if kind == OrderKind.RENEW:
         assert service is not None
         if service.panel is not None and (service.panel.options or {}).get("allow_renewals") is False:
@@ -441,7 +447,7 @@ async def _draft(
         if plan is None or not plan.renewable or plan.delivery == "stock":
             raise OrderError("plan_unavailable")
         await _check_plan_matches_service(session, plan, service)
-        return Draft(kind, plan, service, params, plan.price)
+        return Draft(kind, plan, service, params, fx_base_price(cfg, plan))
     if kind in {OrderKind.EXTRA_VOLUME, OrderKind.EXTRA_DAYS} and package is not None:
         # A ready-made package (ClockBot parity): its own amount and price, when extras are on.
         assert service is not None

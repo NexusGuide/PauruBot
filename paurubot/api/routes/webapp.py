@@ -217,8 +217,12 @@ def _extras(service: Service, cfg: dict[str, Any] | None) -> dict[str, Any] | No
 
 async def _priced_view(ctx: Any, plan: Plan) -> dict[str, Any]:
     from paurubot.core import resale
+    from paurubot.core import settings as shop_settings
+    from paurubot.core.panel_pricing import fx_base_price
 
     listed = await resale.list_price(ctx.session, plan, ctx.shop.id)
+    if listed == plan.price:
+        listed = fx_base_price(await shop_settings.load(ctx.session, ctx.shop.id), plan)
     view = plan_view(plan, (await pricing.plan_quote(ctx.session, ctx.customer, plan.id, listed)).amount)
     view["base_price"] = listed
     return view
