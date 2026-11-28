@@ -887,6 +887,7 @@
   "check_payment_now": "Check payment status",
   "payment_rechecked": "Payment status refreshed.",
   "partner_title": "Partner bot",
+  "reseller_badge": "Reseller",
   "partner_entry_hint": "Run your own bot on our panels",
   "partner_intro": "Apply first: the shop reviews your request. Once approved you send the bot token from @BotFather and a title, and the bot is created for you. The token goes to the shop only and is never shown here.",
   "partner_contact": "How to reach you",

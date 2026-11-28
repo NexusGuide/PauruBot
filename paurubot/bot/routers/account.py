@@ -133,6 +133,9 @@ async def referral(
     username = shop.bot_username or (await bot.me()).username
     link = f"https://t.me/{username}?start=ref_{customer.telegram_id}"
     text, markup = await referral_screen(session, customer, t, cfg, link)
+    banner = str(cfg.get("referral_banner_text") or "").strip()
+    if banner:
+        text = f"{text}\n\n{banner}"
     await message.answer(text, reply_markup=markup, disable_web_page_preview=True)
 
 

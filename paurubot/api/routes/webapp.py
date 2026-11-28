@@ -350,6 +350,7 @@ async def me(ctx: WebApp) -> dict[str, Any]:
             "brand": brand.view(cfg),
         },
         "partner_apply": ctx.shop.parent_id is None,
+        "reseller_badge": bool(cfg.get("show_reseller_badge") and customer.is_reseller),
         "trial": {
             "available": trial_reason is None,
             "reason": trial_reason,

@@ -162,6 +162,8 @@ async def _check_spin(
     """Who may spin now: not banned, buyers only when required, once per period."""
     if customer.is_banned:
         raise GrowthError("wheel_off")
+    if customer.is_reseller and not cfg.get("wheel_resellers_enabled"):
+        raise GrowthError("wheel_off")
     if cfg.get("wheel_buyers_only"):
         bought = await session.scalar(
             select(func.count(Order.id)).where(
@@ -169,7 +171,10 @@ async def _check_spin(
             )
         )
         if not bought:
-            raise GrowthError("wheel_buyers_only")
+            # A shop may give the very first spin away even to someone who has not bought yet.
+            first_free = bool(cfg.get("first_wheel_free")) and await last_spin(session, customer) is None
+            if not first_free:
+                raise GrowthError("wheel_buyers_only")
     if lock:
         await session.execute(select(Customer.id).where(Customer.id == customer.id).with_for_update())
     when = await next_spin_at(session, customer, cfg)
@@ -290,6 +295,12 @@ async def join(session: AsyncSession, lottery: Lottery, customer: Customer) -> b
         or lottery.mode != "join"
         or lottery.status != "open"
         or lottery.ends_at <= utcnow()
+    ):
+        raise GrowthError("lottery_closed")
+    from paurubot.core import settings as shop_settings
+
+    if customer.is_reseller and not (await shop_settings.load(session, lottery.shop_id)).get(
+        "lottery_resellers_enabled"
     ):
         raise GrowthError("lottery_closed")
     existing = await session.scalar(

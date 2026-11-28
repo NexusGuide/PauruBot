@@ -57,6 +57,7 @@ export function More() {
         )}
         <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
           {joinedText && <span className="app-pill">{`${t("profile_member_since")} ${joinedText}`}</span>}
+          {me.reseller_badge && <span className="app-pill">{t("reseller_badge")}</span>}
           <span className="app-pill num" dir="ltr">{me.telegram_id}</span>
         </div>
       </div>

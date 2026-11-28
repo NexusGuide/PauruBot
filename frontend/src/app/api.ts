@@ -34,6 +34,8 @@ export interface Me {
   };
   /** True on the main shop: this customer may apply to become a partner (0.1.3). */
   partner_apply?: boolean;
+  /** The shop shows a reseller badge next to the customer's name (0.1.2). */
+  reseller_badge?: boolean;
   trial: {
     available: boolean;
     reason: string | null;
