@@ -8,7 +8,13 @@ from datetime import timedelta
 from paurubot.core import settings as shop_settings
 from paurubot.core import trials
 from paurubot.db.base import utcnow
-from paurubot.db.models.foxima import ConfigFileRule, TemporaryBotText, TestAccountUserOverride
+from paurubot.db.models.foxima import (
+    ConfigFileRule,
+    TemporaryBotText,
+)
+from paurubot.db.models.foxima import (
+    TestAccountUserOverride as TrialBlock,
+)
 from paurubot.foxima import services_ext as fx_svc
 from paurubot.i18n import texts_for
 from tests import factories
@@ -84,7 +90,7 @@ async def test_shop_wide_trial_block_stops_eligibility(session) -> None:  # type
     customer = await factories.customer(session, shop)
     await shop_settings.set_many(session, shop.id, {"trial_enabled": True})
     session.add(
-        TestAccountUserOverride(
+        TrialBlock(
             shop_id=shop.id,
             customer_id=customer.id,
             panel_id=None,

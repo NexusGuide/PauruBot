@@ -1,5 +1,12 @@
 # PauruBot v0.1.3 — کنترل کامل ربات کاربران + حالت همکاری (پنل خودکار و درگاه‌های شما)
 
+> **Integration note (this repository):** merged into the `0.1.1-dev` line on top of the 0.1.2
+> pack (migration `0053_partner_own_bots`). The pack's version bump is left to the release
+> process. Fixed while merging: the migration now matches the ORM (BigInteger ids/FKs, unique
+> and single-column indexes), `enforce_floor_on_plans` gets its config, paused-plan count,
+> `bot_id` guard, job variable shadowing, the feature catalog moved to JSON, partner notices to
+> i18n, and our own SVC-02/per-panel-trial/secure-write changes were kept.
+
 این نسخه به‌صورت مستقل روی پایه **PauruBot 0.1.2** ساخته شده و شامل دو سیستم اصلی زیر است:
 
 ## ۱) کنترل کامل روی ربات کاربران («ورود به پنل این ربات»)
