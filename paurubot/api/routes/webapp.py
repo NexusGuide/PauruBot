@@ -345,6 +345,7 @@ async def me(ctx: WebApp) -> dict[str, Any]:
             "languages": [locale] if cfg.get("own_bot") else cfg["languages"],
             "brand": brand.view(cfg),
         },
+        "partner_apply": ctx.shop.parent_id is None,
         "trial": {
             "available": trial_reason is None,
             "reason": trial_reason,

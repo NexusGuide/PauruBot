@@ -125,6 +125,15 @@ export function More() {
             to="/desk"
           />
         )}
+        {me.partner_apply && (
+          <Item
+            icon={<Icon name="layers" />}
+            tone="green"
+            title={t("partner_title")}
+            sub={t("partner_entry_hint")}
+            to="/partner"
+          />
+        )}
         {me.shop.support && (
           <Item
             icon={<Icon name="headset" />}

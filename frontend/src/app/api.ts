@@ -32,6 +32,8 @@ export interface Me {
     /** The shop's own look (REF-08); missing from older servers. */
     brand?: { accent: string | null; logo: boolean; notice: string | null };
   };
+  /** True on the main shop: this customer may apply to become a partner (0.1.3). */
+  partner_apply?: boolean;
   trial: {
     available: boolean;
     reason: string | null;
@@ -657,7 +659,31 @@ export const api = {
   spinWheel: () => post<WheelSpinResult>("/wheel/spin"),
   lottery: () => get<{ lottery: LotteryInfo | null }>("/lottery"),
   joinLottery: () => post<{ ok: boolean; joined: boolean; already_joined: boolean }>("/lottery/join"),
+  partnerApplication: () => get<{ application: PartnerApplication | null }>("/partner-apply"),
+  applyPartner: (body: {
+    contact_info: string;
+    channel_or_brand: string;
+    expected_monthly_sales: string;
+    note: string;
+  }) => post<{ id: number; status: string; can_submit_token: boolean }>("/partner-apply", body),
+  completePartner: (body: { token: string; title: string }) =>
+    post<{ ok: boolean; shop_id: number; bot_username: string | null; title: string }>(
+      "/partner-apply/complete",
+      body,
+    ),
 };
+
+export interface PartnerApplication {
+  id: number;
+  status: "pending" | "approved" | "rejected" | string;
+  can_submit_token: boolean;
+  contact_info: string;
+  channel_or_brand: string;
+  expected_monthly_sales: string;
+  admin_note: string;
+  created_shop_id: number | null;
+  created_at: string;
+}
 
 export interface WheelPrize {
   label: string;
