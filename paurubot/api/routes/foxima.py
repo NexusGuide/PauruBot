@@ -551,6 +551,36 @@ class DepositAttachBody(BaseModel):
     payment_id: int
 
 
+@router.get("/api/admin/foxima/telemetry")
+async def list_telemetry(ctx: SettingsReader, db: DB) -> dict[str, Any]:
+    """Recent Mini App UI actions and client errors the shop collected (0.1.2 endpoint)."""
+    from paurubot.db.models.foxima import ClientTelemetryEvent
+
+    _require_shop_wide(ctx)
+    rows = list(
+        await db.scalars(
+            select(ClientTelemetryEvent)
+            .where(ClientTelemetryEvent.shop_id == ctx.shop_id)
+            .order_by(ClientTelemetryEvent.id.desc())
+            .limit(100)
+        )
+    )
+    return {
+        "items": [
+            {
+                "id": row.id,
+                "kind": row.kind,
+                "action": row.action,
+                "screen": row.screen,
+                "customer_id": row.customer_id,
+                "detail": row.detail,
+                "created_at": row.created_at.isoformat(),
+            }
+            for row in rows
+        ]
+    }
+
+
 @router.get("/api/admin/foxima/card-deposits")
 async def list_card_deposits(ctx: SettingsReader, db: DB) -> dict[str, Any]:
     """Bank SMS deposits of this shop that matched no open card payment (Forapp parity)."""

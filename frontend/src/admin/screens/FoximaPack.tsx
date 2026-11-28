@@ -24,7 +24,8 @@ type TabId =
   | "security"
   | "disputes"
   | "logs"
-  | "deposits";
+  | "deposits"
+  | "telemetry";
 
 const TABS: { id: TabId; labelFa: string; labelEn: string }[] = [
   { id: "gateways", labelFa: "۱. درگاه‌ها و کریپتو", labelEn: "1. Gateways & Crypto" },
@@ -36,6 +37,7 @@ const TABS: { id: TabId; labelFa: string; labelEn: string }[] = [
   { id: "disputes", labelFa: "۷. قطعی و دیسپیوت", labelEn: "7. Disputes" },
   { id: "logs", labelFa: "۸. لاگ وب و اعتماد", labelEn: "8. Web Logs & Trust" },
   { id: "deposits", labelFa: "۹. واریزهای بی‌نام", labelEn: "9. Unmatched Deposits" },
+  { id: "telemetry", labelFa: "۱۰. تلمتری مینی‌اپ", labelEn: "10. Mini App Telemetry" },
 ];
 
 interface JsonMap {
@@ -62,6 +64,7 @@ export function FoximaPack() {
   const [trustQueue, setTrustQueue] = useState<JsonMap[]>([]);
   const [logFiles, setLogFiles] = useState<JsonMap[]>([]);
   const [cardDeposits, setCardDeposits] = useState<JsonMap[]>([]);
+  const [telemetry, setTelemetry] = useState<JsonMap[]>([]);
   const [selectedLog, setSelectedLog] = useState("");
   const [logContent, setLogContent] = useState("");
 
@@ -103,6 +106,7 @@ export function FoximaPack() {
         tqRes,
         lgRes,
         cdRes,
+        tlRes,
       ] = await Promise.all([
         call<{ values: JsonMap }>("/api/admin/foxima/settings"),
         call<{ items: JsonMap[] }>("/api/admin/foxima/file-rules").catch(() => ({ items: [] })),
@@ -116,6 +120,7 @@ export function FoximaPack() {
         call<{ items: JsonMap[] }>("/api/admin/foxima/trust-queue").catch(() => ({ items: [] })),
         call<{ files: JsonMap[] }>("/api/admin/foxima/logs").catch(() => ({ files: [] })),
         call<{ items: JsonMap[] }>("/api/admin/foxima/card-deposits").catch(() => ({ items: [] })),
+        call<{ items: JsonMap[] }>("/api/admin/foxima/telemetry").catch(() => ({ items: [] })),
       ]);
       setCfg(sRes.values ?? {});
       setFileRules(frRes.items ?? []);
@@ -129,6 +134,7 @@ export function FoximaPack() {
       setTrustQueue(tqRes.items ?? []);
       setLogFiles(lgRes.files ?? []);
       setCardDeposits(cdRes.items ?? []);
+      setTelemetry(tlRes.items ?? []);
     } catch (e) {
       toast(String(e), "error");
     } finally {
@@ -1046,6 +1052,28 @@ export function FoximaPack() {
             )}
             {cardDeposits.map((row) => (
               <DepositRow key={String(row.id)} row={row} isFa={isFa} onDone={() => void loadAll()} />
+            ))}
+          </div>
+        </Section>
+      )}
+
+      {tab === "telemetry" && (
+        <Section
+          title={isFa ? "تلمتری مینی‌اپ (آخرین ۱۰۰ رویداد)" : "Mini App Telemetry (last 100 events)"}
+        >
+          <div className="space-y-1 text-xs">
+            {telemetry.length === 0 && (
+              <p className="text-[var(--muted)]">{isFa ? "رویدادی ثبت نشده." : "No events yet."}</p>
+            )}
+            {telemetry.map((row) => (
+              <div key={String(row.id)} className="rounded-lg bg-[var(--bg)] px-3 py-2">
+                <div className="font-semibold">
+                  [{String(row.kind)}] {String(row.action)} — {String(row.screen)}
+                </div>
+                <div className="text-[var(--muted)]">
+                  user={String(row.customer_id ?? "—")} · {String(row.created_at ?? "")}
+                </div>
+              </div>
             ))}
           </div>
         </Section>

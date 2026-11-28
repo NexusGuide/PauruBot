@@ -23,6 +23,7 @@ Each shop's settings, changed in the admin panel under Settings (appearance ones
 | `audit_retention_days` | int | 180 | Audit log retention (days). Delete audit log entries older than this many days (0 keeps forever; 7–3650) |
 | `light_mode` | bool | false | Light mode (low-resource VPS). Skip alternate ticks of heavy background sync loops to reduce CPU and panel load |
 | `cron_overrides` | dict | {} | Cron schedule overrides |
+| `worker_update_concurrency` | int | 0 | Updates handled at once (0 = environment, restart) |
 | `auto_replies` | list | [] | Auto replies. When a free message contains one of these words, the bot answers with this instead of the menu |
 
 ## Free trial
@@ -168,7 +169,7 @@ Each shop's settings, changed in the admin panel under Settings (appearance ones
 | Key | Type | Default | Meaning |
 |---|---|---|---|
 | `miniapp_enabled` | bool | true | Mini App is on. The bot shows the button that opens the Mini App |
-| `miniapp_accent` | str | "" | Mini App accent colour. Presets only, so text stays readable in light and dark. Each reseller bot has its own |
+| `miniapp_accent` | str | "" | Mini App accent colour. A preset, or any #RRGGBB colour; the readable ink is chosen automatically. Each reseller bot has its own |
 | `miniapp_logo` | bool | false | Mini App logo from the bot's profile photo. The bot's Telegram profile photo shows beside the shop name on the Mini App home screen (cached for a few hours) |
 | `miniapp_notice` | str | "" | Mini App home notice. One short paragraph (300 characters at most) above the wallet. Empty means none |
 | `miniapp_notice_expires_at` | str | "" | Mini App notice expiry (UTC ISO). Optional ISO timestamp (e.g. 2026-12-01T20:00:00Z) to automatically clear the Mini App notice banner |
@@ -268,6 +269,7 @@ Each shop's settings, changed in the admin panel under Settings (appearance ones
 | `warn_days` | int | 2 | Expiry warning (days left) |
 | `warn_time_percent` | int | 0 | Expiry warning (% time left). Warn when remaining time drops to this percent of the service period; 0 is off |
 | `delete_expired_after_days` | int | 7 | Delete expired after (days). 0 means never |
+| `test_cleanup_days` | int | 0 | Delete trial services after (days, 0 = off) |
 | `usage_coefficient` | float | 1.0 | Usage coefficient (1 = exact) |
 | `delete_warn_days` | int | 2 | Warn before deletion (days). The customer is told this many days before the automatic deletion, and the deletion waits at least that long after the warning. 0 means no warning |
 | `usage_sync_minutes` | int | 10 | Usage sync interval (minutes) |

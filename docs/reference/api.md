@@ -139,6 +139,7 @@ Every route the server answers, with who may call it. Staff routes accept the ad
 | POST | `/api/admin/foxima/shelves/{shelf_id}/items` | `catalog.write` | Add shelf items |
 | GET | `/api/admin/foxima/shelves` | `settings.read` | List shelves |
 | POST | `/api/admin/foxima/shelves` | `catalog.write` | Create shelf |
+| GET | `/api/admin/foxima/telemetry` | `settings.read` | Recent Mini App UI actions and client errors the shop collected (0.1.2 endpoint). |
 | POST | `/api/admin/foxima/temp-texts/{item_id}/revert` | `settings.write` | Revert temp text |
 | GET | `/api/admin/foxima/temp-texts` | `settings.read` | List temp texts |
 | POST | `/api/admin/foxima/temp-texts` | `settings.write` | Create temp text |
@@ -262,6 +263,7 @@ Every route the server answers, with who may call it. Staff routes accept the ad
 | PUT | `/api/admin/plans/{row_id}` | `catalog.write` | Update plan |
 | POST | `/api/admin/plans` | `catalog.write` | Create plan |
 | GET | `/api/admin/quick-links` | `settings.read` | `t.me/<bot>?start=go_<item>` for each section, and whether it opens right now. |
+| GET | `/api/admin/readiness` | `dashboard.view` | A short, honest checklist of what still stops this shop from selling (Foxima parity). |
 | GET | `/api/admin/referrals/leaderboard` | `customers.read` | Top referrers by invited friends, qualified purchases, commission earned, and free configs. |
 | GET | `/api/admin/reports/funnel` | `reports.read` | Of the people who joined in the period, how many shared a phone, took a trial and bought (ADM-06). |
 | GET | `/api/admin/reports/sales.csv` | `reports.read` | Sales csv |
