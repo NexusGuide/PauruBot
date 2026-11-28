@@ -1152,12 +1152,38 @@ async def _deliver_stock(session: AsyncSession, order: Order) -> None:
     from paurubot.worker import queue
 
     item = await stock.take(session, order)
+    shelf_item = None
+    if item is None:
+        # The plan's own stock ran dry: fall back to the mapped national shelf (Foxima parity),
+        # pour its payload into the plan's stock and take it like any other unit.
+        plan_id = (order.params or {}).get("stock_plan_id") or order.plan_id
+        plan = await session.get(Plan, plan_id) if plan_id else None
+        if plan is not None:
+            from paurubot.foxima import services_ext as fx_svc
+
+            shelf_item = await fx_svc.dispense_from_national_shelf(
+                session,
+                order.shop_id,
+                source_panel_id=plan.panel_id,
+                category_id=plan.category_id,
+                customer_id=order.customer_id,
+            )
+            if shelf_item is not None:
+                await stock.add(session, plan, shelf_item.payload)
+                item = await stock.take(session, order)
+                if item is None:
+                    # A duplicate already in stock was sold: keep the shelf unit for next time.
+                    shelf_item.status = "available"
+                    shelf_item.assigned_customer_id = None
+                    shelf_item.delivered_at = None
     if item is None:
         await session.commit()
         raise ProvisionError("out_of_stock")
     order.status = OrderStatus.COMPLETED
     order.completed_at = utcnow()
     order.params = {**(order.params or {}), "stock_item_id": item.id}
+    if shelf_item is not None:
+        order.params["national_shelf_item_id"] = shelf_item.id
     await reward_referrer(session, order)
     await pay_commission(session, order)
     from paurubot.core import partner_bots as _partner_bots

@@ -320,6 +320,8 @@
   "trial_processing": "🎁 Your free trial is being created…",
   "trial_quota_reached": "Today's free trials are used up; please come back tomorrow.",
   "trial_user_blocked": "Free trials for this account are blocked by the shop.",
+  "card_blocked": "Card-to-card payments are blocked for this account.",
+  "card_not_allowed": "This account may only use the cards the shop approved.",
   "tx_adjustment": "Adjustment",
   "tx_charge": "Purchase",
   "tx_refund": "Refund",

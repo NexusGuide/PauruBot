@@ -7,8 +7,10 @@ from datetime import timedelta
 
 from paurubot.core import settings as shop_settings
 from paurubot.core import trials
+from paurubot.core.card_rules import deny_reason
 from paurubot.db.base import utcnow
 from paurubot.db.models.foxima import (
+    CardAccessRule,
     ConfigFileRule,
     TemporaryBotText,
 )
@@ -101,3 +103,35 @@ async def test_shop_wide_trial_block_stops_eligibility(session) -> None:  # type
     await session.flush()
 
     assert await trials.eligibility(session, customer) == "trial_user_blocked"
+
+
+async def test_card_rules_block_one_customer_and_whitelist_others(session) -> None:  # type: ignore[no-untyped-def]
+    shop = await factories.shop(session)
+    blocked = await factories.customer(session, shop)
+    allowed = await factories.customer(session, shop)
+    session.add(
+        CardAccessRule(
+            shop_id=shop.id,
+            card_number="",
+            customer_id=blocked.id,
+            rule_kind="block",
+        )
+    )
+    await session.flush()
+    assert await deny_reason(session, shop.id, blocked.id) == "card_blocked"
+    assert await deny_reason(session, shop.id, allowed.id) is None
+
+    session.add(
+        CardAccessRule(
+            shop_id=shop.id,
+            card_number="",
+            customer_id=allowed.id,
+            rule_kind="whitelist",
+        )
+    )
+    await session.flush()
+    assert await deny_reason(session, shop.id, allowed.id) is None
+    assert await deny_reason(session, shop.id, blocked.id) == "card_blocked"
+
+    other = await factories.customer(session, shop)
+    assert await deny_reason(session, shop.id, other.id) == "card_not_allowed"

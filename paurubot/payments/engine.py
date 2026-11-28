@@ -72,6 +72,11 @@ async def available(session: AsyncSession, shop_id: int, customer: Customer | No
         names = [name for name, prov in PROVIDERS.items() if await prov.enabled(cfg)]
     if customer is not None and customer.card_trust == "blocked":
         names = [name for name in names if name != "card"]  # PAY-17
+    if customer is not None and "card" in names:
+        from paurubot.core import card_rules
+
+        if await card_rules.deny_reason(session, shop_id, customer.id):
+            names = [name for name in names if name != "card"]
     return names
 
 
@@ -174,6 +179,12 @@ async def _prepare(
     prov = provider(provider_name)
     if (allowed is not None and provider_name not in allowed) or not await prov.enabled(cfg):
         raise PaymentError("method_disabled")
+    if provider_name == "card":
+        from paurubot.core import card_rules
+
+        deny = await card_rules.deny_reason(session, customer.shop_id, customer.id)
+        if deny:
+            raise PaymentError(deny)
     low, high = await topup_bounds(session, customer)
     if amount <= 0 or amount > high or (order is None and amount < low):
         raise PaymentError("amount_out_of_range", low=low, high=high)
