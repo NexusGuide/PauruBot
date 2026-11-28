@@ -29,7 +29,7 @@ _QR_BG_CACHE_MAX = 8
 _qr_bg_cache: dict[str, tuple[float, bytes]] = {}
 
 
-def service_card(t: Texts, service: Service, link: str | None = None) -> str:
+def service_card(t: Texts, service: Service, link: str | None = None, *, rich: bool = False) -> str:
     if service.data_limit:
         remaining = max(0, service.data_limit - service.used_bytes)
         volume = t(
@@ -47,27 +47,51 @@ def service_card(t: Texts, service: Service, link: str | None = None) -> str:
     from paurubot.panels.registry import delivery_of
 
     kind = delivery_of(service.panel.kind if service.panel else None)
+    national = bool(service.panel and service.panel.national_mode)
+    password = "-" if national else str((service.panel_data or {}).get("password") or "-")
+    username = service.panel_username
+    label = service.label or service.panel_username
+    location = (
+        service.panel.location.title
+        if service.panel and service.panel.location
+        else (service.panel.name if service.panel else "-")
+    )
+    sub = "-" if national else str(link or service.subscription_url or "-")
+    if rich:
+        # The same fields as a bordered key/value table, for shops that prefer it (Foxima parity).
+        from paurubot.foxima.ux import render_table_html
+
+        rows = [
+            {"label": t("rich_status"), "value": t(f"status_{service.status.value}")},
+            {"label": t("infocard_location"), "value": location},
+            {"label": t("infocard_usage"), "value": volume},
+            {"label": t("infocard_ends"), "value": expiry},
+        ]
+        if kind != "account":
+            rows.insert(0, {"label": t("rich_username"), "value": username})
+            if password != "-":
+                rows.append({"label": t("rich_password"), "value": password})
+        if sub != "-":
+            rows.append({"label": t("rich_link"), "value": sub})
+        card = render_table_html(
+            rows, title=label, footer=t("infocard_remaining") if service.data_limit else ""
+        )
+        if national:
+            card += "\n\n" + t("national_service_notice")
+        return card
     key = {"wireguard": "service_card_wireguard", "account": "service_card_account"}.get(kind, "service_card")
     card = t(
         key,
-        password="-"
-        if service.panel and service.panel.national_mode
-        else esc((service.panel_data or {}).get("password") or "-"),
-        label=esc(service.label or service.panel_username),
-        username=esc(service.panel_username),
+        password=esc(password),
+        label=esc(label),
+        username=esc(username),
         status=t(f"status_{service.status.value}"),
-        location=esc(
-            service.panel.location.title
-            if service.panel and service.panel.location
-            else (service.panel.name if service.panel else "-")
-        ),
+        location=esc(location),
         volume=volume,
         expiry=expiry,
-        sub="-"
-        if service.panel and service.panel.national_mode
-        else esc(link or service.subscription_url or "-"),
+        sub=esc(sub),
     )
-    if service.panel and service.panel.national_mode:
+    if national:
         card += "\n\n" + t("national_service_notice")
     return card
 

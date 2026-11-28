@@ -301,7 +301,7 @@ async def view(
         return
     await show(
         call,
-        service_card(t, service, customer_link(service, cfg)),
+        service_card(t, service, customer_link(service, cfg), rich=bool(cfg.get("rich_tables_enabled"))),
         await _resale_service_markup(session, t, service, cfg),
     )
 
@@ -500,7 +500,9 @@ async def links(
     kind = delivery_of(service.panel.kind if service.panel else None)
     if kind == "account":
         await show(
-            call, service_card(t, service, None), await _resale_service_markup(session, t, service, cfg)
+            call,
+            service_card(t, service, None, rich=bool(cfg.get("rich_tables_enabled"))),
+            await _resale_service_markup(session, t, service, cfg),
         )
         return
     items = await lifecycle.links(session, service)
@@ -735,7 +737,7 @@ async def revoke(
     await call.answer(t("revoked"))
     await show(
         call,
-        service_card(t, service, customer_link(service, cfg)),
+        service_card(t, service, customer_link(service, cfg), rich=bool(cfg.get("rich_tables_enabled"))),
         await _resale_service_markup(session, t, service, cfg),
     )
 
@@ -779,7 +781,7 @@ async def rename(
     service.label = (message.text or "").strip()[:48] or None
     await message.answer(t("label_saved"), reply_markup=menu(t, cfg, staff))
     await message.answer(
-        service_card(t, service, customer_link(service, cfg)),
+        service_card(t, service, customer_link(service, cfg), rich=bool(cfg.get("rich_tables_enabled"))),
         reply_markup=await _resale_service_markup(session, t, service, cfg),
         disable_web_page_preview=True,
     )

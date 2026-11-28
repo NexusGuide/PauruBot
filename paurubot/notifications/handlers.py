@@ -288,7 +288,10 @@ async def order_completed(session: AsyncSession, job: queue.Claimed) -> None:
 
     link = customer_link(service, cfg)
     await _to_customer(
-        session, customer, heading + "\n\n" + service_card(t, service, link), reply_markup=markup
+        session,
+        customer,
+        heading + "\n\n" + service_card(t, service, link, rich=bool(cfg.get("rich_tables_enabled"))),
+        reply_markup=markup,
     )
     new_link = order.kind == OrderKind.MOVE and not cfg["branded_sub_links"]
     from paurubot.panels.registry import delivery_of

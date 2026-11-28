@@ -135,3 +135,29 @@ async def test_card_rules_block_one_customer_and_whitelist_others(session) -> No
 
     other = await factories.customer(session, shop)
     assert await deny_reason(session, shop.id, other.id) == "card_not_allowed"
+
+
+def test_rich_service_card_is_a_table_only_when_asked() -> None:
+    from types import SimpleNamespace
+
+    from paurubot.bot.views import service_card
+    from paurubot.db.models.enums import ServiceStatus
+    from paurubot.i18n import Texts
+    from paurubot.panels import GB
+
+    texts = Texts("en")
+    service = SimpleNamespace(
+        data_limit=50 * GB,
+        used_bytes=10 * GB,
+        expire_at=None,
+        panel=None,
+        panel_username="user_1",
+        label=None,
+        panel_data={"password": "pw"},
+        status=ServiceStatus.ACTIVE,
+        subscription_url="https://sub.example/x",
+    )
+    rich = service_card(texts, service, "https://sub.example/x", rich=True)
+    assert "<blockquote>" in rich and "Username" in rich and "user_1" in rich
+    plain = service_card(texts, service, "https://sub.example/x")
+    assert "<blockquote>" not in plain
