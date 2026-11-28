@@ -160,3 +160,27 @@ Still settings-only on purpose: `auth_scope` (duplicates `terms_when` / `phone_w
 `verify_by_user_code` (the panel login code already exists), `forced_miniapp_mode`,
 `auto_remove_reply_keyboard` (duplicates `menu_mode`), `subscription_link_button` (the service card
 already carries the link), and `score_system_enabled` (no defined behaviour in the pack).
+## Second wiring pass (2026-11-29)
+
+| Feature | Where it lives now |
+| --- | --- |
+| Usage coefficient | `usage_coefficient` multiplies the panel's traffic before the limit and LIMITED status; history keeps the raw figure |
+| Unmatched bank deposits | `card_sms_deposits` (migration 0054) + admin list/attach/ignore in the ninth Foxima tab |
+| FX ticker | `fx_ticker_enabled` puts USDT/TRX in the Mini App header (rates were already synced by `fx.refresh`) |
+| Dashboard windows | `GET /api/admin/dashboard?range=24h|7d|30d|90d` with a category donut on the home screen |
+| Global search | `GET /api/admin/search` and the sidebar box over customers, services and tickets |
+| Free accent colour | `miniapp_accent` accepts `#rrggbb`; the app sets `--accent` and a readable ink |
+| Sales readiness | `GET /api/admin/readiness` with six checks and a card on the home screen |
+| Worker concurrency | `worker_update_concurrency` read at bot startup (restart to apply) |
+| Test-service cleaner | `test_cleanup_days` deletes trial services after the window |
+| Rich tables | `service_card` renders `render_table_html` when `rich_tables_enabled` |
+| Telemetry viewer | `GET /api/admin/foxima/telemetry` and the tenth Foxima tab |
+
+Already present before this pass, not gaps: the staff inbox/bell (`/api/admin/inbox`), admin bulk
+renew/extend (`POST /api/admin/services/bulk` with `action=extend` and the Services bulk bar),
+per-panel capacity with live stats (Panels screen), IP-limit/device notices (`services.ip_watch`),
+and log channels for staff.
+
+Still deferred on purpose: a separate public log drain (trust channels and staff log channels
+already cover the same need) and the Foxima "account page" keyboard editor (PauruBot has the main
+menu editor in `BotMenu`; there is no separate account page to lay out).
