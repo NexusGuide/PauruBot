@@ -137,3 +137,26 @@ below has no such path. Sizes: S under a day, M a few days, L a batch.
 | Guardian limits and warnings on the panel card | `panels/drivers/guard.py` sets limits per user, no editor | S |
 | Usage coefficient (multiplier on counted traffic) (`Handlers/CoefficientsAndWalletDefaults.php`) | none in `core/settings.py` | M |
 
+
+## Wired on the dev line (2026-11, after the 0.1.2 / 0.1.3 packs)
+
+The packs shipped tables and admin CRUD; these rows now have a consumer and leave the list above:
+
+| Feature | Consumer |
+| --- | --- |
+| Config file name and caption | `bot/routers/services.py` delivery (WireGuard and the two combined files) through `foxima.services_ext.render_delivery_file` |
+| Section media | buy and wallet banners (`send_section_banner`) before the screen |
+| Temporary texts | `i18n.texts_for` merges unexpired `temporary_bot_texts` rows into the shop overrides |
+| Per-user trial block | `core/trials.eligibility` (shop-wide) and `request` (per panel) |
+| Card access rules | `core/card_rules.deny_reason` in `payments.engine.available/_prepare` |
+| National shelf | `provisioning.lifecycle._fulfill_stock` fallback when the plan's stock is empty |
+| Per-panel FX price | `core/panel_pricing.fx_base_price` in the bot list, the Mini App plan view and the order draft |
+| Custom duration tariffs | `orders.custom_price` |
+| Trust-channel queue | `foxima/jobs` sends through `telegram.send_text`; `after_sale` enqueues |
+| Manual crypto hash | staff review only; expected amount from our payment row, ownership checked |
+| Partner onboarding, payouts, priority tickets | Mini App `/partner`, `/shop/partner`, `/shop/partner-tickets` |
+
+Still settings-only on purpose: `auth_scope` (duplicates `terms_when` / `phone_when`),
+`verify_by_user_code` (the panel login code already exists), `forced_miniapp_mode`,
+`auto_remove_reply_keyboard` (duplicates `menu_mode`), `subscription_link_button` (the service card
+already carries the link), and `score_system_enabled` (no defined behaviour in the pack).
