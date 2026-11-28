@@ -441,15 +441,30 @@ async def _resale_service_markup(session: AsyncSession, t: Texts, service: Servi
     )
 
 
-async def _send_wireguard(message: Message, t: Texts, service: Service, config: str | None) -> None:
+async def _send_wireguard(
+    message: Message, session: AsyncSession, t: Texts, service: Service, config: str | None
+) -> None:
     """A WireGuard service is a .conf file and its QR, not a link (PNL-08)."""
     if not config:
         await message.answer(t("wireguard_unavailable"))
         return
+    from paurubot.foxima import services_ext as fx_svc
+
     name = esc(service.label or service.panel_username)
-    filename = f"{service.panel_username}.conf"
+    panel = service.panel
+    rendered = await fx_svc.render_delivery_file(
+        session,
+        shop_id=service.shop_id,
+        target_key="wireguard",
+        username=service.panel_username,
+        payload_text=config,
+        panel_id=panel.id if panel else None,
+        panel_name=panel.name if panel else "",
+        default_extension="conf",
+    )
     await message.answer_document(
-        BufferedInputFile(config.encode(), filename), caption=t("wireguard_caption", name=name)
+        BufferedInputFile(rendered.content, rendered.filename),
+        caption=rendered.caption or t("wireguard_caption", name=name),
     )
     png = qr_png(config)
     if png is not None:
@@ -490,7 +505,7 @@ async def links(
         return
     items = await lifecycle.links(session, service)
     if kind == "wireguard":
-        await _send_wireguard(call.message, t, service, items[0] if items else None)
+        await _send_wireguard(call.message, session, t, service, items[0] if items else None)
         return
     if not items:
         await call.message.answer(
@@ -540,9 +555,18 @@ async def all_links(
     if len(text) <= MESSAGE_ROOM:
         await call.message.answer(text, reply_markup=kb, disable_web_page_preview=True)
         return
+    from paurubot.foxima import services_ext as fx_svc
+
+    rendered = await fx_svc.render_delivery_file(
+        session,
+        shop_id=customer.shop_id,
+        target_key="all_links",
+        username="links",
+        payload_text="\n\n".join(plain),
+    )
     await call.message.answer_document(
-        BufferedInputFile("\n\n".join(plain).encode(), "links.txt"),
-        caption=t("all_links_file", count=len(items)),
+        BufferedInputFile(rendered.content, rendered.filename),
+        caption=rendered.caption or t("all_links_file", count=len(items)),
         reply_markup=kb,
     )
 
@@ -573,9 +597,18 @@ async def all_configs_file(call: CallbackQuery, session: AsyncSession, customer:
     if not parts:
         await call.message.answer(t("all_configs_empty"))
         return
+    from paurubot.foxima import services_ext as fx_svc
+
+    rendered = await fx_svc.render_delivery_file(
+        session,
+        shop_id=customer.shop_id,
+        target_key="all_configs",
+        username="configs",
+        payload_text="\n\n".join(parts),
+    )
     await call.message.answer_document(
-        BufferedInputFile("\n\n".join(parts).encode(), "configs.txt"),
-        caption=t("all_configs_caption", count=len(parts)),
+        BufferedInputFile(rendered.content, rendered.filename),
+        caption=rendered.caption or t("all_configs_caption", count=len(parts)),
     )
 
 
@@ -600,7 +633,7 @@ async def qr(
         await call.answer()
         if isinstance(call.message, Message):
             items = await lifecycle.links(session, service)
-            await _send_wireguard(call.message, t, service, items[0] if items else None)
+            await _send_wireguard(call.message, session, t, service, items[0] if items else None)
         return
     link = customer_link(service, cfg) if service is not None else None
     if service is None or not link:

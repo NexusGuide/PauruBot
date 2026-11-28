@@ -46,6 +46,19 @@ async def eligibility(session: AsyncSession, customer: Customer) -> str | None:
     policy = await shop_settings.load(session, sale.parent_id) if sale is not None else cfg
     if not cfg["trial_enabled"] or not policy["trial_enabled"]:
         return "trial_disabled"
+    from paurubot.db.models.foxima import TestAccountUserOverride
+
+    if await session.scalar(
+        select(TestAccountUserOverride.id)
+        .where(
+            TestAccountUserOverride.shop_id == customer.shop_id,
+            TestAccountUserOverride.customer_id == customer.id,
+            TestAccountUserOverride.blocked.is_(True),
+            TestAccountUserOverride.panel_id.is_(None),
+        )
+        .limit(1)
+    ):
+        return "trial_user_blocked"
     if sale is not None and (not sale.open or not sale.offers("trial")):
         return "trial_disabled"  # a reseller bot offers trials only when staff allow it (TEN-18)
     from paurubot.core import own_panel
@@ -346,6 +359,20 @@ async def request(session: AsyncSession, customer: Customer, *, panel_id: int | 
     panels_key = func.hashtextextended(f"{_QUOTA_LOCK_NAMESPACE}panels:{owner}", 0)
     await session.execute(select(func.pg_advisory_xact_lock(panels_key)))
     panel = await _trial_panel(session, owner, rules, customer, chosen_panel_id=panel_id)
+    from paurubot.db.models.foxima import TestAccountUserOverride
+
+    blocked = await session.scalar(
+        select(TestAccountUserOverride.id)
+        .where(
+            TestAccountUserOverride.shop_id == customer.shop_id,
+            TestAccountUserOverride.customer_id == customer.id,
+            TestAccountUserOverride.blocked.is_(True),
+            TestAccountUserOverride.panel_id.in_([panel.id, None]),
+        )
+        .limit(1)
+    )
+    if blocked is not None:
+        raise TrialError("trial_user_blocked")
     if sale is not None:
         fee = int(rules["resale_trial_fee"] or 0)
         if fee > 0:

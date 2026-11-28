@@ -75,6 +75,7 @@
   "err_trial_needs_phone": "اول شماره‌ات رو در ربات ثبت کن.",
   "err_trial_not_renewable": "تست قابل تمدید نیست؛ ارتقاش بده.",
   "err_trial_quota_reached": "ظرفیت تست امروز تموم شده.",
+  "err_trial_user_blocked": "تست رایگان این حساب مسدود شده.",
   "expires": "انقضا",
   "extra_data": "حجم اضافه",
   "extra_time": "زمان اضافه",

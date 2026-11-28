@@ -101,6 +101,38 @@ async def send_section_media(
     return await message.answer(text, reply_markup=reply_markup)
 
 
+async def send_section_banner(
+    message: Message,
+    session: AsyncSession,
+    *,
+    shop_id: int,
+    section_id: str,
+) -> bool:
+    """Send a section's decorative banner on its own; False when this section has none.
+
+    The screen text follows in its own message, so a caption here is decoration, not the screen.
+    """
+    media = await fx_ux.get_section_media(session, shop_id, section_id)
+    if media is None or not media.file_id:
+        return False
+    caption = media.caption or None
+    if media.media_type == "photo":
+        await message.answer_photo(media.file_id, caption=caption)
+    elif media.media_type == "animation":
+        await message.answer_animation(media.file_id, caption=caption)
+    elif media.media_type == "video":
+        await message.answer_video(media.file_id, caption=caption)
+    elif media.media_type == "sticker":
+        decor = await message.answer_sticker(media.file_id)
+        if message.from_user is not None:
+            await fx_ux.record_decor_message(
+                session, shop_id=shop_id, telegram_id=message.from_user.id, message_id=decor.message_id
+            )
+    else:
+        return False
+    return True
+
+
 @router.callback_query(FoximaCb.filter(F.action == "note"))
 async def ask_service_note(call: CallbackQuery, callback_data: FoximaCb, state: FSMContext, t: Texts) -> None:
     await state.set_state(FoximaStates.service_note)

@@ -130,6 +130,37 @@ async def resolve_file_rule(
     return None
 
 
+async def render_delivery_file(
+    session: AsyncSession,
+    *,
+    shop_id: int,
+    target_key: str,
+    username: str,
+    payload_text: str,
+    panel_id: int | None = None,
+    panel_name: str = "",
+    plan_title: str = "",
+    default_extension: str = "txt",
+) -> RenderedConfigFile:
+    """Render a delivered file with the shop's naming/caption rule (defaults when none matches)."""
+    rule = await resolve_file_rule(session, shop_id, panel_id, target_key)
+    rendered = render_config_file(
+        username=username,
+        panel_name=panel_name,
+        payload_text=payload_text,
+        rule=rule,
+        plan_title=plan_title,
+    )
+    if rule is None and default_extension != "txt":
+        stem = rendered.filename.rsplit(".", 1)[0]
+        return RenderedConfigFile(
+            filename=f"{stem}.{default_extension.lstrip('.').lower()[:12]}",
+            caption=rendered.caption,
+            content=rendered.content,
+        )
+    return rendered
+
+
 async def dispense_from_national_shelf(
     session: AsyncSession,
     shop_id: int,

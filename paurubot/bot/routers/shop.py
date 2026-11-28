@@ -176,7 +176,10 @@ async def buy(
     state: FSMContext,
 ) -> None:
     await state.clear()
-    if cfg.get("buy_banner_file_id"):
+    from paurubot.bot.routers.foxima import send_section_banner
+
+    shown = await send_section_banner(message, session, shop_id=customer.shop_id, section_id="buy")
+    if not shown and cfg.get("buy_banner_file_id"):
         try:
             await message.answer_photo(str(cfg["buy_banner_file_id"]))  # BOT-11
         except Exception:  # an expired file id must never block buying

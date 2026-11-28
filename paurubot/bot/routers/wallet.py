@@ -61,6 +61,9 @@ async def wallet_entry(
     state: FSMContext,
 ) -> None:
     await state.clear()
+    from paurubot.bot.routers.foxima import send_section_banner
+
+    await send_section_banner(message, session, shop_id=customer.shop_id, section_id="wallet")
     await message.answer(
         await wallet_text(session, customer, t),
         reply_markup=keyboards.wallet_kb(t, transfer=bool(cfg["wallet_transfer_enabled"])),

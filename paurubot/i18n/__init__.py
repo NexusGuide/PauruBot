@@ -227,4 +227,26 @@ FORMER_LABELS: dict[str, tuple[str, ...]] = {
 async def texts_for(
     session: AsyncSession, shop_id: int, locale: str | None, context: dict[str, Any] | None = None
 ) -> Texts:
-    return Texts(locale or DEFAULT_LOCALE, await load_overrides(session, shop_id), context)
+    overrides = await load_overrides(session, shop_id)
+    # Timed overrides (a sale line, a temporary notice) beat the saved wording until they expire;
+    # the sweep job deletes the rows, so an expired text never lingers.
+    from sqlalchemy import select as _select
+
+    from paurubot.db.base import utcnow
+    from paurubot.db.models.foxima import TemporaryBotText
+
+    rows = (
+        (
+            await session.execute(
+                _select(TemporaryBotText).where(
+                    TemporaryBotText.shop_id == shop_id,
+                    TemporaryBotText.expires_at > utcnow(),
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    for row in rows:
+        overrides.setdefault(row.lang, {})[row.text_key] = row.temporary_value
+    return Texts(locale or DEFAULT_LOCALE, overrides, context)

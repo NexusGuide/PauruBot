@@ -75,6 +75,7 @@
   "err_trial_needs_phone": "Share your phone number in the bot first.",
   "err_trial_not_renewable": "A trial can't be renewed; upgrade it instead.",
   "err_trial_quota_reached": "Today's trials are used up.",
+  "err_trial_user_blocked": "Trials are blocked for this account.",
   "expires": "Expires",
   "extra_data": "Extra data",
   "extra_time": "Extra time",
