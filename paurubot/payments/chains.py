@@ -23,12 +23,21 @@ import httpx
 
 TRONGRID = "https://api.trongrid.io"
 TONCENTER = "https://toncenter.com/api/v2"
+TONCENTER_V3 = "https://toncenter.com/api/v3"
 USDT_TRC20 = "TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t"
+USDT_TON_JETTON = "EQCxE6mUtQJKFnGfaROTKOt1lZbDiiX1kCixRv7Nw2Id_sDs"
 
 NETWORKS: dict[str, dict[str, Any]] = {
     "usdt_trc20": {"symbol": "usdt", "decimals": 6, "chain": "tron", "label": "USDT (TRC20)"},
     "trx": {"symbol": "trx", "decimals": 6, "chain": "tron", "label": "TRX"},
     "ton": {"symbol": "ton", "decimals": 9, "chain": "ton", "label": "TON"},
+    "usdt_ton": {
+        "symbol": "usdt",
+        "decimals": 6,
+        "chain": "ton",
+        "label": "USDT (TON)",
+        "jetton_master": USDT_TON_JETTON,
+    },
 }
 
 # How long after creation a payment can still be matched by an incoming transfer.
@@ -130,6 +139,10 @@ class Client:
         try:
             if chain == "tron":
                 result = await self._tron_page(network, address, since, api_key, cursor or {})
+            elif NETWORKS[network].get("jetton_master"):
+                result = await self._ton_jetton_page(
+                    address, str(NETWORKS[network]["jetton_master"]), since, api_key, cursor or {}
+                )
             else:
                 result = await self._ton_page(address, since, api_key, cursor or {})
         except (httpx.HTTPError, ValueError, KeyError, TypeError, AttributeError) as exc:
@@ -263,4 +276,61 @@ class Client:
             oldest=min(stamps),
             next=position if more else None,
             resume=position,
+        )
+
+    async def _ton_jetton_page(
+        self,
+        address: str,
+        jetton_master: str,
+        since: int,
+        api_key: str,
+        cursor: Mapping[str, Any],
+    ) -> Page:
+        headers = {"X-API-Key": api_key} if api_key else {}
+        offset = int(cursor.get("offset") or 0)
+        params: dict[str, str | int] = {
+            "destination": address,
+            "jetton_master": jetton_master,
+            "start_utime": since,
+            "limit": TON_PAGE,
+            "offset": offset,
+            "sort": "desc",
+        }
+        async with self._http() as client:
+            resp = await client.get(f"{TONCENTER_V3}/jetton/transfers", params=params, headers=headers)
+        resp.raise_for_status()
+        body = resp.json()
+        rows = body.get("jetton_transfers") or []
+        transfers: list[Transfer] = []
+        for item in rows:
+            if item.get("transaction_aborted"):
+                continue
+            utime = int(item.get("transaction_now") or 0)
+            if utime < since:
+                continue
+            raw_amt = int(item.get("amount") or 0)
+            if raw_amt <= 0:
+                continue
+            tx_hash = str(item.get("transaction_hash") or item.get("query_id") or "")
+            if not tx_hash:
+                continue
+            transfers.append(
+                Transfer(
+                    tx_hash,
+                    raw_amt,
+                    utime,
+                    str(item.get("decoded_forward_payload") or ""),
+                )
+            )
+        if not rows:
+            return Page(transfers)
+        stamps = [int(row.get("transaction_now") or 0) for row in rows]
+        more = len(rows) >= TON_PAGE and min(stamps) >= since
+        next_pos = {"offset": offset + len(rows)} if more else None
+        return Page(
+            transfers,
+            newest=max(stamps),
+            oldest=min(stamps),
+            next=next_pos,
+            resume={"offset": 0},
         )

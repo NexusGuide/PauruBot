@@ -365,3 +365,70 @@ Each shop's settings, changed in the admin panel under Settings (appearance ones
 | `backup_send_telegram` | bool | — | Send to Telegram. To the Backups channel under Channels, or to the owner when none is set |
 | `backup_bot_token` | str (secret) | — | Backup bot token |
 | `backup_chat_ids` | list | [] | Backup bot chats |
+
+## Foxima parity
+
+| Key | Type | Default | Meaning |
+|---|---|---|---|
+| `subscription_link_button` | bool | false | Subscription-link button |
+| `auto_file_delivery_enabled` | bool | false | Automatic config file delivery |
+| `config_file_custom_status` | bool | false | Custom delivery-status text |
+| `limit_change_location_max` | int | 0 | Max location changes (0 = unlimited) |
+| `debt_settlement_enabled` | bool | false | Debt settlement |
+| `symbolic_limit_enabled` | bool | false | Symbolic user-limit numbers |
+| `panel_test_policies` | dict | {} | Per-panel trial policies |
+| `panel_fx_pricing` | dict | {} | Per-panel FX pricing |
+| `panel_custom_durations` | dict | {} | Per-panel custom durations |
+| `panel_extra_options` | dict | {} | Extra panel options |
+| `rialit_enabled` | bool | false | Rialit gateway |
+| `rialit_api_key` | str (secret) | — | Rialit API key |
+| `rialit_trusted_ips` | list | [] | Rialit trusted IPs |
+| `rialit_trusted_proxies` | list | [] | Rialit trusted proxies |
+| `tetraminator_enabled` | bool | false | Tetraminator gateway |
+| `tetraminator_api_key` | str (secret) | — | Tetraminator API key |
+| `atlaspay_payment_mode` | str | "gateway" | AtlasPay mode |
+| `atlaspay_webhook_secret` | str (secret) | — | AtlasPay webhook secret |
+| `crypto_manual_hash_enabled` | bool | false | Manual crypto hash |
+| `crypto_amount_tolerance_pct` | float | 1.0 | Underpay tolerance (%) |
+| `crypto_overpay_tolerance_pct` | float | 5.0 | Overpay tolerance (%) |
+| `crypto_iranian_tolerance_pct` | float | 2.5 | Iranian-exchange tolerance (%) |
+| `crypto_iranian_threshold` | int | 0 | Iranian-exchange threshold |
+| `crypto_iranian_ttl_seconds` | int | 3600 | Iranian-exchange wait (seconds) |
+| `crypto_cashback_by_coin` | dict | {} | Cashback by coin |
+| `cashback_targets` | list | [] | Cashback targets |
+| `card_verify_scope` | str | "all" | Card verification scope |
+| `card_direct_username` | str | "" | Direct card username |
+| `card_pv_enabled` | bool | false | Card photo verification |
+| `card_unverified_expire_minutes` | int | 0 | Unverified card expiry (minutes) |
+| `card_sbv_enabled` | bool | false | Card single-buy verification |
+| `card_sbv_lifetime_minutes` | int | 15 | Single-buy verification lifetime (minutes) |
+| `receipt_topic_reporting` | bool | false | Receipt reports to topic |
+| `rich_tables_enabled` | bool | false | Rich HTML tables |
+| `rich_sections` | list | [] | Rich-table sections |
+| `rich_buttons_enabled` | bool | false | Rich table buttons |
+| `forced_miniapp_mode` | bool | false | Force Mini App |
+| `auto_remove_reply_keyboard` | bool | false | Auto-remove reply keyboard |
+| `account_keyboard_layout` | list | [] | Account keyboard layout |
+| `service_keyboard_colors` | dict | {} | Service button colors |
+| `miniapp_content_overrides` | dict | {} | Mini App content overrides |
+| `miniapp_theme_icons` | dict | {} | Mini App theme icons |
+| `antispam_enabled` | bool | false | Anti-spam |
+| `antispam_max_messages` | int | 8 | Anti-spam message cap |
+| `antispam_window_seconds` | int | 10 | Anti-spam window (seconds) |
+| `antispam_mute_seconds` | int | 30 | Anti-spam mute (seconds) |
+| `proxy_telegram_enabled` | bool | false | Telegram proxy |
+| `proxy_telegram_url` | str | "" | Telegram proxy URL |
+| `proxy_panel_enabled` | bool | false | Panel proxy |
+| `proxy_panel_url` | str | "" | Panel proxy URL |
+| `auth_scope` | str | "purchase" | Login scope |
+| `verify_by_user_code` | bool | false | Verify by user code |
+| `trust_channel_events` | dict | {} | Trust-channel events |
+| `trust_channel_cta_label` | str | "" | Trust-channel button label |
+| `wheel_resellers_enabled` | bool | false | Wheel for resellers |
+| `lottery_resellers_enabled` | bool | false | Lottery for resellers |
+| `first_wheel_free` | bool | false | First wheel spin free |
+| `score_system_enabled` | bool | false | Score system |
+| `referral_banner_text` | str | "" | Referral banner text |
+| `referral_menu_keyboard_mode` | str | "inline" | Referral menu keyboard |
+| `show_reseller_badge` | bool | false | Reseller badge |
+| `manual_note_notify` | bool | false | Notify on manual note |

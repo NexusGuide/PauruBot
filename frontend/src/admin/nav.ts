@@ -139,6 +139,7 @@ export const NAV_GROUPS: NavGroup[] = [
           page("/quick-links", "nav_quick_links", "link", { permission: "settings.read" }),
           page("/variables", "nav_variables", "variable", { permission: "settings.read" }),
           page("/channels", "nav_channels", "channels", { permission: "settings.read" }),
+          page("/foxima-pack", "nav_foxima_pack", "settings", { permission: "settings.write", shopWide: true }),
         ],
       },
       single(page("/staff", "nav_staff", "staff", { permission: "staff.manage" })),

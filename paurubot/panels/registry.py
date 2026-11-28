@@ -13,6 +13,7 @@ from paurubot.panels.base import ALL_CHANGES, PanelDriver
 from paurubot.panels.drivers.guard import GuardDriver
 from paurubot.panels.drivers.hiddify import HiddifyDriver
 from paurubot.panels.drivers.ibsng import IbsngDriver
+from paurubot.panels.drivers.jovadpanel import JovadPanelDriver
 from paurubot.panels.drivers.marzban import MarzbanDriver
 from paurubot.panels.drivers.marzneshin import MarzneshinDriver
 from paurubot.panels.drivers.mikrotik import MikrotikDriver
@@ -38,6 +39,7 @@ DRIVERS: dict[PanelKind, type[PanelDriver]] = {
     PanelKind.WGMATE: WGMateDriver,
     PanelKind.MIKROTIK: MikrotikDriver,
     PanelKind.IBSNG: IbsngDriver,
+    PanelKind.JOVADPANEL: JovadPanelDriver,
 }
 
 _cache: dict[int, tuple[str, PanelDriver]] = {}

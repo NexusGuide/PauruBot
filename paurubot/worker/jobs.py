@@ -1370,3 +1370,7 @@ async def expire_miniapp_notices() -> None:
                 await notify_handlers.report(
                     session, shop_id, "crons", t("report_cron_notice_expired"), strict=True
                 )
+
+
+# Foxima Full-Parity Extension Pack periodic jobs
+from paurubot.foxima import jobs as _foxima_jobs  # noqa: E402, F401

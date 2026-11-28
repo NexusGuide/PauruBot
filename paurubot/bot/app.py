@@ -31,6 +31,7 @@ from paurubot.bot.routers import (
     admin_user_actions,
     admin_users,
     business,
+    foxima,
     growth,
     resale_bot,
     resale_broadcast,
@@ -118,6 +119,9 @@ def build_dispatcher(storage: BaseStorage | None = None, shop_id: int | None = N
     gate = GateMiddleware()
     dp.message.middleware(gate)
     dp.callback_query.middleware(gate)
+    antispam = foxima.AntiSpamMiddleware()
+    dp.message.middleware(antispam)
+    dp.callback_query.middleware(antispam)
     dp.include_routers(
         business.router,
         start.router,
@@ -148,6 +152,7 @@ def build_dispatcher(storage: BaseStorage | None = None, shop_id: int | None = N
         accounts.router,
         account.router,
         growth.router,
+        foxima.router,
         fallback,
     )
     _dispatcher = dp

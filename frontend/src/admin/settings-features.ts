@@ -72,6 +72,7 @@ export const FEATURES: Feature[] = [
   { key: "reports", groups: ["reports"] },
   { key: "business", groups: ["business"], keys: ["auto_replies"] },
   { key: "tickets", groups: ["tickets"] },
+  { key: "foxima", groups: ["foxima"] },
 ];
 
 const NAMED = new Map<string, string>();

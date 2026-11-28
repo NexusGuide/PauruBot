@@ -1,0 +1,226 @@
+"""Telegram bot handlers & Anti-Spam middleware for the Foxima Full-Parity Extension Pack."""
+
+from __future__ import annotations
+
+from collections.abc import Awaitable, Callable
+from typing import Any
+
+from aiogram import BaseMiddleware, F, Router
+from aiogram.filters.callback_data import CallbackData
+from aiogram.fsm.context import FSMContext
+from aiogram.fsm.state import State, StatesGroup
+from aiogram.types import CallbackQuery, Message, TelegramObject
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from paurubot.db.models import Customer, Panel, Service
+from paurubot.foxima import security as fx_sec
+from paurubot.foxima import services_ext as fx_svc
+from paurubot.foxima import ux as fx_ux
+from paurubot.i18n import Texts
+from paurubot.panels import PanelError, PanelRef
+from paurubot.panels import registry as panel_registry
+from paurubot.payments.providers.foxima_gateways import extract_tx_hash
+
+router = Router(name="foxima")
+
+
+class FoximaCb(CallbackData, prefix="fx"):
+    action: str
+    id: int = 0
+
+
+class FoximaStates(StatesGroup):
+    service_note = State()
+    service_dispute = State()
+    external_renewal_username = State()
+    crypto_hash = State()
+
+
+class AntiSpamMiddleware(BaseMiddleware):
+    """Per-shop configurable anti-spam sliding window & temporary mute middleware."""
+
+    async def __call__(
+        self,
+        handler: Callable[[TelegramObject, dict[str, Any]], Awaitable[Any]],
+        event: TelegramObject,
+        data: dict[str, Any],
+    ) -> Any:
+        cfg = data.get("cfg") or {}
+        if not cfg.get("antispam_enabled"):
+            return await handler(event, data)
+        if data.get("staff") is not None:
+            return await handler(event, data)
+        user = getattr(event, "from_user", None)
+        customer = data.get("customer")
+        if user is None or customer is None:
+            return await handler(event, data)
+        verdict = fx_sec.antispam.check(
+            shop_id=int(customer.shop_id),
+            telegram_id=int(user.id),
+            max_messages=int(cfg.get("antispam_max_messages") or 8),
+            window_seconds=int(cfg.get("antispam_window_seconds") or 10),
+            mute_seconds=int(cfg.get("antispam_mute_seconds") or 60),
+        )
+        if verdict.allowed:
+            return await handler(event, data)
+        texts: Texts | None = data.get("t")
+        if texts is not None and verdict.just_muted and isinstance(event, Message):
+            await event.answer(texts("fx_muted", seconds=verdict.muted_seconds_left))
+        elif texts is not None and isinstance(event, CallbackQuery):
+            await event.answer(texts("fx_muted_wait", seconds=verdict.muted_seconds_left), show_alert=True)
+        return None
+
+
+async def send_section_media(
+    message: Message,
+    session: AsyncSession,
+    *,
+    shop_id: int,
+    section_id: str,
+    text: str,
+    reply_markup: Any = None,
+) -> Message:
+    """Send a section's configured photo/GIF/sticker banner (10-section media) with text fallback."""
+    media = await fx_ux.get_section_media(session, shop_id, section_id)
+    if media is None or not media.file_id:
+        return await message.answer(text, reply_markup=reply_markup)
+    caption = media.caption or text
+    if media.media_type == "photo":
+        return await message.answer_photo(media.file_id, caption=caption, reply_markup=reply_markup)
+    if media.media_type == "animation":
+        return await message.answer_animation(media.file_id, caption=caption, reply_markup=reply_markup)
+    if media.media_type == "video":
+        return await message.answer_video(media.file_id, caption=caption, reply_markup=reply_markup)
+    if media.media_type == "sticker":
+        decor = await message.answer_sticker(media.file_id)
+        if message.from_user is not None:
+            await fx_ux.record_decor_message(
+                session, shop_id=shop_id, telegram_id=message.from_user.id, message_id=decor.message_id
+            )
+    return await message.answer(text, reply_markup=reply_markup)
+
+
+@router.callback_query(FoximaCb.filter(F.action == "note"))
+async def ask_service_note(call: CallbackQuery, callback_data: FoximaCb, state: FSMContext, t: Texts) -> None:
+    await state.set_state(FoximaStates.service_note)
+    await state.update_data(fx_service_id=callback_data.id)
+    if call.message:
+        await call.message.answer(t("fx_note_prompt"))
+    await call.answer()
+
+
+@router.message(FoximaStates.service_note, F.text)
+async def save_service_note(
+    message: Message, session: AsyncSession, customer: Customer, state: FSMContext, t: Texts
+) -> None:
+    data = await state.get_data()
+    service_id = int(data.get("fx_service_id") or 0)
+    await state.clear()
+    svc = await session.scalar(
+        select(Service).where(Service.id == service_id, Service.customer_id == customer.id)
+    )
+    if svc is None:
+        await message.answer(t("fx_service_not_found"))
+        return
+    row = await fx_svc.set_customer_service_note(
+        session,
+        shop_id=customer.shop_id,
+        service_id=svc.id,
+        customer_id=customer.id,
+        note_text=message.text or "",
+    )
+    await message.answer(t("fx_note_saved", note=row.note))
+
+
+@router.callback_query(FoximaCb.filter(F.action == "dispute"))
+async def ask_service_dispute(
+    call: CallbackQuery, callback_data: FoximaCb, state: FSMContext, t: Texts
+) -> None:
+    await state.set_state(FoximaStates.service_dispute)
+    await state.update_data(fx_service_id=callback_data.id)
+    if call.message:
+        await call.message.answer(t("fx_dispute_prompt"))
+    await call.answer()
+
+
+@router.message(FoximaStates.service_dispute, F.text)
+async def save_service_dispute(
+    message: Message, session: AsyncSession, customer: Customer, state: FSMContext, t: Texts
+) -> None:
+    data = await state.get_data()
+    service_id = int(data.get("fx_service_id") or 0)
+    await state.clear()
+    svc = await session.scalar(
+        select(Service).where(Service.id == service_id, Service.customer_id == customer.id)
+    )
+    if svc is None:
+        await message.answer(t("fx_service_not_found"))
+        return
+    dispute = await fx_svc.create_service_dispute(
+        session,
+        shop_id=customer.shop_id,
+        service_id=svc.id,
+        customer_id=customer.id,
+        category="connection",
+        message=message.text or "",
+    )
+    await message.answer(t("fx_dispute_saved", id=dispute.id))
+
+
+@router.callback_query(FoximaCb.filter(F.action == "ext_renew"))
+async def ask_external_renewal(
+    call: CallbackQuery, callback_data: FoximaCb, state: FSMContext, t: Texts
+) -> None:
+    await state.set_state(FoximaStates.external_renewal_username)
+    await state.update_data(fx_panel_id=callback_data.id)
+    if call.message:
+        await call.message.answer(t("fx_ext_renew_prompt"))
+    await call.answer()
+
+
+@router.message(FoximaStates.external_renewal_username, F.text)
+async def lookup_external_renewal(
+    message: Message, session: AsyncSession, customer: Customer, state: FSMContext, t: Texts
+) -> None:
+    data = await state.get_data()
+    panel_id = int(data.get("fx_panel_id") or 0)
+    await state.clear()
+    username = (message.text or "").strip()
+    panel = await session.scalar(
+        select(Panel).where(
+            Panel.id == panel_id, Panel.shop_id == customer.shop_id, Panel.is_active.is_(True)
+        )
+    )
+    if panel is None:
+        await message.answer(t("fx_panel_unavailable"))
+        return
+    try:
+        driver = await panel_registry.driver_for(panel)
+        user = await driver.get_user(PanelRef(username=username))
+    except PanelError:
+        await message.answer(t("fx_ext_user_missing"))
+        return
+    if user is None:
+        await message.answer(t("fx_ext_user_missing"))
+        return
+    await message.answer(t("fx_ext_user_found", username=user.username, status=user.status))
+
+
+@router.callback_query(FoximaCb.filter(F.action == "crypto_hash"))
+async def ask_crypto_hash(call: CallbackQuery, callback_data: FoximaCb, state: FSMContext, t: Texts) -> None:
+    await state.set_state(FoximaStates.crypto_hash)
+    await state.update_data(fx_payment_id=callback_data.id)
+    if call.message:
+        await call.message.answer(t("fx_crypto_hash_prompt"))
+    await call.answer()
+
+
+@router.message(FoximaStates.crypto_hash, F.text)
+async def receive_crypto_hash(message: Message, state: FSMContext, t: Texts) -> None:
+    await state.clear()
+    chain_hint, tx_hash = extract_tx_hash(message.text or "")
+    if not tx_hash:
+        await message.answer(t("fx_crypto_hash_invalid"))
+        return
+    await message.answer(t("fx_crypto_hash_received", chain=chain_hint or "crypto", hash=tx_hash))

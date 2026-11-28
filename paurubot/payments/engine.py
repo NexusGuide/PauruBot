@@ -29,6 +29,7 @@ from paurubot.payments.base import Checkout, PaymentError, PaymentProvider
 from paurubot.payments.bonus import bonus_for
 from paurubot.payments.providers.card import CardProvider
 from paurubot.payments.providers.crypto import PROVIDERS as CRYPTO_PROVIDERS
+from paurubot.payments.providers.foxima_gateways import FOXIMA_GATEWAYS
 from paurubot.payments.providers.gateways import GATEWAYS
 from paurubot.payments.providers.invoices import NowPaymentsProvider, PlisioProvider
 from paurubot.payments.providers.stars import StarsProvider
@@ -46,6 +47,7 @@ PROVIDERS: dict[str, PaymentProvider] = {
     "nowpayments": NowPaymentsProvider(),
     "plisio": PlisioProvider(),
     **GATEWAYS,
+    **FOXIMA_GATEWAYS,
 }
 OPEN_STATUSES = (PaymentStatus.CREATED, PaymentStatus.PENDING, PaymentStatus.VERIFYING)
 LEASE_SECONDS = 120

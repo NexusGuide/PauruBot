@@ -30,6 +30,7 @@ class PanelKind(enum.StrEnum):
     WGMATE = "wgmate"
     MIKROTIK = "mikrotik"
     IBSNG = "ibsng"
+    JOVADPANEL = "jovadpanel"
 
 
 class UsernameMethod(enum.StrEnum):

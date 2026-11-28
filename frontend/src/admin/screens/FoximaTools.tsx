@@ -3,7 +3,7 @@ import { useSession } from "../session";
 import { Button, Input, NumberInput, Select } from "../ui";
 
 /** The payment methods the server knows (payments/engine.py PROVIDERS). */
-export const METHODS = ["card", "zarinpal", "stars", "usdt_trc20", "trx", "ton", "nowpayments", "plisio", "aqayepardakht", "tetra98", "variza", "abangateway", "blupal", "tronado", "cubepay", "atlaspay", "tonpay"] as const;
+export const METHODS = ["card", "zarinpal", "stars", "usdt_trc20", "trx", "ton", "usdt_ton", "nowpayments", "plisio", "aqayepardakht", "tetra98", "variza", "abangateway", "blupal", "tronado", "cubepay", "atlaspay", "tonpay", "rialit", "tetraminator"] as const;
 
 export interface MethodRule {
   provider: string;

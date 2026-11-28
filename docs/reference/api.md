@@ -109,6 +109,36 @@ Every route the server answers, with who may call it. Staff routes accept the ad
 | GET | `/api/admin/domains` | `settings.read` | List domains |
 | POST | `/api/admin/domains` | `panels.secrets` | Add domain |
 | GET | `/api/admin/export/{kind}.xlsx` | `dashboard.view` | Excel download of one table, for a date range (FIN-05). |
+| POST | `/api/admin/foxima/bulk-price` | `catalog.write` | Bulk price |
+| DELETE | `/api/admin/foxima/card-rules/{rule_id}` | `settings.write` | Delete card rule |
+| GET | `/api/admin/foxima/card-rules` | `settings.read` | List card rules |
+| POST | `/api/admin/foxima/card-rules` | `settings.write` | Create card rule |
+| POST | `/api/admin/foxima/disputes/{dispute_id}/resolve` | `services.write` | Resolve dispute |
+| GET | `/api/admin/foxima/disputes` | `services.write` | List service disputes |
+| DELETE | `/api/admin/foxima/file-rules/{rule_id}` | `settings.write` | Delete file rule |
+| GET | `/api/admin/foxima/file-rules` | `settings.read` | List file rules |
+| POST | `/api/admin/foxima/file-rules` | `settings.write` | Create file rule |
+| GET | `/api/admin/foxima/logs/download` | `audit.read` | Download logs |
+| GET | `/api/admin/foxima/logs/read` | `audit.read` | Read logs |
+| GET | `/api/admin/foxima/logs` | `audit.read` | List logs |
+| POST | `/api/admin/foxima/rich-table/preview` | `settings.read` | Preview rich table |
+| DELETE | `/api/admin/foxima/section-media/{section_id}` | `settings.write` | Delete section media |
+| PUT | `/api/admin/foxima/section-media/{section_id}` | `settings.write` | Put section media |
+| GET | `/api/admin/foxima/section-media` | `settings.read` | List section media |
+| GET | `/api/admin/foxima/settings` | `settings.read` | Get foxima settings |
+| PATCH | `/api/admin/foxima/settings` | `settings.write` | Patch foxima settings |
+| POST | `/api/admin/foxima/shelves/maps` | `catalog.write` | Create shelf map |
+| POST | `/api/admin/foxima/shelves/{shelf_id}/items` | `catalog.write` | Add shelf items |
+| GET | `/api/admin/foxima/shelves` | `settings.read` | List shelves |
+| POST | `/api/admin/foxima/shelves` | `catalog.write` | Create shelf |
+| POST | `/api/admin/foxima/temp-texts/{item_id}/revert` | `settings.write` | Revert temp text |
+| GET | `/api/admin/foxima/temp-texts` | `settings.read` | List temp texts |
+| POST | `/api/admin/foxima/temp-texts` | `settings.write` | Create temp text |
+| DELETE | `/api/admin/foxima/test-overrides/{override_id}` | `services.write` | Delete test override |
+| GET | `/api/admin/foxima/test-overrides` | `settings.read` | List test overrides |
+| POST | `/api/admin/foxima/test-overrides` | `services.write` | Upsert test override |
+| GET | `/api/admin/foxima/tronado-disputes` | `settings.read` | List tronado disputes |
+| GET | `/api/admin/foxima/trust-queue` | `settings.read` | List trust queue |
 | POST | `/api/admin/gift-codes/bulk` | `discounts.write` | Create gifts bulk |
 | GET | `/api/admin/gift-codes/{code_id}/redemptions` | `discounts.write` | Gift redemptions |
 | DELETE | `/api/admin/gift-codes/{code_id}` | `discounts.write` | Delete gift |
@@ -307,6 +337,7 @@ Every route the server answers, with who may call it. Staff routes accept the ad
 
 | Method | Path | Access | What it does |
 |---|---|---|---|
+| POST | `/api/pay/foxima/tronado-dispute/{shop_id}` | gateway callback, verified with the provider | Tronado dispute webhook |
 | GET | `/api/pay/gw/{name}` | gateway callback, verified with the provider | One entry point for the redirect gateways (PAY-08, PAY-09): the payer's browser coming |
 | GET | `/api/pay/gw/{name}` | gateway callback, verified with the provider | One entry point for the redirect gateways (PAY-08, PAY-09): the payer's browser coming |
 | POST | `/api/pay/gw/{name}` | gateway callback, verified with the provider | One entry point for the redirect gateways (PAY-08, PAY-09): the payer's browser coming |
@@ -354,6 +385,15 @@ Every route the server answers, with who may call it. Staff routes accept the ad
 | POST | `/api/webapp/cards/verification` | Mini App initData | Register one card photograph for existing staff review; never start a payment. |
 | GET | `/api/webapp/catalog` | Mini App initData | Catalog view |
 | GET | `/api/webapp/discounts` | Mini App initData | Discounts |
+| POST | `/api/webapp/foxima/atlaspay-custom/init` | Mini App initData | Atlaspay custom init |
+| POST | `/api/webapp/foxima/atlaspay-custom/receipt` | Mini App initData | Atlaspay custom receipt |
+| POST | `/api/webapp/foxima/crypto/submit-hash` | Mini App initData | Submit crypto hash |
+| GET | `/api/webapp/foxima/editor-overrides` | Mini App initData | Get webapp editor overrides |
+| POST | `/api/webapp/foxima/external-renewal/lookup` | Mini App initData | Lookup external service |
+| POST | `/api/webapp/foxima/services/{service_id}/dispute` | Mini App initData | Create webapp dispute |
+| GET | `/api/webapp/foxima/services/{service_id}/note` | Mini App initData | Get webapp service note |
+| PUT | `/api/webapp/foxima/services/{service_id}/note` | Mini App initData | Put webapp service note |
+| POST | `/api/webapp/foxima/telemetry` | Mini App initData | Record webapp telemetry |
 | POST | `/api/webapp/gate/phone` | Mini App initData | Save the phone from the Mini App's signed contact (F-12), with the bot's own rules. |
 | POST | `/api/webapp/gate/terms` | Mini App initData | Accept the terms version that was shown; a newer version answers 409 terms_changed. |
 | GET | `/api/webapp/gate` | Mini App initData | What the customer must still do, phone then terms, before the rest of the Mini App answers |
