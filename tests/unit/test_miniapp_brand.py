@@ -36,7 +36,7 @@ async def test_staff_set_a_preset_accent_and_a_clean_notice(session) -> None:  #
         )
         headers = {"x-csrf-token": login.json()["csrf_token"]}
         bad = await client.put(
-            "/api/admin/settings", json={"values": {"miniapp_accent": "#ff0000"}}, headers=headers
+            "/api/admin/settings", json={"values": {"miniapp_accent": "red"}}, headers=headers
         )
         assert bad.status_code == 422 and bad.json()["error"] == "miniapp_accent_invalid"
         notice = "  Open   today\n\nuntil 22:00 " + "x" * 400
@@ -51,10 +51,22 @@ async def test_staff_set_a_preset_accent_and_a_clean_notice(session) -> None:  #
     assert cfg["miniapp_notice"].startswith("Open today until 22:00 x") and len(cfg["miniapp_notice"]) == 300
 
 
+async def test_a_free_hex_accent_is_accepted(session) -> None:  # type: ignore[no-untyped-def]
+    from paurubot.core import brand
+    from tests import factories
+
+    shop = await factories.shop(session)
+    await shop_settings.set_many(session, shop.id, {"miniapp_accent": "#FF0000"})
+    cfg = await shop_settings.load(session, shop.id, fresh=True)
+    assert brand.view(cfg) == {"accent": None, "hex": "#ff0000", "logo": False, "notice": None}
+    assert brand.valid_accent("#00ff00") and brand.clean_accent("#00FF00") == "#00ff00"
+    assert not brand.valid_accent("red") and not brand.valid_accent("#f00")
+
+
 async def test_the_mini_app_gets_the_brand_and_the_bot_photo(app_env, monkeypatch) -> None:  # type: ignore[no-untyped-def]
     client, shop = app_env["client"], app_env["shop"]
     me = (await client.get("/api/webapp/me", headers=h(9101))).json()
-    assert me["shop"]["brand"] == {"accent": None, "logo": False, "notice": None}
+    assert me["shop"]["brand"] == {"accent": None, "hex": None, "logo": False, "notice": None}
     assert (await client.get("/api/webapp/brand/logo", headers=h(9101))).status_code == 404
     from paurubot.db.session import session_scope
 
@@ -83,7 +95,7 @@ async def test_the_mini_app_gets_the_brand_and_the_bot_photo(app_env, monkeypatc
 
     monkeypatch.setattr(notify_telegram, "bot_for", bot_for)
     me = (await client.get("/api/webapp/me", headers=h(9101))).json()
-    assert me["shop"]["brand"] == {"accent": "rose", "logo": True, "notice": "Hi"}
+    assert me["shop"]["brand"] == {"accent": "rose", "hex": None, "logo": True, "notice": "Hi"}
     for _ in range(2):
         logo = await client.get("/api/webapp/brand/logo", headers=h(9101))
         assert (

@@ -129,8 +129,10 @@ def _check_appearance(values: dict[str, Any]) -> None:
                 raise HTTPException(status_code=422, detail=str(exc)) from None
     from paurubot.core import brand
 
-    if "miniapp_accent" in values and values["miniapp_accent"] not in brand.ACCENTS:
+    if "miniapp_accent" in values and not brand.valid_accent(values["miniapp_accent"]):
         raise HTTPException(status_code=422, detail="miniapp_accent_invalid")
+    if "miniapp_accent" in values:
+        values["miniapp_accent"] = brand.clean_accent(values["miniapp_accent"])
     if "miniapp_notice" in values:
         values["miniapp_notice"] = brand.clean_notice(values["miniapp_notice"])
 

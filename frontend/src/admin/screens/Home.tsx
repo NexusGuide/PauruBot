@@ -102,7 +102,7 @@ function ResellerOverview({ data }: { data: Dashboard }) {
         >
           <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
             <Figure label={t("balance")} value={<Money amount={r.balance} />} />
-            <Figure label={t("discount")} value={`${n(r.discount_percent)}Ùª`} />
+            <Figure label={t("discount")} value={`${n(r.discount_percent)}Ã™Âª`} />
             <Figure
               label={t("billing_mode")}
               value={<span className="text-base">{t(`billing_mode_${r.billing_mode}`)}</span>}
@@ -344,7 +344,7 @@ function InboxRow({
                 <bdi className="text-[var(--hint)]">{item.customer}</bdi>
                 {item.amount ? (
                   <>
-                    {" Â· "}
+                    {" Ã‚Â· "}
                     <Money amount={item.amount} />
                   </>
                 ) : null}
@@ -593,6 +593,7 @@ export function Home() {
                 <TodayCard data={value} />
                 <div className="flex flex-col gap-4">
                   <Tiles data={value} />
+                  <ReadinessCard />
                   <PanelHealth data={value} />
                   <HostHealth data={value} />
                   <BuildStatus />
@@ -677,13 +678,41 @@ function RangeCard() {
                   style={{ background: colors[index % colors.length] }}
                 />
                 <span className="truncate">{row.name}</span>
-                <b className="num ms-auto">{Math.round((row.revenue / total) * 100)}٪</b>
+                <b className="num ms-auto">{Math.round((row.revenue / total) * 100)}Ùª</b>
               </span>
             ))}
             {!total && <span className="text-[var(--hint)]">{t("dash_no_sales")}</span>}
           </div>
         </div>
       </div>
+    </Section>
+  );
+}
+interface Readiness {
+  ready: boolean;
+  checks: { key: string; ok: boolean; to: string }[];
+}
+
+/** What still stops this shop from selling: bot, panels, plans, payments, support, terms. */
+function ReadinessCard() {
+  const { t } = useSession();
+  const { data } = useLoad<Readiness>("/api/admin/readiness");
+  if (!data) return null;
+  return (
+    <Section
+      title={t("ready_title")}
+      actions={<Badge tone={data.ready ? "health" : "wait"}>{t(data.ready ? "ready_done" : "ready_pending")}</Badge>}
+    >
+      <ul className="flex flex-col gap-2 text-sm">
+        {data.checks.map((check) => (
+          <li key={check.key} className="flex items-center gap-2">
+            <span aria-hidden="true">{check.ok ? "✅" : "⬜"}</span>
+            <Link to={check.to} className="hover:underline">
+              {t(`ready_${check.key}`)}
+            </Link>
+          </li>
+        ))}
+      </ul>
     </Section>
   );
 }

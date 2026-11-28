@@ -2040,7 +2040,7 @@
   "setting_menu_cleanup_hint": "When the bot sends the home menu again it deletes the previous one in that chat, so stale buttons do not pile up. Other messages (orders, payments, configs) are left alone.",
   "setting_min_topup": "Minimum top-up",
   "setting_miniapp_accent": "Mini App accent colour",
-  "setting_miniapp_accent_hint": "Presets only, so text stays readable in light and dark. Each reseller bot has its own.",
+  "setting_miniapp_accent_hint": "A preset, or any #RRGGBB colour; the readable ink is chosen automatically. Each reseller bot has its own.",
   "setting_miniapp_enabled": "Mini App is on",
   "setting_miniapp_enabled_hint": "The bot shows the button that opens the Mini App.",
   "setting_miniapp_logo": "Mini App logo from the bot's profile photo",
@@ -2970,5 +2970,14 @@
   "search_nothing": "Nothing matched.",
   "search_kind_customer": "Customer",
   "search_kind_service": "Service",
-  "search_kind_ticket": "Ticket"
+  "search_kind_ticket": "Ticket",
+  "ready_title": "Sales readiness",
+  "ready_done": "Ready",
+  "ready_pending": "Not ready",
+  "ready_bot": "Bot token is set",
+  "ready_panels": "An active, healthy panel",
+  "ready_plans": "An active plan",
+  "ready_payments": "A payment method is on",
+  "ready_support": "Support username is set",
+  "ready_terms": "Terms are published"
 }

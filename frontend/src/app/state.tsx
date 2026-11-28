@@ -6,12 +6,29 @@ import fa from "./locales/fa.json";
 
 const DICTS: Record<string, Record<string, string>> = { fa, en };
 
-/** The shop's preset accent colour (REF-08); the palettes live in app.css. */
+/** The shop's accent colour (REF-08): a preset palette, or a free #rrggbb with a readable ink. */
 const ACCENTS = new Set(["green", "purple", "orange", "rose", "teal"]);
+const HEX = /^#[0-9a-f]{6}$/i;
 
-export function applyBrand(accent: string | null): void {
-  if (accent && ACCENTS.has(accent)) document.documentElement.dataset.accent = accent;
-  else delete document.documentElement.dataset.accent;
+function inkFor(hex: string): string {
+  const red = parseInt(hex.slice(1, 3), 16);
+  const green = parseInt(hex.slice(3, 5), 16);
+  const blue = parseInt(hex.slice(5, 7), 16);
+  return 0.299 * red + 0.587 * green + 0.114 * blue > 150 ? "#0b1220" : "#ffffff";
+}
+
+export function applyBrand(accent: string | null, hex?: string | null): void {
+  const root = document.documentElement;
+  if (hex && HEX.test(hex)) {
+    delete root.dataset.accent;
+    root.style.setProperty("--accent", hex);
+    root.style.setProperty("--accent-ink", inkFor(hex));
+    return;
+  }
+  root.style.removeProperty("--accent");
+  root.style.removeProperty("--accent-ink");
+  if (accent && ACCENTS.has(accent)) root.dataset.accent = accent;
+  else delete root.dataset.accent;
 }
 
 interface AppState {
@@ -53,7 +70,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       const profile = await api.me();
       if (revision.current !== initialRevision || reloadId.current !== requestId) return;
       setMe(profile);
-      applyBrand(profile.shop.brand?.accent ?? null);
+      applyBrand(profile.shop.brand?.accent ?? null, profile.shop.brand?.hex ?? null);
       setError(null);
       setJoin(null);
       setGate(null);

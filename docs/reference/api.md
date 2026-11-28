@@ -285,6 +285,7 @@ Every route the server answers, with who may call it. Staff routes accept the ad
 | POST | `/api/admin/resellers/{profile_id}/suspend` | `resellers.manage` | Suspend reseller |
 | GET | `/api/admin/resellers` | `resellers.manage` | Resellers |
 | PUT | `/api/admin/resellers` | `resellers.manage` | Upsert profile |
+| GET | `/api/admin/search` | `customers.read` | Small grouped result list; a scoped (reseller) staff member sees only their own customers. |
 | POST | `/api/admin/service-claims/{claim_id}` | `services.write` | Decide |
 | GET | `/api/admin/service-claims` | `services.write` | List claims |
 | POST | `/api/admin/services/bulk/confirm` | `services.write` | Step one of a bulk delete or disable (F-22): type how many services it touches. |

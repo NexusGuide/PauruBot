@@ -241,6 +241,43 @@ async def dashboard(ctx: Viewer, db: DB, range_: str = Query("30d", alias="range
     return data
 
 
+@router.get("/readiness")
+async def readiness(ctx: Viewer, db: DB) -> dict[str, Any]:
+    """A short, honest checklist of what still stops this shop from selling (Foxima parity)."""
+    from paurubot.config import get_settings
+    from paurubot.core import settings as shop_settings
+    from paurubot.payments import engine
+
+    cfg = await shop_settings.load(db, ctx.shop_id)
+    bot_ok = bool(get_settings().bot_token.get_secret_value())
+    panels_ok = bool(
+        await db.scalar(
+            select(func.count(Panel.id)).where(
+                Panel.shop_id == ctx.shop_id,
+                Panel.is_active.is_(True),
+                Panel.is_healthy.is_not(False),
+            )
+        )
+    )
+    plans_ok = bool(
+        await db.scalar(
+            select(func.count(Plan.id)).where(Plan.shop_id == ctx.shop_id, Plan.is_active.is_(True))
+        )
+    )
+    methods = await engine.available(db, ctx.shop_id)
+    support_ok = bool(str(cfg.get("support_username") or "").strip())
+    terms_ok = int(cfg.get("terms_version") or 0) > 0 if cfg.get("terms_required") else True
+    checks = [
+        {"key": "bot", "ok": bot_ok, "to": "/settings"},
+        {"key": "panels", "ok": panels_ok, "to": "/panels"},
+        {"key": "plans", "ok": plans_ok, "to": "/catalog"},
+        {"key": "payments", "ok": bool(methods), "to": "/settings"},
+        {"key": "support", "ok": support_ok, "to": "/settings"},
+        {"key": "terms", "ok": terms_ok, "to": "/settings"},
+    ]
+    return {"ready": all(item["ok"] for item in checks), "checks": checks}
+
+
 InboxType = Literal["payment", "ticket", "order", "job", "application", "cancellation"]
 
 

@@ -2040,7 +2040,7 @@
   "setting_menu_cleanup_hint": "وقتی ربات منوی اصلی را دوباره می‌فرستد، منوی قبلی همان چت را پاک می‌کند تا دکمه‌های کهنه در تاریخچه نمانند. پیام‌های دیگر (سفارش، پرداخت، کانفیگ) دست نمی‌خورند.",
   "setting_min_topup": "حداقل شارژ",
   "setting_miniapp_accent": "رنگ اصلی مینی‌اپ",
-  "setting_miniapp_accent_hint": "فقط از رنگ‌های آماده، تا متن در حالت روشن و تیره خوانا بماند. هر ربات نماینده رنگ خودش را دارد.",
+  "setting_miniapp_accent_hint": "یک رنگ آماده یا هر کد #RRGGBB؛ رنگ متن خودکار انتخاب می‌شود. هر ربات نماینده رنگ خودش را دارد.",
   "setting_miniapp_enabled": "مینی‌اپ روشن است",
   "setting_miniapp_enabled_hint": "دکمهٔ باز کردن مینی‌اپ در ربات نشان داده می‌شود.",
   "setting_miniapp_logo": "لوگوی مینی‌اپ از عکس پروفایل ربات",
@@ -2970,5 +2970,14 @@
   "search_nothing": "چیزی پیدا نشد.",
   "search_kind_customer": "مشتری",
   "search_kind_service": "سرویس",
-  "search_kind_ticket": "تیکت"
+  "search_kind_ticket": "تیکت",
+  "ready_title": "آمادگی فروش",
+  "ready_done": "آماده",
+  "ready_pending": "ناقص",
+  "ready_bot": "توکن ربات ثبت شده",
+  "ready_panels": "پنل فعال و سالم",
+  "ready_plans": "پلن فعال",
+  "ready_payments": "روش پرداخت روشن",
+  "ready_support": "آیدی پشتیبانی ثبت شده",
+  "ready_terms": "قوانین منتشر شده"
 }
