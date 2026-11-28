@@ -278,6 +278,8 @@ SPECS: dict[str, Spec] = {
     # Warn when remaining time drops to this percent of the service period; 0 is off.
     "warn_time_percent": Spec(int, 0, "services"),
     "delete_expired_after_days": Spec(int, 7, "services"),
+    # Delete trial services this many days after purchase, even if still active; 0 is off.
+    "test_cleanup_days": Spec(int, 0, "services"),
     # Multiplier on the panel's counted traffic: 1.0 is exact, 1.2 counts 20% more (Foxima parity).
     "usage_coefficient": Spec(float, 1.0, "services"),
     # Days before that cleanup the customer is warned; the deletion waits that long after it. 0 is off.
@@ -592,6 +594,8 @@ def _check(key: str, value: Any) -> None:
         raise SettingError("warn_time_percent_invalid")
     if key == "usage_coefficient" and not 0.1 <= float(value) <= 10:
         raise SettingError("usage_coefficient_invalid")
+    if key == "test_cleanup_days" and not 0 <= value <= 3650:
+        raise SettingError("test_cleanup_days_invalid")
     if key == "worker_update_concurrency" and not 0 <= value <= 1000:
         raise SettingError("worker_update_concurrency_invalid")
     if key == "qr_caption" and len(str(value)) > 800:

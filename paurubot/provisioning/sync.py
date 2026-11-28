@@ -484,6 +484,28 @@ async def _each_under_lease(
     return done
 
 
+async def _delete_trial_one(session: AsyncSession, shop_id: int, service_id: int, rule: CleanupRule) -> bool:
+    """Delete a trial service that is older than the shop's test-cleanup window."""
+    service = await _locked_lapsed(session, shop_id, service_id)
+    if service is None or not service.is_trial or service.created_at is None:
+        await session.commit()
+        return False
+    if service.created_at > rule.cutoff:
+        await session.commit()
+        return False
+    await delete_service(session, service, "trial_cleanup")
+    await queue.enqueue(
+        session,
+        "notify",
+        "service_alert",
+        {"service_id": service.id, "alert": "deleted"},
+        shop_id=shop_id,
+        dedupe_key=f"alert:{service.id}:deleted",
+    )
+    await session.commit()
+    return True
+
+
 async def cleanup_expired(session: AsyncSession, shop_id: int) -> int:
     """Delete services that stayed expired or exhausted longer than the shop allows.
 
@@ -494,8 +516,29 @@ async def cleanup_expired(session: AsyncSession, shop_id: int) -> int:
     """
     cfg = await shop_settings.load(session, shop_id)
     days = int(cfg.get("delete_expired_after_days") or 0)
-    if days <= 0:
+    trial_days = int(cfg.get("test_cleanup_days") or 0)
+    if days <= 0 and trial_days <= 0:
         return 0
+    deleted = 0
+    if trial_days > 0:
+        trial_rule = CleanupRule(utcnow(), trial_days, 0)
+        trials = list(
+            await session.scalars(
+                select(Service.id)
+                .where(
+                    Service.shop_id == shop_id,
+                    Service.is_trial.is_(True),
+                    Service.status != ServiceStatus.DELETED,
+                    Service.created_at <= trial_rule.cutoff,
+                )
+                .order_by(Service.id)
+                .limit(CLEANUP_BATCH)
+            )
+        )
+        await session.commit()
+        deleted += await _each_under_lease(session, shop_id, trials, trial_rule, _delete_trial_one)
+    if days <= 0:
+        return deleted
     rule = CleanupRule(utcnow(), days, max(0, min(30, int(cfg.get("delete_warn_days") or 0))))
     if rule.warn_days:
         soon = rule.now + timedelta(days=rule.warn_days)
@@ -523,4 +566,4 @@ async def cleanup_expired(session: AsyncSession, shop_id: int) -> int:
         stale = stale.where(Service.is_trial.is_(True) | warned_enough)
     service_ids = list(await session.scalars(stale.order_by(Service.id).limit(CLEANUP_BATCH)))
     await session.commit()
-    return await _each_under_lease(session, shop_id, service_ids, rule, _cleanup_one)
+    return deleted + await _each_under_lease(session, shop_id, service_ids, rule, _cleanup_one)
