@@ -23,7 +23,8 @@ type TabId =
   | "ux"
   | "security"
   | "disputes"
-  | "logs";
+  | "logs"
+  | "deposits";
 
 const TABS: { id: TabId; labelFa: string; labelEn: string }[] = [
   { id: "gateways", labelFa: "۱. درگاه‌ها و کریپتو", labelEn: "1. Gateways & Crypto" },
@@ -34,6 +35,7 @@ const TABS: { id: TabId; labelFa: string; labelEn: string }[] = [
   { id: "security", labelFa: "۶. ضداسپم، کارت و پراکسی", labelEn: "6. Security, Card & Proxy" },
   { id: "disputes", labelFa: "۷. قطعی و دیسپیوت", labelEn: "7. Disputes" },
   { id: "logs", labelFa: "۸. لاگ وب و اعتماد", labelEn: "8. Web Logs & Trust" },
+  { id: "deposits", labelFa: "۹. واریزهای بی‌نام", labelEn: "9. Unmatched Deposits" },
 ];
 
 interface JsonMap {
@@ -59,6 +61,7 @@ export function FoximaPack() {
   const [tronadoDisputes, setTronadoDisputes] = useState<JsonMap[]>([]);
   const [trustQueue, setTrustQueue] = useState<JsonMap[]>([]);
   const [logFiles, setLogFiles] = useState<JsonMap[]>([]);
+  const [cardDeposits, setCardDeposits] = useState<JsonMap[]>([]);
   const [selectedLog, setSelectedLog] = useState("");
   const [logContent, setLogContent] = useState("");
 
@@ -99,6 +102,7 @@ export function FoximaPack() {
         tdRes,
         tqRes,
         lgRes,
+        cdRes,
       ] = await Promise.all([
         call<{ values: JsonMap }>("/api/admin/foxima/settings"),
         call<{ items: JsonMap[] }>("/api/admin/foxima/file-rules").catch(() => ({ items: [] })),
@@ -111,6 +115,7 @@ export function FoximaPack() {
         call<{ items: JsonMap[] }>("/api/admin/foxima/tronado-disputes").catch(() => ({ items: [] })),
         call<{ items: JsonMap[] }>("/api/admin/foxima/trust-queue").catch(() => ({ items: [] })),
         call<{ files: JsonMap[] }>("/api/admin/foxima/logs").catch(() => ({ files: [] })),
+        call<{ items: JsonMap[] }>("/api/admin/foxima/card-deposits").catch(() => ({ items: [] })),
       ]);
       setCfg(sRes.values ?? {});
       setFileRules(frRes.items ?? []);
@@ -123,6 +128,7 @@ export function FoximaPack() {
       setTronadoDisputes(tdRes.items ?? []);
       setTrustQueue(tqRes.items ?? []);
       setLogFiles(lgRes.files ?? []);
+      setCardDeposits(cdRes.items ?? []);
     } catch (e) {
       toast(String(e), "error");
     } finally {
@@ -1023,6 +1029,80 @@ export function FoximaPack() {
           </Section>
         </div>
       )}
+      {tab === "deposits" && (
+        <Section
+          title={isFa ? "واریزهای بانکی بی‌نام (Forapp)" : "Unmatched Bank Deposits (Forapp)"}
+          actions={
+            <Button tone="quiet" onClick={() => void loadAll()}>
+              {isFa ? "به‌روزرسانی" : "Refresh"}
+            </Button>
+          }
+        >
+          <div className="space-y-2 text-xs">
+            {cardDeposits.length === 0 && (
+              <p className="text-[var(--muted)]">
+                {isFa ? "واریز بی‌نامی در انتظار نیست." : "No unmatched deposits waiting."}
+              </p>
+            )}
+            {cardDeposits.map((row) => (
+              <DepositRow key={String(row.id)} row={row} isFa={isFa} onDone={() => void loadAll()} />
+            ))}
+          </div>
+        </Section>
+      )}
     </Page>
+  );
+}
+
+function DepositRow({ row, isFa, onDone }: { row: JsonMap; isFa: boolean; onDone: () => void }) {
+  const [paymentId, setPaymentId] = useState<number | null>(null);
+  const [busy, setBusy] = useState(false);
+  const toman = Math.floor(Number(row.amount_rial ?? 0) / 10);
+  const run = async (path: string, body?: JsonMap) => {
+    setBusy(true);
+    try {
+      await call(path, { method: "POST", body });
+      onDone();
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="rounded-lg bg-[var(--bg)] p-3">
+      <div className="font-semibold">
+        #{String(row.id)} — {toman.toLocaleString("en-US")} {isFa ? "تومان" : "Toman"}
+      </div>
+      <div className="mt-1 break-all text-[var(--muted)]">{String(row.text ?? "")}</div>
+      <div className="mt-2 flex flex-wrap items-center gap-2">
+        <div className="w-40">
+          <NumberInput
+            value={paymentId}
+            onChange={setPaymentId}
+            placeholder={isFa ? "شناسه پرداخت" : "Payment id"}
+          />
+        </div>
+        <Button
+          small
+          tone="primary"
+          busy={busy}
+          disabled={!paymentId}
+          onClick={() =>
+            void run(`/api/admin/foxima/card-deposits/${String(row.id)}/attach`, {
+              payment_id: paymentId,
+            })
+          }
+        >
+          {isFa ? "وصل به پرداخت" : "Attach"}
+        </Button>
+        <Button
+          small
+          tone="quiet"
+          busy={busy}
+          onClick={() => void run(`/api/admin/foxima/card-deposits/${String(row.id)}/ignore`)}
+        >
+          {isFa ? "نادیده بگیر" : "Ignore"}
+        </Button>
+      </div>
+    </div>
   );
 }

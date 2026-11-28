@@ -115,6 +115,9 @@ Every route the server answers, with who may call it. Staff routes accept the ad
 | POST | `/api/admin/domains` | `panels.secrets` | Add domain |
 | GET | `/api/admin/export/{kind}.xlsx` | `dashboard.view` | Excel download of one table, for a date range (FIN-05). |
 | POST | `/api/admin/foxima/bulk-price` | `catalog.write` | Bulk price |
+| POST | `/api/admin/foxima/card-deposits/{deposit_id}/attach` | `settings.write` | Credit a named card payment from an unmatched deposit; a shortfall is disputed, not credited. |
+| POST | `/api/admin/foxima/card-deposits/{deposit_id}/ignore` | `settings.write` | Ignore card deposit |
+| GET | `/api/admin/foxima/card-deposits` | `settings.read` | Bank SMS deposits of this shop that matched no open card payment (Forapp parity). |
 | DELETE | `/api/admin/foxima/card-rules/{rule_id}` | `settings.write` | Delete card rule |
 | GET | `/api/admin/foxima/card-rules` | `settings.read` | List card rules |
 | POST | `/api/admin/foxima/card-rules` | `settings.write` | Create card rule |

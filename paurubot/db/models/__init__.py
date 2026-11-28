@@ -48,6 +48,7 @@ from paurubot.db.models.enums import (
 )
 from paurubot.db.models.foxima import (
     CardAccessRule,
+    CardSmsDeposit,
     ClientTelemetryEvent,
     ConfigFileRule,
     CryptoHashClaim,
@@ -118,6 +119,7 @@ __all__ = [
     "PartnerTicket",
     "PartnerTicketMessage",
     "CardAccessRule",
+    "CardSmsDeposit",
     "ClientTelemetryEvent",
     "ConfigFileRule",
     "CryptoHashClaim",

@@ -547,6 +547,97 @@ async def delete_card_rule(rule_id: int, ctx: SettingsWriter, db: DB) -> dict[st
     return {"deleted": rule_id}
 
 
+class DepositAttachBody(BaseModel):
+    payment_id: int
+
+
+@router.get("/api/admin/foxima/card-deposits")
+async def list_card_deposits(ctx: SettingsReader, db: DB) -> dict[str, Any]:
+    """Bank SMS deposits of this shop that matched no open card payment (Forapp parity)."""
+    from paurubot.db.models.foxima import CardSmsDeposit
+
+    _require_shop_wide(ctx)
+    rows = list(
+        await db.scalars(
+            select(CardSmsDeposit)
+            .where(CardSmsDeposit.shop_id == ctx.shop_id, CardSmsDeposit.status == "pending")
+            .order_by(CardSmsDeposit.id.desc())
+            .limit(100)
+        )
+    )
+    return {
+        "items": [
+            {
+                "id": row.id,
+                "amount_rial": row.amount_rial,
+                "text": row.text,
+                "created_at": row.created_at.isoformat(),
+            }
+            for row in rows
+        ]
+    }
+
+
+@router.post("/api/admin/foxima/card-deposits/{deposit_id}/ignore")
+async def ignore_card_deposit(deposit_id: int, ctx: SettingsWriter, db: DB) -> dict[str, Any]:
+    from paurubot.audit.log import record
+    from paurubot.db.models.foxima import CardSmsDeposit
+
+    _require_shop_wide(ctx)
+    row = await db.get(CardSmsDeposit, deposit_id)
+    if row is None or row.shop_id != ctx.shop_id:
+        raise HTTPException(status_code=404, detail="not_found")
+    row.status = "ignored"
+    await record(
+        db,
+        shop_id=ctx.shop_id,
+        actor=ctx.actor,
+        action="card_sms_deposit.ignore",
+        entity="card_sms_deposit",
+        entity_id=row.id,
+    )
+    await db.commit()
+    return {"ok": True}
+
+
+@router.post("/api/admin/foxima/card-deposits/{deposit_id}/attach")
+async def attach_card_deposit(
+    deposit_id: int, body: DepositAttachBody, ctx: SettingsWriter, db: DB
+) -> dict[str, Any]:
+    """Credit a named card payment from an unmatched deposit; a shortfall is disputed, not credited."""
+    from paurubot.audit.log import record
+    from paurubot.db.models.foxima import CardSmsDeposit
+    from paurubot.payments import engine
+
+    _require_shop_wide(ctx)
+    row = await db.get(CardSmsDeposit, deposit_id)
+    if row is None or row.shop_id != ctx.shop_id:
+        raise HTTPException(status_code=404, detail="not_found")
+    payment = await db.get(Payment, body.payment_id)
+    if payment is None or payment.shop_id != ctx.shop_id:
+        raise HTTPException(status_code=404, detail="payment_not_found")
+    ok = await engine.mark_paid(
+        db,
+        payment.id,
+        provider_tx_id=f"sms:{row.id}",
+        amount=max(0, int(row.amount_rial) // 10),
+        reviewer_id=ctx.staff.id,
+    )
+    row.payment_id = payment.id
+    row.status = "attached" if ok else "disputed"
+    await record(
+        db,
+        shop_id=ctx.shop_id,
+        actor=ctx.actor,
+        action="card_sms_deposit.attach",
+        entity="card_sms_deposit",
+        entity_id=row.id,
+        after={"payment_id": payment.id, "credited": ok},
+    )
+    await db.commit()
+    return {"ok": ok, "status": row.status}
+
+
 class BulkPriceBody(BaseModel):
     mode: Literal["percent", "fixed"] = "percent"
     delta: float

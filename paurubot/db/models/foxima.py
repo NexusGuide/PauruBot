@@ -5,7 +5,17 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import JSON, Boolean, ForeignKey, Index, Integer, String, Text, UniqueConstraint
+from sqlalchemy import (
+    JSON,
+    BigInteger,
+    Boolean,
+    ForeignKey,
+    Index,
+    Integer,
+    String,
+    Text,
+    UniqueConstraint,
+)
 from sqlalchemy.orm import Mapped, mapped_column
 
 from paurubot.db.base import Base, TimestampMixin, UpdatedMixin
@@ -267,3 +277,24 @@ class PublicTrustQueue(TimestampMixin, Base):
     cta_url: Mapped[str] = mapped_column(String(255), default="")
     status: Mapped[str] = mapped_column(String(16), default="pending")
     sent_at: Mapped[datetime | None] = mapped_column(nullable=True)
+
+
+class CardSmsDeposit(UpdatedMixin, Base):
+    """A bank SMS deposit that matched no open card payment (Forapp-style review queue)."""
+
+    __tablename__ = "card_sms_deposits"
+    __table_args__ = (
+        UniqueConstraint("shop_id", "fingerprint", name="uq_card_sms_deposit_fingerprint"),
+        Index("ix_card_sms_deposits_shop_status", "shop_id", "status"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    shop_id: Mapped[int] = mapped_column(ForeignKey("shops.id", ondelete="CASCADE"))
+    fingerprint: Mapped[str] = mapped_column(String(64))
+    amount_rial: Mapped[int] = mapped_column(BigInteger, default=0)
+    text: Mapped[str] = mapped_column(Text, default="")
+    status: Mapped[str] = mapped_column(String(16), default="pending")
+    payment_id: Mapped[int | None] = mapped_column(
+        ForeignKey("payments.id", ondelete="SET NULL"), nullable=True
+    )
+    note: Mapped[str] = mapped_column(String(240), default="")
