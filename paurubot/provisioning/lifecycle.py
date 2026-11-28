@@ -127,8 +127,9 @@ def ref(service: Service) -> PanelRef:
     return PanelRef(service.panel_username, dict(service.panel_data or {}))
 
 
-def apply_panel_user(service: Service, info: PanelUser) -> None:
-    service.used_bytes = info.used_bytes
+def apply_panel_user(service: Service, info: PanelUser, *, coefficient: float = 1.0) -> None:
+    counted = int(info.used_bytes * coefficient) if coefficient != 1.0 else info.used_bytes
+    service.used_bytes = counted
     if info.limits_known:
         service.data_limit = info.data_limit
         service.expire_at = info.expire_at
@@ -148,7 +149,7 @@ def apply_panel_user(service: Service, info: PanelUser) -> None:
         service.panel_data = merged
     status = STATUS_MAP.get(info.status, ServiceStatus.ACTIVE)
     if status == ServiceStatus.ACTIVE:
-        if info.data_limit and info.used_bytes >= info.data_limit:
+        if info.data_limit and service.used_bytes >= info.data_limit:
             status = ServiceStatus.LIMITED
         elif info.expire_at and info.expire_at <= datetime.now(UTC):
             status = ServiceStatus.EXPIRED
@@ -1375,7 +1376,8 @@ async def refresh(session: AsyncSession, service: Service) -> PanelUser | None:
         service.deleted_at = utcnow()
         service.delete_reason = "missing on panel"
     else:
-        apply_panel_user(service, info)
+        cfg = await shop_settings.load(session, service.shop_id)
+        apply_panel_user(service, info, coefficient=shop_settings.usage_coefficient(cfg))
         from paurubot.core import usage_history
 
         await usage_history.observe(session, service, info, source="poll")
@@ -1390,7 +1392,8 @@ async def set_enabled(
     panel = await session.get(Panel, service.panel_id)
     assert panel is not None
     info = await (await driver_for(panel)).update_user(ref(service), enabled=enabled)
-    apply_panel_user(service, info)
+    cfg = await shop_settings.load(session, service.shop_id)
+    apply_panel_user(service, info, coefficient=shop_settings.usage_coefficient(cfg))
     if enabled:
         service.disabled_reason = None
     else:
@@ -1403,7 +1406,8 @@ async def revoke(session: AsyncSession, service: Service) -> None:
     panel = await session.get(Panel, service.panel_id)
     assert panel is not None
     info = await (await driver_for(panel)).revoke_subscription(ref(service))
-    apply_panel_user(service, info)
+    cfg = await shop_settings.load(session, service.shop_id)
+    apply_panel_user(service, info, coefficient=shop_settings.usage_coefficient(cfg))
     service.sub_token = new_sub_token()  # the old branded link must stop working too
     await session.flush()
 

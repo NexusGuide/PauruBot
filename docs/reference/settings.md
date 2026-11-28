@@ -267,6 +267,7 @@ Each shop's settings, changed in the admin panel under Settings (appearance ones
 | `warn_days` | int | 2 | Expiry warning (days left) |
 | `warn_time_percent` | int | 0 | Expiry warning (% time left). Warn when remaining time drops to this percent of the service period; 0 is off |
 | `delete_expired_after_days` | int | 7 | Delete expired after (days). 0 means never |
+| `usage_coefficient` | float | 1.0 | Usage coefficient (1 = exact) |
 | `delete_warn_days` | int | 2 | Warn before deletion (days). The customer is told this many days before the automatic deletion, and the deletion waits at least that long after the warning. 0 means no warning |
 | `usage_sync_minutes` | int | 10 | Usage sync interval (minutes) |
 | `extras_enabled` | bool | true | Sell extra data and days |

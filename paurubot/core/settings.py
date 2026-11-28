@@ -274,6 +274,8 @@ SPECS: dict[str, Spec] = {
     # Warn when remaining time drops to this percent of the service period; 0 is off.
     "warn_time_percent": Spec(int, 0, "services"),
     "delete_expired_after_days": Spec(int, 7, "services"),
+    # Multiplier on the panel's counted traffic: 1.0 is exact, 1.2 counts 20% more (Foxima parity).
+    "usage_coefficient": Spec(float, 1.0, "services"),
     # Days before that cleanup the customer is warned; the deletion waits that long after it. 0 is off.
     "delete_warn_days": Spec(int, 2, "services"),
     "usage_sync_minutes": Spec(int, 10, "services"),
@@ -584,6 +586,8 @@ def _check(key: str, value: Any) -> None:
         raise SettingError("delete_warn_days_invalid")
     if key == "warn_time_percent" and not 0 <= value <= 99:
         raise SettingError("warn_time_percent_invalid")
+    if key == "usage_coefficient" and not 0.1 <= float(value) <= 10:
+        raise SettingError("usage_coefficient_invalid")
     if key == "qr_caption" and len(str(value)) > 800:
         raise SettingError("qr_caption_invalid")
     if key == "qr_background_url" and value:
@@ -713,6 +717,18 @@ def _check(key: str, value: Any) -> None:
                 isinstance(interval, bool) or not isinstance(interval, int) or not 30 <= interval <= 7 * 86400
             ):
                 raise SettingError("cron_interval_invalid")
+
+
+def usage_coefficient(cfg: dict[str, Any]) -> float:
+    """The traffic multiplier a shop counts with, clamped to a sane range."""
+    raw = cfg.get("usage_coefficient")
+    if raw is None or raw == "":
+        return 1.0
+    try:
+        value = float(raw)
+    except (TypeError, ValueError):
+        return 1.0
+    return min(10.0, max(0.1, value))
 
 
 def defaults() -> dict[str, Any]:

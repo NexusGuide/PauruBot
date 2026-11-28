@@ -2956,5 +2956,6 @@
   "settings_tab_foxima": "Foxima parity",
   "settings_group_foxima": "Foxima parity",
   "setting_child_bot_default_features": "Child-bot default features",
-  "setting_child_bot_features": "Child-bot feature overrides"
+  "setting_child_bot_features": "Child-bot feature overrides",
+  "setting_usage_coefficient": "Usage coefficient (1 = exact)"
 }

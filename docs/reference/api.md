@@ -456,6 +456,7 @@ Every route the server answers, with who may call it. Staff routes accept the ad
 | POST | `/api/webapp/own/channels` | Mini App initData | Own add channel |
 | PUT | `/api/webapp/own/features` | Mini App initData | Save features |
 | POST | `/api/webapp/own/partner-tickets/{ticket_id}/reply` | Mini App initData | Reply own partner ticket |
+| GET | `/api/webapp/own/partner-tickets/{ticket_id}` | Mini App initData | One partner ticket with its thread: the partner sees staff replies (0.1.3). |
 | GET | `/api/webapp/own/partner-tickets` | Mini App initData | Own partner tickets |
 | POST | `/api/webapp/own/partner-tickets` | Mini App initData | Open own partner ticket |
 | GET | `/api/webapp/own/payment` | Mini App initData | Payment |
