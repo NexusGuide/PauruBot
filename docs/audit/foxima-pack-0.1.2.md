@@ -1,5 +1,10 @@
 # PauruBot — Foxima Full-Parity Extension Pack
 
+> **Integration note (this repository):** the pack is merged into the `0.1.1-dev` line
+> additively (migration `0052_foxima_full_parity`, settings in the `foxima` group). The
+> `0.1.2` version bump is left to the release/channel process, so `__version__`,
+> `pyproject.toml`, `package.json` and the lockfile stay at `0.1.1-dev` here.
+
 بسته افزونه جداگانه و کامل برای افزودن تمام ۸ دسته قابلیت فاکسیما به **PauruBot v0.1.2** بدون تغییر دادن هسته موجود و با قابلیت روشن/خاموش‌کردن تدریجی (تمام ۶۲ تنظیم جدید به‌صورت پیش‌فرض خاموش/ایمن هستند).
 
 ## ۸ دسته قابلیت شامل‌شده در این بسته
