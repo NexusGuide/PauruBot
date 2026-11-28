@@ -349,7 +349,7 @@ async def me(ctx: WebApp) -> dict[str, Any]:
             "languages": [locale] if cfg.get("own_bot") else cfg["languages"],
             "brand": brand.view(cfg),
         },
-        "partner_apply": ctx.shop.parent_id is None,
+        "partner_apply": getattr(ctx.shop, "parent_id", None) is None,
         "reseller_badge": bool(cfg.get("show_reseller_badge") and customer.is_reseller),
         "rates": (
             {"usdt": int(cfg["usdt_rate"]), "trx": int(cfg["trx_rate"])}

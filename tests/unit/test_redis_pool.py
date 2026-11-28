@@ -43,10 +43,10 @@ async def test_a_full_pool_waits_instead_of_failing() -> None:
         await client.aclose()
 
 
-def test_polling_handles_a_bounded_number_of_updates_at_once() -> None:
+async def test_polling_handles_a_bounded_number_of_updates_at_once() -> None:
     from paurubot.cli import commands
 
-    options = commands.polling_options()
+    options = await commands.polling_options()
     assert options["handle_as_tasks"] is True
     assert options["tasks_concurrency_limit"] == get_settings().bot_update_concurrency
     assert 0 < get_settings().bot_update_concurrency < get_settings().redis_max_connections
