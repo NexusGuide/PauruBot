@@ -136,6 +136,15 @@ export function OwnHome() {
             to="/shop/partner"
           />
         )}
+        {data.partner && (
+          <Item
+            icon={<Icon name="headset" />}
+            tone="green"
+            title={t("partner_support")}
+            sub={t("partner_support_sub")}
+            to="/shop/partner-tickets"
+          />
+        )}
         <Item
           icon={<Icon name="check" />}
           tone="orange"

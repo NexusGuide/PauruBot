@@ -891,6 +891,45 @@ async def own_partner_tickets(ctx: WebApp) -> dict[str, Any]:
     }
 
 
+@router.get("/partner-tickets/{ticket_id}")
+async def own_partner_ticket(ticket_id: int, ctx: WebApp) -> dict[str, Any]:
+    """One partner ticket with its thread: the partner sees staff replies (0.1.3)."""
+    from paurubot.db.models.partner import PartnerTicket, PartnerTicketMessage
+
+    await _merchant(ctx)
+    ticket = await ctx.session.get(PartnerTicket, ticket_id)
+    if ticket is None or ticket.shop_id != ctx.shop.id:
+        raise HTTPException(status_code=404, detail="ticket_not_found")
+    rows = list(
+        await ctx.session.scalars(
+            select(PartnerTicketMessage)
+            .where(PartnerTicketMessage.ticket_id == ticket.id)
+            .order_by(PartnerTicketMessage.id.asc())
+            .limit(200)
+        )
+    )
+    return {
+        "ticket": {
+            "id": ticket.id,
+            "subject": ticket.subject,
+            "priority": ticket.priority,
+            "status": ticket.status,
+            "related_order_id": ticket.related_order_id,
+            "related_service_id": ticket.related_service_id,
+            "updated_at": ticket.updated_at.isoformat(),
+        },
+        "messages": [
+            {
+                "id": m.id,
+                "author_type": m.author_type,
+                "body": m.body,
+                "created_at": m.created_at.isoformat(),
+            }
+            for m in rows
+        ],
+    }
+
+
 @router.post("/partner-tickets", status_code=201)
 async def open_own_partner_ticket(body: OpenPartnerTicketBody, ctx: WebApp) -> dict[str, Any]:
     from paurubot.core import partner_network as pn

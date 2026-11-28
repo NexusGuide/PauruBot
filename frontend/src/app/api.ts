@@ -253,6 +253,28 @@ export interface PartnerPayouts {
   items: PartnerPayoutRequest[];
 }
 
+export interface PartnerTicket {
+  id: number;
+  subject: string;
+  priority: string;
+  status: string;
+  related_order_id: number | null;
+  related_service_id: number | null;
+  updated_at: string;
+}
+
+export interface PartnerTicketMessage {
+  id: number;
+  author_type: string;
+  body: string;
+  created_at: string;
+}
+
+export interface PartnerTicketThread {
+  ticket: PartnerTicket;
+  messages: PartnerTicketMessage[];
+}
+
 export interface OwnPlan {
   id: number;
   title: string;
@@ -602,6 +624,17 @@ export const api = {
       "/own/payout-destination",
       body,
     ),
+  ownPartnerTickets: () => get<{ items: PartnerTicket[] }>("/own/partner-tickets"),
+  ownPartnerTicket: (id: number) => get<PartnerTicketThread>(`/own/partner-tickets/${id}`),
+  ownOpenPartnerTicket: (body: {
+    subject: string;
+    body: string;
+    priority: string;
+    related_order_id?: number | null;
+    related_service_id?: number | null;
+  }) => post<{ id: number; subject: string; status: string; priority: string }>("/own/partner-tickets", body),
+  ownReplyPartnerTicket: (id: number, body: string) =>
+    post<{ id: number; status: string }>(`/own/partner-tickets/${id}/reply`, { body }),
   announcements: (before?: number, unread = false) => get<AnnouncementPage>(`/announcements?unread=${unread}${before ? `&before=${before}` : ""}`),
   announcementState: (id: number, action: "seen" | "read") => post<{ item: Announcement }>(`/announcements/${id}/state`, { action }),
   cardVerification: () => get<unknown>("/cards/verification"),
