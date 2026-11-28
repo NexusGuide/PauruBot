@@ -2959,6 +2959,7 @@
   "setting_child_bot_features": "بازنویسی قابلیت‌های ربات فرزند",
   "setting_usage_coefficient": "ضریب مصرف (۱ = دقیق)",
   "setting_fx_ticker_enabled": "تیکر USDT/TRX در مینی‌اپ",
+  "setting_worker_update_concurrency": "تعداد آپدیت هم‌زمان (۰ = محیط، با ری‌استارت)",
   "dash_range_title": "بازهٔ فروش",
   "dash_range_24h": "۲۴ ساعت",
   "dash_range_7d": "۷ روز",

@@ -258,6 +258,8 @@ SPECS: dict[str, Spec] = {
     "fx_markup_percent": Spec(int, 0, "crypto"),
     # Show the live USDT/TRX rates as a small ticker in the Mini App (Foxima parity).
     "fx_ticker_enabled": Spec(bool, False, "crypto"),
+    # Telegram updates handled at once; 0 keeps BOT_UPDATE_CONCURRENCY (takes effect on restart).
+    "worker_update_concurrency": Spec(int, 0, "general"),
     # service lifecycle
     "renew_resets_usage": Spec(bool, True, "services"),
     "renew_mode": Spec(str, "", "services"),  # "" follows renew_resets_usage (SVC-13)
@@ -590,6 +592,8 @@ def _check(key: str, value: Any) -> None:
         raise SettingError("warn_time_percent_invalid")
     if key == "usage_coefficient" and not 0.1 <= float(value) <= 10:
         raise SettingError("usage_coefficient_invalid")
+    if key == "worker_update_concurrency" and not 0 <= value <= 1000:
+        raise SettingError("worker_update_concurrency_invalid")
     if key == "qr_caption" and len(str(value)) > 800:
         raise SettingError("qr_caption_invalid")
     if key == "qr_background_url" and value:
