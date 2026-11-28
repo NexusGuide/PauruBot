@@ -103,6 +103,9 @@ export interface Dashboard {
   pending_receipts?: number;
   open_tickets?: number;
   series?: { day: string; revenue: number; orders: number }[];
+  range?: string;
+  range_series?: { bucket: string; revenue: number; orders: number }[];
+  categories?: { name: string; revenue: number; orders: number }[];
   panels?: PanelHealth[];
   host?: {
     cpu_percent: number | null;

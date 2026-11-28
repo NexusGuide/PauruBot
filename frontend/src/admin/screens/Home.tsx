@@ -102,7 +102,7 @@ function ResellerOverview({ data }: { data: Dashboard }) {
         >
           <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
             <Figure label={t("balance")} value={<Money amount={r.balance} />} />
-            <Figure label={t("discount")} value={`${n(r.discount_percent)}٪`} />
+            <Figure label={t("discount")} value={`${n(r.discount_percent)}Ùª`} />
             <Figure
               label={t("billing_mode")}
               value={<span className="text-base">{t(`billing_mode_${r.billing_mode}`)}</span>}
@@ -120,8 +120,7 @@ function ResellerOverview({ data }: { data: Dashboard }) {
   );
 }
 
-/** Today's takings with the last seven days as small columns, today's in the accent. */
-function TodayCard({ data }: { data: Dashboard }) {
+/** Today's takings with the last seven days as small columns, today's in the accent. */function TodayCard({ data }: { data: Dashboard }) {
   const { t, locale } = useSession();
   const week = (data.series ?? []).slice(-7);
   const top = Math.max(1, ...week.map((point) => point.revenue));
@@ -345,7 +344,7 @@ function InboxRow({
                 <bdi className="text-[var(--hint)]">{item.customer}</bdi>
                 {item.amount ? (
                   <>
-                    {" · "}
+                    {" Â· "}
                     <Money amount={item.amount} />
                   </>
                 ) : null}
@@ -601,10 +600,90 @@ export function Home() {
               </div>
               {inbox && <Inbox />}
               <MonthChart data={value} />
+              <RangeCard />
             </>
           )
         }
       </Async>
     </Page>
+  );
+}
+
+const RANGE_KEYS = ["24h", "7d", "30d", "90d"] as const;
+type RangeKey = (typeof RANGE_KEYS)[number];
+
+/** Revenue for the selected window (hourly or daily) and the category split as a donut. */
+function RangeCard() {
+  const { t } = useSession();
+  const [range, setRange] = useState<RangeKey>("7d");
+  const { data, error } = useLoad<Dashboard>(`/api/admin/dashboard?range=${range}`);
+  const points = data?.range_series ?? [];
+  const top = Math.max(1, ...points.map((point) => point.revenue));
+  const cats = (data?.categories ?? []).filter((row) => row.revenue > 0);
+  const total = cats.reduce((sum, row) => sum + row.revenue, 0);
+  const colors = ["#2563eb", "#f59e0b", "#10b981", "#ef4444", "#8b5cf6", "#06b6d4"];
+  let acc = 0;
+  const gradient = total
+    ? cats
+        .map((row, index) => {
+          const from = (acc / total) * 100;
+          acc += row.revenue;
+          const to = (acc / total) * 100;
+          return `${colors[index % colors.length]} ${from}% ${to}%`;
+        })
+        .join(", ")
+    : "var(--surface-2) 0 100%";
+  return (
+    <Section
+      title={t("dash_range_title")}
+      actions={
+        <div className="flex flex-wrap gap-1">
+          {RANGE_KEYS.map((value) => (
+            <Button
+              key={value}
+              small
+              tone={value === range ? "primary" : "quiet"}
+              onClick={() => setRange(value)}
+            >
+              {t(`dash_range_${value}`)}
+            </Button>
+          ))}
+        </div>
+      }
+    >
+      {error != null ? <p className="text-sm text-[var(--hint)]">{t("dash_range_failed")}</p> : null}
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
+        <div className="flex h-32 items-end gap-0.5" aria-hidden="true">
+          {points.map((point) => (
+            <div
+              key={point.bucket}
+              className="flex-1 rounded-[4px] bg-[var(--accent)]"
+              style={{ height: `${Math.max(3, (point.revenue / top) * 100)}%` }}
+              title={`${point.bucket}: ${point.revenue}`}
+            />
+          ))}
+        </div>
+        <div className="flex items-center gap-4">
+          <div
+            className="h-28 w-28 shrink-0 rounded-full"
+            style={{ background: `conic-gradient(${gradient})` }}
+            aria-hidden="true"
+          />
+          <div className="flex min-w-0 flex-col gap-1 text-xs">
+            {cats.slice(0, 6).map((row, index) => (
+              <span key={row.name} className="flex items-center gap-2">
+                <span
+                  className="inline-block h-2.5 w-2.5 rounded-full"
+                  style={{ background: colors[index % colors.length] }}
+                />
+                <span className="truncate">{row.name}</span>
+                <b className="num ms-auto">{Math.round((row.revenue / total) * 100)}٪</b>
+              </span>
+            ))}
+            {!total && <span className="text-[var(--hint)]">{t("dash_no_sales")}</span>}
+          </div>
+        </div>
+      </div>
+    </Section>
   );
 }

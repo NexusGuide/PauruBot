@@ -7,7 +7,7 @@ import shutil
 from datetime import UTC, datetime, timedelta
 from typing import Annotated, Any, Literal
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel
 from sqlalchemy import Date, cast, func, select
 from sqlalchemy.dialects.postgresql import insert
@@ -16,6 +16,7 @@ from paurubot.api.deps import DB, StaffContext, require
 from paurubot.db.models import (
     ApplicationStatus,
     CancellationRequest,
+    Category,
     Customer,
     InboxDismissal,
     Job,
@@ -25,6 +26,7 @@ from paurubot.db.models import (
     Panel,
     Payment,
     PaymentStatus,
+    Plan,
     ResellerApplication,
     Service,
     ServiceStatus,
@@ -75,7 +77,7 @@ Viewer = Annotated[StaffContext, Depends(require("dashboard.view"))]
 
 
 @router.get("/dashboard")
-async def dashboard(ctx: Viewer, db: DB) -> dict[str, Any]:
+async def dashboard(ctx: Viewer, db: DB, range_: str = Query("30d", alias="range")) -> dict[str, Any]:
     shop = ctx.shop_id
     now = datetime.now(UTC)
     day, week, month = now - timedelta(days=1), now - timedelta(days=7), now - timedelta(days=30)
@@ -93,6 +95,63 @@ async def dashboard(ctx: Viewer, db: DB) -> dict[str, Any]:
     )
     series = {row[0].isoformat(): {"revenue": int(row[1] or 0), "orders": int(row[2])} for row in series_rows}
     days = [(month + timedelta(days=i + 1)).date().isoformat() for i in range(30)]
+
+    # Charts for the selected window: hourly for a day, daily otherwise, plus the category split.
+    spans = {
+        "24h": timedelta(hours=24),
+        "7d": timedelta(days=7),
+        "30d": timedelta(days=30),
+        "90d": timedelta(days=90),
+    }
+    range_key = range_ if range_ in spans else "30d"
+    start = now - spans[range_key]
+    bucket = (
+        func.date_trunc("hour", Order.completed_at) if range_key == "24h" else cast(Order.completed_at, Date)
+    )
+    range_rows = await db.execute(
+        select(bucket, func.sum(Order.amount), func.count(Order.id))
+        .where(*completed, Order.completed_at >= start)
+        .group_by(bucket)
+        .order_by(bucket)
+    )
+    if range_key == "24h":
+        range_series = [
+            {
+                "bucket": (start + timedelta(hours=i + 1)).strftime("%Y-%m-%dT%H:00"),
+                "revenue": 0,
+                "orders": 0,
+            }
+            for i in range(24)
+        ]
+        points = {item["bucket"]: item for item in range_series}
+        for row in range_rows:
+            key = row[0].strftime("%Y-%m-%dT%H:00")
+            if key in points:
+                points[key]["revenue"] = int(row[1] or 0)
+                points[key]["orders"] = int(row[2])
+    else:
+        range_series = [
+            {"bucket": (start + timedelta(days=i + 1)).date().isoformat(), "revenue": 0, "orders": 0}
+            for i in range(spans[range_key].days)
+        ]
+        points = {item["bucket"]: item for item in range_series}
+        for row in range_rows:
+            key = row[0].isoformat()
+            if key in points:
+                points[key]["revenue"] = int(row[1] or 0)
+                points[key]["orders"] = int(row[2])
+    category_rows = await db.execute(
+        select(func.coalesce(Category.title, "—"), func.sum(Order.amount), func.count(Order.id))
+        .select_from(Order)
+        .outerjoin(Plan, Plan.id == Order.plan_id)
+        .outerjoin(Category, Category.id == Plan.category_id)
+        .where(*completed, Order.completed_at >= start)
+        .group_by(Category.title)
+        .order_by(func.sum(Order.amount).desc())
+    )
+    categories = [
+        {"name": str(row[0]), "revenue": int(row[1] or 0), "orders": int(row[2])} for row in category_rows
+    ]
     panels = await db.scalars(select(Panel).where(Panel.shop_id == shop).order_by(Panel.id))
     data: dict[str, Any] = {
         "customers": await count(
@@ -123,6 +182,9 @@ async def dashboard(ctx: Viewer, db: DB) -> dict[str, Any]:
             select(func.count(Ticket.id)).where(Ticket.shop_id == shop, Ticket.status == TicketStatus.OPEN)
         ),
         "series": [{"day": d, **series.get(d, {"revenue": 0, "orders": 0})} for d in days],
+        "range": range_key,
+        "range_series": range_series,
+        "categories": categories,
         "panels": [
             {
                 "id": p.id,
