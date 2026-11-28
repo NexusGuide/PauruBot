@@ -194,6 +194,63 @@ export interface OwnShop {
   plans: { active: number; total: number };
   card: OwnCard | null;
   features: OwnFeatures;
+  /** Partner mode only: commission, floors and the money summary (0.1.3). */
+  partner?: OwnPartner | null;
+}
+
+export interface PartnerSummary {
+  sold_orders: number;
+  sold_gb: number;
+  gross_sales: number;
+  floor_total: number;
+  earned_share: number;
+  pending_share: number;
+  available_share: number;
+  reversed_share: number;
+  settled_total: number;
+  remaining_payable: number;
+  remaining_balance: number;
+}
+
+export interface OwnPartner {
+  commission_mode: "percent" | "markup" | string;
+  commission_percent: number;
+  min_price_per_gb: number;
+  min_price_per_day: number;
+  allow_unlimited_gb: boolean;
+  min_unlimited_gb_price: number;
+  allow_unlimited_days: boolean;
+  min_unlimited_days_price: number;
+  allowed_gateways: string[];
+  allow_trials: boolean;
+  hold_sales: boolean;
+  panels: {
+    panel_id: number;
+    name: string;
+    groups: { id: string; title: string }[];
+    min_price_per_gb: number;
+    min_price_per_day: number;
+  }[];
+  summary: PartnerSummary;
+}
+
+export interface PartnerPayoutRequest {
+  id: number;
+  amount: number;
+  method: string;
+  destination: string;
+  status: string;
+  reference: string;
+  admin_note: string;
+  created_at: string;
+}
+
+export interface PartnerPayouts {
+  min_payout_amount: number;
+  settlement_hold_days: number;
+  payout_destination: { method?: string; value?: string; holder?: string } | Record<string, never>;
+  summary: PartnerSummary;
+  items: PartnerPayoutRequest[];
 }
 
 export interface OwnPlan {
@@ -532,6 +589,19 @@ export const api = {
   ownSavePayment: (body: { number: string; holder: string; order_expire_minutes: number }) =>
     send<{ card: OwnCard; order_expire_minutes: number }>("PUT", "/own/payment", body),
   ownSaveFeatures: (body: OwnFeatures) => send<{ features: OwnFeatures }>("PUT", "/own/features", body),
+  ownPayouts: () => get<PartnerPayouts>("/own/payout-requests"),
+  ownRequestPayout: (body: {
+    amount: number;
+    method: string;
+    destination: string;
+    holder_name: string;
+  }) => post<{ id: number; amount: number; status: string }>("/own/payout-requests", body),
+  ownSavePayoutDestination: (body: { method: string; value: string; holder: string }) =>
+    send<{ payout_destination: { method?: string; value?: string; holder?: string } }>(
+      "PUT",
+      "/own/payout-destination",
+      body,
+    ),
   announcements: (before?: number, unread = false) => get<AnnouncementPage>(`/announcements?unread=${unread}${before ? `&before=${before}` : ""}`),
   announcementState: (id: number, action: "seen" | "read") => post<{ item: Announcement }>(`/announcements/${id}/state`, { action }),
   cardVerification: () => get<unknown>("/cards/verification"),

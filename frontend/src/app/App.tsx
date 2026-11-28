@@ -10,7 +10,7 @@ import { Home } from "./screens/Home";
 import { Gate } from "./screens/Gate";
 import { Join } from "./screens/Join";
 import { Manage } from "./screens/Manage";
-import { OwnFeaturesScreen, OwnHome, OwnPayment, OwnPlanEdit, OwnPlans, OwnStatus, OwnChannels, OwnAdmins } from "./screens/OwnShop";
+import { OwnFeaturesScreen, OwnHome, OwnPartner, OwnPayment, OwnPlanEdit, OwnPlans, OwnStatus, OwnChannels, OwnAdmins } from "./screens/OwnShop";
 import { More } from "./screens/More";
 import { Partner } from "./screens/Partner";
 import { Notifications } from "./screens/Notifications";
@@ -176,6 +176,7 @@ function Shell() {
         <Route path="/shop/status" element={<OwnStatus />} />
         <Route path="/shop/channels" element={<OwnChannels />} />
         <Route path="/shop/admins" element={<OwnAdmins />} />
+        <Route path="/shop/partner" element={<OwnPartner />} />
         <Route path="/desk" element={<Desk />} />
         <Route path="/partner" element={<Partner />} />
         <Route path="*" element={<Home />} />

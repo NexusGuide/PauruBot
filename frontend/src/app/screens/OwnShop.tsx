@@ -96,11 +96,11 @@ export function OwnHome() {
           <span className="text-sm opacity-90">{t("own_my_panel")}</span>
           <span className="rounded-full bg-white/20 px-3 py-1 text-xs font-bold">{t(state.key)}</span>
         </div>
-        <p dir="ltr" className="mb-4 truncate text-end text-lg font-extrabold">{account?.username ?? "—"}</p>
+        <p dir="ltr" className="mb-4 truncate text-end text-lg font-extrabold">{account?.username ?? "â€”"}</p>
         <div className="grid grid-cols-3 gap-2 text-center">
-          <div><p className="text-xs opacity-80">{t("own_data_left")}</p><p className="num font-extrabold">{leftGb === null ? "∞" : t("own_gb", { value: n(leftGb) })}</p></div>
-          <div><p className="text-xs opacity-80">{t("own_users")}</p><p className="num font-extrabold">{account ? t("own_of", { used: n(account.users_count), total: account.max_users ? n(account.max_users) : "∞" }) : "—"}</p></div>
-          <div><p className="text-xs opacity-80">{t("own_expiry")}</p><p className="num font-extrabold">{left === null ? "∞" : t("own_days", { value: n(Math.max(0, left)) })}</p></div>
+          <div><p className="text-xs opacity-80">{t("own_data_left")}</p><p className="num font-extrabold">{leftGb === null ? "âˆž" : t("own_gb", { value: n(leftGb) })}</p></div>
+          <div><p className="text-xs opacity-80">{t("own_users")}</p><p className="num font-extrabold">{account ? t("own_of", { used: n(account.users_count), total: account.max_users ? n(account.max_users) : "âˆž" }) : "â€”"}</p></div>
+          <div><p className="text-xs opacity-80">{t("own_expiry")}</p><p className="num font-extrabold">{left === null ? "âˆž" : t("own_days", { value: n(Math.max(0, left)) })}</p></div>
         </div>
       </section>
       <div className="mb-4 grid grid-cols-3 gap-2">
@@ -117,7 +117,7 @@ export function OwnHome() {
       </div>
       <div className="app-card">
         <Item icon={<Icon name="layers" />} title={t("own_plans")} sub={t("own_plans_sub", { count: n(data.plans.active) })} to="/shop/plans" />
-        <Item icon={<Icon name="card" />} title={t("own_payment")} sub={data.card ? `${data.card.holder} · ${data.card.number.slice(-4)}` : t("own_payment_missing")} to="/shop/payment" />
+        <Item icon={<Icon name="card" />} title={t("own_payment")} sub={data.card ? `${data.card.holder} Â· ${data.card.number.slice(-4)}` : t("own_payment_missing")} to="/shop/payment" />
         <Item
           icon={<Icon name="plus" />}
           title={t("own_features")}
@@ -127,6 +127,15 @@ export function OwnHome() {
         <Item icon={<Icon name="send" />} title={t("own_channels")} sub={t("own_channels_sub")} to="/shop/channels" />
         <Item icon={<Icon name="user" />} title={t("own_admins")} sub={t("own_admins_sub")} to="/shop/admins" />
         <Item icon={<Icon name="gauge" />} title={t("own_status")} sub={t("own_status_sub")} to="/shop/status" />
+        {data.partner && (
+          <Item
+            icon={<Icon name="gauge" />}
+            tone="green"
+            title={t("partner_panel")}
+            sub={t("partner_panel_sub", { percent: n(data.partner.commission_percent) })}
+            to="/shop/partner"
+          />
+        )}
         <Item
           icon={<Icon name="check" />}
           tone="orange"
@@ -157,7 +166,7 @@ export function OwnPlans() {
       plan.data_gb ? t("own_gb", { value: digits(plan.data_gb, locale) }) : t("own_unlimited_data"),
       plan.days ? t("own_days", { value: digits(plan.days, locale) }) : t("own_no_expiry"),
       plan.group_ids.length ? plan.group_ids.map(groupName).join(", ") : t("own_all_groups"),
-    ].join(" · ");
+    ].join(" Â· ");
   return (
     <Screen title={t("own_plans")} backTo="/shop">
       <p className="mb-4 text-sm leading-7 text-[var(--hint)]">{t("own_plans_intro")}</p>
@@ -331,7 +340,7 @@ export function OwnPayment() {
         <section className="mb-4 rounded-3xl bg-gradient-to-br from-[var(--accent)] to-[color-mix(in_srgb,var(--accent)_65%,black)] p-5 text-white">
           <p className="mb-3 text-xs opacity-85">{t("own_card_shown")}</p>
           <p dir="ltr" className="num mb-4 text-center text-xl font-extrabold tracking-wide">{grouped}</p>
-          <p className="text-sm">{holder || "—"}</p>
+          <p className="text-sm">{holder || "â€”"}</p>
         </section>
       )}
       <Panel className="mb-4">
@@ -479,7 +488,7 @@ export function OwnStatus() {
     <Screen title={t("own_status")} backTo="/shop">
       <Panel className="mb-4">
         <div className="mb-4 flex items-center justify-between gap-2">
-          <b dir="ltr" className="truncate">{account?.username ?? "—"}</b>
+          <b dir="ltr" className="truncate">{account?.username ?? "â€”"}</b>
           <Badge ok={state.ok}>{t(state.key)}</Badge>
         </div>
         {account && (
@@ -492,19 +501,19 @@ export function OwnStatus() {
             />
             <Meter
               label={t("own_users")}
-              value={t("own_of", { used: n(account.users_count), total: account.max_users ? n(account.max_users) : "∞" })}
+              value={t("own_of", { used: n(account.users_count), total: account.max_users ? n(account.max_users) : "âˆž" })}
               used={account.users_count}
               total={account.max_users ?? 0}
             />
             <p className="mb-4 flex justify-between text-sm">
               <span>{t("own_panel_end")}</span>
-              <b className="num">{account.expire_at ? `${date(account.expire_at, locale)} · ${t("own_days_more", { value: n(Math.max(0, left ?? 0)) })}` : "∞"}</b>
+              <b className="num">{account.expire_at ? `${date(account.expire_at, locale)} Â· ${t("own_days_more", { value: n(Math.max(0, left ?? 0)) })}` : "âˆž"}</b>
             </p>
           </>
         )}
         <p className="mb-4 flex justify-between text-sm">
           <span>{t("own_bot_valid")}</span>
-          <b className="num">{data.expires_at ? `${date(data.expires_at, locale)} · ${t("own_days_more", { value: n(Math.max(0, daysLeft(data.expires_at) ?? 0)) })}` : t("own_bot_no_end")}</b>
+          <b className="num">{data.expires_at ? `${date(data.expires_at, locale)} Â· ${t("own_days_more", { value: n(Math.max(0, daysLeft(data.expires_at) ?? 0)) })}` : t("own_bot_no_end")}</b>
         </p>
         {data.main_bot && <Button tone="quiet" onClick={openMain}>{t("own_renew_panel")}</Button>}
       </Panel>
@@ -715,6 +724,109 @@ export function OwnAdmins() {
           </Button>
         </>
       )}
+    </Screen>
+  );
+}
+
+/** Partner money: what the bot earned, where payouts go, and the requests already sent (0.1.3). */
+export function OwnPartner() {
+  const { t, locale, toast } = useApp();
+  const load = useCallback(() => api.ownPayouts(), []);
+  const { data, error, loading, retry } = useResource(load);
+  const [method, setMethod] = useState("card");
+  const [value, setValue] = useState("");
+  const [holder, setHolder] = useState("");
+  const [amount, setAmount] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [writeError, setWriteError] = useState<string | null>(null);
+  if (error) return <Screen title={t("partner_panel")}><ReadFailure error={error} retry={retry} /></Screen>;
+  if (loading || !data) return <Loading />;
+  const summary = data.summary;
+  const n = (v: number) => digits(v, locale);
+  const saveDestination = async () => {
+    setSaving(true); setWriteError(null);
+    try {
+      await api.ownSavePayoutDestination({ method, value: value.trim(), holder: holder.trim() });
+      toast(t("partner_destination_saved"));
+      void retry();
+    } catch (err) {
+      setWriteError(errorText(t, err));
+    } finally { setSaving(false); }
+  };
+  const requestPayout = async () => {
+    setSaving(true); setWriteError(null);
+    try {
+      await api.ownRequestPayout({ amount: whole(amount), method, destination: value.trim(), holder_name: holder.trim() });
+      toast(t("partner_request_sent"));
+      setAmount("");
+      void retry();
+    } catch (err) {
+      setWriteError(errorText(t, err));
+    } finally { setSaving(false); }
+  };
+  const rows: [string, number][] = [
+    ["partner_earned", summary.earned_share],
+    ["partner_available", summary.available_share],
+    ["partner_pending_share", summary.pending_share],
+    ["partner_settled", summary.settled_total],
+    ["partner_remaining", summary.remaining_payable],
+  ];
+  return (
+    <Screen title={t("partner_panel")}>
+      <div className="mb-4 grid grid-cols-2 gap-2">
+        {rows.map(([key, val]) => (
+          <div key={key} className="rounded-2xl bg-[var(--surface)] p-3">
+            <p className="text-xs text-[var(--hint)]">{t(key as string)}</p>
+            <p className="num mt-1 text-base font-extrabold">{money(val, locale)}</p>
+          </div>
+        ))}
+      </div>
+      <div className="app-card p-4">
+        <p className="text-xs leading-6 text-[var(--hint)]">{t("partner_hold_days", { days: n(data.settlement_hold_days) })}</p>
+        <p className="text-xs leading-6 text-[var(--hint)]">{t("partner_min", { amount: money(data.min_payout_amount, locale) })}</p>
+      </div>
+      <p className="app-lbl mt-4">{t("partner_destination")}</p>
+      <div className="app-card p-4">
+        <label className="flex flex-col gap-1.5">
+          <span className="text-sm font-semibold">{t("partner_method")}</span>
+          <select value={method} onChange={(e) => setMethod(e.target.value)}>
+            <option value="card">{t("partner_method_card")}</option>
+            <option value="sheba">{t("partner_method_sheba")}</option>
+            <option value="usdt">{t("partner_method_usdt")}</option>
+          </select>
+        </label>
+        <label className="mt-3 flex flex-col gap-1.5">
+          <span className="text-sm font-semibold">{t("partner_value")}</span>
+          <input dir="ltr" value={value} onChange={(e) => setValue(e.target.value)} maxLength={160} />
+        </label>
+        <label className="mt-3 flex flex-col gap-1.5">
+          <span className="text-sm font-semibold">{t("partner_holder")}</span>
+          <input value={holder} onChange={(e) => setHolder(e.target.value)} maxLength={96} />
+        </label>
+        <Button onClick={() => void saveDestination()} disabled={saving || !value.trim()}>{t("partner_save_destination")}</Button>
+      </div>
+      <p className="app-lbl mt-4">{t("partner_request")}</p>
+      <div className="app-card p-4">
+        <label className="flex flex-col gap-1.5">
+          <span className="text-sm font-semibold">{t("partner_amount")}</span>
+          <input inputMode="numeric" dir="ltr" value={amount} onChange={(e) => setAmount(e.target.value)} maxLength={12} />
+        </label>
+        <Button onClick={() => void requestPayout()} disabled={saving || whole(amount) <= 0}>{t("partner_request")}</Button>
+        {writeError && <p role="alert" className="app-note mt-3" data-tone="danger">{writeError}</p>}
+      </div>
+      <p className="app-lbl mt-4">{t("partner_requests")}</p>
+      <div className="app-card">
+        {data.items.length === 0 ? <Empty title={t("partner_no_requests")} /> : data.items.map((row) => (
+          <div key={row.id} className="flex items-center justify-between gap-3 border-b border-[var(--line)] px-4 py-3 last:border-0">
+            <div className="min-w-0">
+              <b className="num block">{money(row.amount, locale)}</b>
+              <small className="text-xs text-[var(--hint)]">{date(row.created_at, locale)} · {t(`partner_status_${row.status}`)}</small>
+              {row.admin_note && <small className="block text-xs text-[var(--hint)]">{row.admin_note}</small>}
+            </div>
+            <span className="rounded-full bg-[var(--bg)] px-2.5 py-0.5 text-xs font-bold">{t(`partner_status_${row.status}`)}</span>
+          </div>
+        ))}
+      </div>
     </Screen>
   );
 }
