@@ -2965,5 +2965,10 @@
   "dash_range_30d": "۳۰ روز",
   "dash_range_90d": "۹۰ روز",
   "dash_range_failed": "این بازه بارگذاری نشد.",
-  "dash_no_sales": "در این بازه فروشی ثبت نشده."
+  "dash_no_sales": "در این بازه فروشی ثبت نشده.",
+  "search_everywhere": "جستجوی مشتری، سرویس، تیکت…",
+  "search_nothing": "چیزی پیدا نشد.",
+  "search_kind_customer": "مشتری",
+  "search_kind_service": "سرویس",
+  "search_kind_ticket": "تیکت"
 }

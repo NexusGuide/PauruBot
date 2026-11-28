@@ -40,6 +40,7 @@ OPTIONAL_ROUTERS: list[str] = [
     "admin.service_claims",
     "admin.cancellations",
     "admin.desk",
+    "admin.search",
     "foxima",
 ]
 

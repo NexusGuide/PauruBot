@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { Link, NavLink, useLocation } from "react-router-dom";
+import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
 import { digits } from "@shared/format";
 import type { Dashboard } from "./api";
 import { call } from "./api";
@@ -134,6 +134,82 @@ function SideEntry({
   );
 }
 
+interface SearchHit {
+  kind: "customer" | "service" | "ticket";
+  id: number;
+  label: string;
+  sub: string;
+  to: string;
+}
+
+/** One box for customers, services and tickets; results link straight to the page. */
+function GlobalSearch() {
+  const { t, can } = useSession();
+  const navigate = useNavigate();
+  const [query, setQuery] = useState("");
+  const [hits, setHits] = useState<SearchHit[]>([]);
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    const term = query.trim();
+    if (term.length < 2) {
+      setHits([]);
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      void call<{ items: SearchHit[] }>(`/api/admin/search?q=${encodeURIComponent(term)}`)
+        .then((result) => setHits(result.items ?? []))
+        .catch(() => setHits([]));
+    }, 250);
+    return () => window.clearTimeout(timer);
+  }, [query]);
+  if (!can("customers.read")) return null;
+  return (
+    <div className="relative px-1.5">
+      <input
+        value={query}
+        onChange={(event) => {
+          setQuery(event.target.value);
+          setOpen(true);
+        }}
+        onFocus={() => setOpen(true)}
+        onBlur={() => window.setTimeout(() => setOpen(false), 150)}
+        placeholder={t("search_everywhere")}
+        aria-label={t("search_everywhere")}
+        className="w-full rounded-xl bg-[var(--bg)] px-3 py-2 text-sm ring-1 ring-[var(--line)] outline-none focus:ring-2 focus:ring-firouzeh-500"
+      />
+      {open && query.trim().length >= 2 && (
+        <div className="absolute inset-x-0 top-full z-40 mt-1 max-h-80 overflow-auto rounded-xl border border-[var(--line)] bg-[var(--surface)] p-1 shadow-xl">
+          {hits.length === 0 ? (
+            <p className="px-2 py-3 text-xs text-[var(--hint)]">{t("search_nothing")}</p>
+          ) : (
+            hits.map((hit) => (
+              <button
+                key={`${hit.kind}-${hit.id}`}
+                type="button"
+                className="flex w-full flex-col rounded-lg px-2 py-2 text-start hover:bg-[var(--surface-2)]"
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={() => {
+                  setOpen(false);
+                  setQuery("");
+                  navigate(hit.to);
+                }}
+              >
+                <span className="flex items-center gap-2 text-sm font-semibold">
+                  <span className="rounded-full bg-[var(--surface-2)] px-2 py-0.5 text-[0.68rem] text-[var(--hint)]">
+                    {t(`search_kind_${hit.kind}`)}
+                  </span>
+                  <span className="truncate">{hit.label}</span>
+                </span>
+                <span className="text-xs text-[var(--hint)]">{hit.sub}</span>
+              </button>
+            ))
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function Sidebar() {
   const { t } = useSession();
   const groups = useGroups();
@@ -173,6 +249,8 @@ function Sidebar() {
           <Icon name="sidebar" size={19} className={rail ? "" : "rtl:-scale-x-100"} />
         </button>
       </div>
+
+      {!rail && <GlobalSearch />}
 
       <nav aria-label={t("nav_main")} className="flex flex-1 flex-col gap-1">
         {groups.map((group) => {
