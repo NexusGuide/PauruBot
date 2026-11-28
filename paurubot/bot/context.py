@@ -337,6 +337,10 @@ class GateMiddleware(BaseMiddleware):
 
 
 async def missing_channels(bot: Bot, session: AsyncSession, customer: Customer) -> list[ForcedChannel]:
+    from paurubot.core import child_features
+
+    if not await child_features.is_enabled(session, customer.shop_id, "forced_join"):
+        return []
     channels = list(
         await session.scalars(
             select(ForcedChannel)

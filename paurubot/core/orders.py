@@ -638,6 +638,39 @@ async def create(
             wholesale,
             q.code,
         )
+    from paurubot.core import partner_bots as _pb
+
+    _pb_cfg = await _pb.get_config(session, customer.shop_id)
+    if _pb_cfg is not None:
+        if code is not None and not _pb_cfg.allow_discounts:
+            raise OrderError("partner_discounts_disabled")
+        _pb_panel_id = (
+            d.plan.panel_id if d.plan is not None else (d.service.panel_id if d.service is not None else None)
+        )
+        _pb_gb = (
+            int(d.plan.data_gb or 0)
+            if d.plan is not None
+            else int(d.params.get("extra_gb") or d.params.get("custom_gb") or 0)
+        )
+        _pb_days = (
+            int(d.plan.days or 0)
+            if d.plan is not None
+            else int(d.params.get("extra_days") or d.params.get("custom_days") or 0)
+        )
+        try:
+            await _pb.validate_partner_order_allowed(
+                session,
+                customer.shop_id,
+                panel_id=_pb_panel_id,
+                data_gb=_pb_gb,
+                days=_pb_days,
+                final_price=int(q.amount),
+                is_trial=False,
+                is_renewal=d.kind
+                in {OrderKind.RENEW, OrderKind.EXTRA_VOLUME, OrderKind.EXTRA_DAYS, OrderKind.UPGRADE},
+            )
+        except _pb.PartnerBotError as exc:
+            raise OrderError(exc.key) from exc
     minutes = int(await shop_settings.get(session, customer.shop_id, "order_expire_minutes") or 60)
     order = Order(
         shop_id=customer.shop_id,
@@ -916,6 +949,9 @@ async def refund_failed(session: AsyncSession, order: Order, reason: str, actor:
     order.status = OrderStatus.REFUNDED
     order.error = reason[:500]
     await release_holds(session, order)
+    from paurubot.core import partner_bots as _pb
+
+    await _pb.reverse_partner_order(session, order.id)
 
 
 async def release_holds(session: AsyncSession, order: Order) -> None:

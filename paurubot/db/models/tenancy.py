@@ -44,6 +44,11 @@ class Shop(Base, UpdatedMixin):
     own_account_id: Mapped[int | None] = mapped_column(
         ForeignKey("panel_accounts.id", ondelete="SET NULL", use_alter=True), unique=True
     )
+    # "own_panel" (purchased PasarGuard admin) or "partner_panels" (parent panels + parent gateways)
+    own_mode: Mapped[str | None] = mapped_column(String(24))
+    own_owner_customer_id: Mapped[int | None] = mapped_column(
+        ForeignKey("customers.id", ondelete="SET NULL", use_alter=True)
+    )
 
 
 class ShopSetting(Base):

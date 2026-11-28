@@ -134,6 +134,7 @@ def _features(cfg: dict[str, Any], panel: Panel | None) -> dict[str, Any]:
 def _plan(plan: Plan, sold: int = 0) -> dict[str, Any]:
     return {
         "id": plan.id,
+        "panel_id": plan.panel_id,
         "title": plan.title,
         "data_gb": plan.data_gb,
         "days": plan.days,
@@ -188,6 +189,50 @@ async def overview(ctx: WebApp) -> dict[str, Any]:
         "plans": {"active": sum(1 for on in plans if on), "total": len(plans)},
         "card": _card(cfg),
         "features": _features(cfg, panel),
+        "partner": await _partner_overview(db, shop),
+    }
+
+
+async def _partner_overview(db: Any, shop: Shop) -> dict[str, Any] | None:
+    from paurubot.core import partner_bots as pb
+
+    pcfg = await pb.get_config(db, shop.id)
+    if pcfg is None:
+        return None
+    bindings = await pb.list_bindings(db, shop.id, active_only=True)
+    panel_items: list[dict[str, Any]] = []
+    for b in bindings:
+        eff_panel_id = b.child_panel_id or b.parent_panel_id
+        p_row = await db.get(Panel, eff_panel_id)
+        if p_row is None:
+            continue
+        all_groups = await _groups(p_row) or []
+        allowed_groups = pb.filter_allowed_groups(all_groups, b.allowed_group_ids)
+        min_gb, min_day = pb.effective_floor_rates(pcfg, b)
+        # SECURITY: NEVER expose panel_admin_username or panel credentials to the partner!
+        panel_items.append(
+            {
+                "panel_id": eff_panel_id,
+                "name": p_row.name,
+                "groups": allowed_groups,
+                "min_price_per_gb": min_gb,
+                "min_price_per_day": min_day,
+            }
+        )
+    return {
+        "commission_mode": pcfg.commission_mode,
+        "commission_percent": int(pcfg.commission_percent),
+        "min_price_per_gb": int(pcfg.min_price_per_gb),
+        "min_price_per_day": int(pcfg.min_price_per_day),
+        "allow_unlimited_gb": bool(pcfg.allow_unlimited_gb),
+        "min_unlimited_gb_price": int(pcfg.min_unlimited_gb_price),
+        "allow_unlimited_days": bool(pcfg.allow_unlimited_days),
+        "min_unlimited_days_price": int(pcfg.min_unlimited_days_price),
+        "allowed_gateways": list(pcfg.allowed_gateways or []),
+        "allow_trials": bool(pcfg.allow_trials),
+        "hold_sales": bool(pcfg.hold_sales),
+        "panels": panel_items,
+        "summary": await pb.financial_summary(db, shop.id),
     }
 
 
@@ -220,6 +265,7 @@ async def plans(ctx: WebApp) -> dict[str, Any]:
 
 class PlanBody(BaseModel):
     title: str = Field(min_length=1, max_length=96)
+    panel_id: int | None = None
     data_gb: int = Field(ge=0, le=100_000)  # 0: no data limit
     days: int = Field(ge=0, le=3650)  # 0: no end date
     price: int = Field(ge=0, le=10**11)
@@ -229,6 +275,50 @@ class PlanBody(BaseModel):
 
 
 async def _apply(ctx: WebAppContext, plan: Plan, body: PlanBody) -> None:
+    from paurubot.core import partner_bots as pb
+
+    pcfg = await pb.get_config(ctx.session, ctx.shop.id)
+    if pcfg is not None:
+        bindings = await pb.list_bindings(ctx.session, ctx.shop.id, active_only=True)
+        if not bindings:
+            raise HTTPException(status_code=409, detail="partner_no_panels_bound")
+        binding = None
+        if body.panel_id is not None:
+            for b in bindings:
+                if body.panel_id in {b.child_panel_id, b.parent_panel_id}:
+                    binding = b
+                    break
+            if binding is None:
+                raise HTTPException(status_code=422, detail="partner_panel_not_allowed")
+        else:
+            binding = bindings[0]
+        target_panel_id = binding.child_panel_id or binding.parent_panel_id
+        panel = await ctx.session.get(Panel, target_panel_id)
+        if panel is None:
+            raise HTTPException(status_code=409, detail="own_panel_unreachable")
+        try:
+            pb.validate_partner_plan_price(
+                pcfg, binding, data_gb=body.data_gb, days=body.days, price=body.price
+            )
+            picked = pb.validate_group_selection(body.group_ids, binding.allowed_group_ids)
+        except pb.PartnerBotError as exc:
+            raise HTTPException(status_code=422, detail={"error": exc.key, **exc.detail}) from None
+        if picked:
+            groups = await _groups(panel)
+            if groups is not None and not set(picked) <= {g["id"] for g in groups}:
+                raise HTTPException(status_code=422, detail="own_group_not_allowed")
+        plan.title = body.title.strip()[:96] or plan.title
+        plan.data_gb, plan.days, plan.price = body.data_gb, body.days, body.price
+        plan.is_active, plan.renewable = body.is_active, body.renewable
+        plan.panel_id = panel.id
+        if picked and all(g.isdigit() for g in picked):
+            plan.panel_options = {"group_ids": [int(g) for g in picked]}
+        elif picked:
+            plan.panel_options = {"inbounds": picked}
+        else:
+            plan.panel_options = {}
+        return
+
     panel = await _panel(ctx)
     picked = sorted({g.strip() for g in body.group_ids if g.strip()})
     if picked:
@@ -262,6 +352,10 @@ async def _audit(ctx: WebAppContext, staff: StaffContext, action: str, plan: Pla
 @router.post("/plans")
 async def create_plan(body: PlanBody, ctx: WebApp) -> dict[str, Any]:
     staff = await _merchant(ctx)
+    from paurubot.core import child_features
+
+    if not await child_features.is_enabled(ctx.session, ctx.shop.id, "manual_plans"):
+        raise HTTPException(status_code=403, detail="feature_locked_by_parent")
     count = await ctx.session.scalar(select(func.count(Plan.id)).where(Plan.shop_id == ctx.shop.id))
     if int(count or 0) >= MAX_PLANS:
         raise HTTPException(status_code=422, detail="own_too_many_plans")
@@ -284,6 +378,10 @@ async def _own_plan(ctx: WebAppContext, plan_id: int) -> Plan:
 @router.put("/plans/{plan_id}")
 async def update_plan(plan_id: int, body: PlanBody, ctx: WebApp) -> dict[str, Any]:
     staff = await _merchant(ctx)
+    from paurubot.core import child_features
+
+    if not await child_features.is_enabled(ctx.session, ctx.shop.id, "manual_plans"):
+        raise HTTPException(status_code=403, detail="feature_locked_by_parent")
     plan = await _own_plan(ctx, plan_id)
     await _apply(ctx, plan, body)
     await ctx.session.flush()
@@ -295,6 +393,10 @@ async def update_plan(plan_id: int, body: PlanBody, ctx: WebApp) -> dict[str, An
 async def delete_plan(plan_id: int, ctx: WebApp) -> dict[str, Any]:
     """A plan nobody bought goes; one with services is only taken off sale, so they keep it."""
     staff = await _merchant(ctx)
+    from paurubot.core import child_features
+
+    if not await child_features.is_enabled(ctx.session, ctx.shop.id, "manual_plans"):
+        raise HTTPException(status_code=403, detail="feature_locked_by_parent")
     plan = await _own_plan(ctx, plan_id)
     used = await ctx.session.scalar(select(func.count(Service.id)).where(Service.plan_id == plan.id))
     used = int(used or 0) + int(
@@ -319,9 +421,16 @@ class PaymentBody(BaseModel):
 
 @router.put("/payment")
 async def save_payment(body: PaymentBody, ctx: WebApp) -> dict[str, Any]:
+    from paurubot.core import partner_bots as pb
     from paurubot.core import resale
 
     staff = await _merchant(ctx)
+    if await pb.get_config(ctx.session, ctx.shop.id) is not None:
+        raise HTTPException(status_code=403, detail="partner_payment_managed_by_parent")
+    from paurubot.core import child_features
+
+    if not await child_features.is_enabled(ctx.session, ctx.shop.id, "card_payments"):
+        raise HTTPException(status_code=403, detail="feature_locked_by_parent")
     try:
         card = resale.parse_card(f"{body.number} {body.holder}")
     except resale.ResaleError as exc:
@@ -400,15 +509,47 @@ async def save_features(body: FeaturesBody, ctx: WebApp) -> dict[str, Any]:
     staff = await _merchant(ctx)
     _check_range(body.extra_gb, EXTRA_CAP["gb"])
     _check_range(body.extra_days, EXTRA_CAP["day"])
+    from paurubot.core import child_features
+    from paurubot.core import partner_bots as pb
+
+    eff_features = await child_features.effective_for_shop(ctx.session, ctx.shop)
+    if body.trial.enabled and not eff_features.get("trials", True):
+        raise HTTPException(status_code=403, detail="feature_locked_by_parent")
+    if (body.extra_gb.enabled or body.extra_days.enabled) and not eff_features.get("extras", True):
+        raise HTTPException(status_code=403, detail="feature_locked_by_parent")
+
     if (body.extra_gb.enabled and body.extra_gb.price <= 0) or (
         body.extra_days.enabled and body.extra_days.price <= 0
     ):
         raise HTTPException(status_code=422, detail="own_extra_price")
+    trial_vals = {
+        "enabled": body.trial.enabled,
+        "gb": body.trial.gb,
+        "days": body.trial.days,
+        "daily_quota": body.trial.daily_quota,
+    }
+    pcfg = await pb.get_config(ctx.session, ctx.shop.id)
+    if pcfg is not None:
+        try:
+            pb.validate_partner_extra_prices(
+                pcfg,
+                extra_gb_price=body.extra_gb.price if body.extra_gb.enabled else None,
+                extra_day_price=body.extra_days.price if body.extra_days.enabled else None,
+            )
+        except pb.PartnerBotError as exc:
+            raise HTTPException(status_code=422, detail={"error": exc.key, **exc.detail}) from None
+        trial_vals = pb.clamp_partner_trial(
+            pcfg,
+            enabled=body.trial.enabled,
+            gb=body.trial.gb,
+            days=body.trial.days,
+            daily_quota=body.trial.daily_quota,
+        )
     values: dict[str, Any] = {
-        "trial_enabled": body.trial.enabled,
-        "trial_gb": body.trial.gb,
-        "trial_days": body.trial.days,
-        "trial_daily_quota": body.trial.daily_quota,
+        "trial_enabled": trial_vals["enabled"],
+        "trial_gb": trial_vals["gb"],
+        "trial_days": trial_vals["days"],
+        "trial_daily_quota": trial_vals["daily_quota"],
         "renew_mode": "extend_carry" if body.renew.carry else "extend_reset",
         "extras_enabled": body.extra_gb.enabled or body.extra_days.enabled,
         "extra_gb_price": body.extra_gb.price,
@@ -472,9 +613,11 @@ async def own_channels(ctx: WebApp) -> dict[str, Any]:
 
 @router.post("/channels")
 async def own_add_channel(body: ChannelBody, ctx: WebApp) -> dict[str, Any]:
-    from paurubot.core import forced_join
+    from paurubot.core import child_features, forced_join
 
     staff = await _merchant(ctx)
+    if not await child_features.is_enabled(ctx.session, ctx.shop.id, "forced_join"):
+        raise HTTPException(status_code=403, detail="feature_locked_by_parent")
     try:
         row = await forced_join.add(ctx.session, ctx.shop.id, body.channel)
     except forced_join.ForcedJoinError as exc:
@@ -493,9 +636,11 @@ async def own_add_channel(body: ChannelBody, ctx: WebApp) -> dict[str, Any]:
 
 @router.put("/channels/{row_id}")
 async def own_set_channel(row_id: int, body: ChannelPatch, ctx: WebApp) -> dict[str, Any]:
-    from paurubot.core import forced_join
+    from paurubot.core import child_features, forced_join
 
     staff = await _merchant(ctx)
+    if not await child_features.is_enabled(ctx.session, ctx.shop.id, "forced_join"):
+        raise HTTPException(status_code=403, detail="feature_locked_by_parent")
     try:
         row = await forced_join.owned(ctx.session, ctx.shop.id, row_id)
     except forced_join.ForcedJoinError:
@@ -571,6 +716,10 @@ async def own_admins(ctx: WebApp) -> dict[str, Any]:
 @router.post("/admins")
 async def own_add_admin(body: OwnAdminBody, ctx: WebApp) -> dict[str, Any]:
     staff = await _owner(ctx)
+    from paurubot.core import child_features
+
+    if not await child_features.is_enabled(ctx.session, ctx.shop.id, "own_admins"):
+        raise HTTPException(status_code=403, detail="feature_locked_by_parent")
     try:
         await own_panel.add_admin(ctx.session, ctx.shop, body.telegram_id)
     except own_panel.OwnPanelError as exc:
@@ -604,3 +753,183 @@ async def own_remove_admin(telegram_id: int, ctx: WebApp) -> dict[str, Any]:
         after={"telegram_id": telegram_id},
     )
     return await _admins_view(ctx, staff)
+
+
+# --- Partner Payout Requests & Direct Priority Tickets (v0.1.3) -----------------------------
+
+
+class PayoutDestBody(BaseModel):
+    method: str = Field(default="card", pattern="^(card|sheba|usdt)$")
+    value: str = Field(min_length=4, max_length=160)
+    holder: str = Field(default="", max_length=96)
+
+
+class PartnerPayoutReqBody(BaseModel):
+    amount: int = Field(gt=0)
+    method: str = Field(default="card", pattern="^(card|sheba|usdt|parent_wallet)$")
+    destination: str = Field(default="", max_length=160)
+    holder_name: str = Field(default="", max_length=96)
+
+
+class OpenPartnerTicketBody(BaseModel):
+    subject: str = Field(min_length=2, max_length=140)
+    body: str = Field(min_length=2, max_length=4000)
+    priority: str = Field(default="high", pattern="^(normal|high|urgent)$")
+    related_order_id: int | None = None
+    related_service_id: int | None = None
+
+
+class ReplyPartnerTicketBody(BaseModel):
+    body: str = Field(min_length=1, max_length=4000)
+
+
+@router.put("/payout-destination")
+async def save_payout_destination(body: PayoutDestBody, ctx: WebApp) -> dict[str, Any]:
+    from paurubot.core import partner_bots as pb
+
+    await _owner(ctx)
+    cfg = await pb.get_config(ctx.session, ctx.shop.id)
+    if cfg is None:
+        raise HTTPException(status_code=404, detail="partner_not_found")
+    cfg.payout_destination = {
+        "method": body.method,
+        "value": body.value.strip()[:160],
+        "holder": body.holder.strip()[:96],
+    }
+    await ctx.session.flush()
+    return {"payout_destination": cfg.payout_destination}
+
+
+@router.get("/payout-requests")
+async def own_payout_requests(ctx: WebApp) -> dict[str, Any]:
+    from paurubot.core import partner_bots as pb
+    from paurubot.db.models.partner import PartnerPayoutRequest
+
+    await _owner(ctx)
+    cfg = await pb.get_config(ctx.session, ctx.shop.id)
+    if cfg is None:
+        raise HTTPException(status_code=404, detail="partner_not_found")
+    rows = list(
+        await ctx.session.scalars(
+            select(PartnerPayoutRequest)
+            .where(PartnerPayoutRequest.shop_id == ctx.shop.id)
+            .order_by(PartnerPayoutRequest.id.desc())
+            .limit(50)
+        )
+    )
+    return {
+        "min_payout_amount": int(cfg.min_payout_amount or 0),
+        "settlement_hold_days": int(cfg.settlement_hold_days or 0),
+        "payout_destination": dict(cfg.payout_destination or {}),
+        "summary": await pb.financial_summary(ctx.session, ctx.shop.id),
+        "items": [
+            {
+                "id": r.id,
+                "amount": int(r.amount),
+                "method": r.method,
+                "destination": r.destination,
+                "status": r.status,
+                "reference": r.reference,
+                "admin_note": r.admin_note,
+                "created_at": r.created_at.isoformat(),
+            }
+            for r in rows
+        ],
+    }
+
+
+@router.post("/payout-requests", status_code=201)
+async def create_own_payout_request(body: PartnerPayoutReqBody, ctx: WebApp) -> dict[str, Any]:
+    from paurubot.core import partner_bots as pb
+    from paurubot.core import partner_network as pn
+
+    await _owner(ctx)
+    cfg = await pb.get_config(ctx.session, ctx.shop.id)
+    if cfg is None:
+        raise HTTPException(status_code=404, detail="partner_not_found")
+    try:
+        req = await pn.submit_payout_request(
+            ctx.session,
+            shop_id=ctx.shop.id,
+            customer_id=cfg.customer_id,
+            amount=body.amount,
+            method=body.method,
+            destination=body.destination,
+            holder_name=body.holder_name,
+        )
+    except pn.NetworkError as exc:
+        raise HTTPException(status_code=422, detail={"error": exc.key, **exc.detail}) from None
+    return {"id": req.id, "amount": int(req.amount), "status": req.status}
+
+
+@router.get("/partner-tickets")
+async def own_partner_tickets(ctx: WebApp) -> dict[str, Any]:
+    from paurubot.db.models.partner import PartnerTicket
+
+    await _merchant(ctx)
+    rows = list(
+        await ctx.session.scalars(
+            select(PartnerTicket)
+            .where(PartnerTicket.shop_id == ctx.shop.id)
+            .order_by(PartnerTicket.updated_at.desc())
+            .limit(50)
+        )
+    )
+    return {
+        "items": [
+            {
+                "id": r.id,
+                "subject": r.subject,
+                "priority": r.priority,
+                "status": r.status,
+                "related_order_id": r.related_order_id,
+                "related_service_id": r.related_service_id,
+                "updated_at": r.updated_at.isoformat(),
+            }
+            for r in rows
+        ]
+    }
+
+
+@router.post("/partner-tickets", status_code=201)
+async def open_own_partner_ticket(body: OpenPartnerTicketBody, ctx: WebApp) -> dict[str, Any]:
+    from paurubot.core import partner_network as pn
+
+    await _merchant(ctx)
+    if ctx.shop.parent_id is None:
+        raise HTTPException(status_code=403, detail="forbidden")
+    try:
+        t = await pn.open_partner_ticket(
+            ctx.session,
+            parent_shop_id=ctx.shop.parent_id,
+            shop_id=ctx.shop.id,
+            customer_id=ctx.customer.id,
+            subject=body.subject,
+            body=body.body,
+            priority=body.priority,
+            related_order_id=body.related_order_id,
+            related_service_id=body.related_service_id,
+        )
+    except pn.NetworkError as exc:
+        raise HTTPException(status_code=422, detail=exc.key) from None
+    return {"id": t.id, "subject": t.subject, "status": t.status, "priority": t.priority}
+
+
+@router.post("/partner-tickets/{ticket_id}/reply")
+async def reply_own_partner_ticket(
+    ticket_id: int, body: ReplyPartnerTicketBody, ctx: WebApp
+) -> dict[str, Any]:
+    from paurubot.core import partner_network as pn
+    from paurubot.db.models.partner import PartnerTicket
+
+    await _merchant(ctx)
+    ticket = await ctx.session.get(PartnerTicket, ticket_id)
+    if ticket is None or ticket.shop_id != ctx.shop.id:
+        raise HTTPException(status_code=404, detail="ticket_not_found")
+    try:
+        msg = await pn.reply_partner_ticket(
+            ctx.session, ticket, author_type="partner", author_id=ctx.customer.id, body=body.body
+        )
+    except pn.NetworkError as exc:
+        raise HTTPException(status_code=422, detail=exc.key) from None
+    return {"id": msg.id, "status": ticket.status}

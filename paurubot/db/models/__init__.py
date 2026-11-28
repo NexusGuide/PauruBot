@@ -81,6 +81,17 @@ from paurubot.db.models.ops import (
     TicketMessage,
     TrustChannel,
 )
+from paurubot.db.models.partner import (
+    PartnerApplication,
+    PartnerBotConfig,
+    PartnerOrderLedger,
+    PartnerPanelBinding,
+    PartnerPayout,
+    PartnerPayoutRequest,
+    PartnerPreset,
+    PartnerTicket,
+    PartnerTicketMessage,
+)
 from paurubot.db.models.tenancy import (
     Customer,
     ResellerApplication,
@@ -97,6 +108,15 @@ from paurubot.db.models.tenancy import (
 from paurubot.db.models.usage import ServiceUsage
 
 __all__ = [
+    "PartnerApplication",
+    "PartnerBotConfig",
+    "PartnerOrderLedger",
+    "PartnerPanelBinding",
+    "PartnerPayout",
+    "PartnerPayoutRequest",
+    "PartnerPreset",
+    "PartnerTicket",
+    "PartnerTicketMessage",
     "CardAccessRule",
     "ClientTelemetryEvent",
     "ConfigFileRule",

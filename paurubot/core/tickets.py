@@ -59,6 +59,10 @@ async def open_ticket(
     department_id: int | None = None,
     priority: str = "normal",
 ) -> Ticket:
+    from paurubot.core import child_features
+
+    if not await child_features.is_enabled(session, customer.shop_id, "tickets"):
+        raise TicketError("feature_locked_by_parent")
     open_count = await session.scalar(
         select(func.count(Ticket.id)).where(
             Ticket.customer_id == customer.id, Ticket.status != TicketStatus.CLOSED

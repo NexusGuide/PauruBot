@@ -54,7 +54,11 @@ async def sweep_unverified_card_receipts() -> None:
 
 @every(60, name="foxima_trust_queue_drain")
 async def drain_trust_channel_queue() -> None:
-    """Drain queued trust-channel posts."""
+    """Send queued trust-channel posts to the shop's configured channel."""
+    from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
+
+    from paurubot.notifications import telegram
+
     async with get_sessionmaker()() as session:
         pending = list(
             (
@@ -71,6 +75,26 @@ async def drain_trust_channel_queue() -> None:
         if not pending:
             return
         for item in pending:
-            item.status = "dispatched"
-            item.sent_at = utcnow()
+            cfg = await shop_settings.load(session, item.shop_id)
+            chat_id = cfg.get("trust_channel_id")
+            try:
+                target = int(chat_id) if chat_id is not None else 0
+            except (TypeError, ValueError):
+                target = 0
+            if not target:
+                item.status = "skipped"
+                continue
+            markup = None
+            if item.cta_label and item.cta_url:
+                markup = InlineKeyboardMarkup(
+                    inline_keyboard=[[InlineKeyboardButton(text=item.cta_label, url=item.cta_url)]]
+                )
+            try:
+                await telegram.send_text(target, item.text, shop_id=item.shop_id, reply_markup=markup)
+            except telegram.Undeliverable as exc:
+                log.warning("foxima trust post failed for shop %s: %s", item.shop_id, exc)
+                item.status = "failed"
+            else:
+                item.status = "sent"
+                item.sent_at = utcnow()
         await session.commit()

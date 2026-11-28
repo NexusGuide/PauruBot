@@ -6,13 +6,16 @@ import { useAction, useLoad } from "../hooks";
 import { useSession } from "../session";
 import { Async, Badge, Button, Empty, Icon, Money, Page, SearchBox, When, useConfirm, Intro } from "../ui";
 import { BotLogsSheet } from "./BotLogsSheet";
+import { ChildFeaturesSheet } from "./ChildFeaturesSheet";
+import { PartnerBotSheet } from "./PartnerBotsSheet";
+import { PartnerNetworkSheet } from "./PartnerNetworkSheet";
 import { WebhookHealth } from "./MyBot";
 
 /** One bot run by a customer of this shop, as `GET /api/admin/customer-bots` reports it. */
 export interface CustomerBot {
   shop_id: number;
   /** reseller: sells this shop's plans (TEN-04); own: sells from the customer's own panel (OPB). */
-  kind: "reseller" | "own";
+  kind: "reseller" | "own" | "partner";
   title: string;
   bot_username: string | null;
   state: BotState;
@@ -25,11 +28,12 @@ export interface CustomerBot {
   active_services: number;
   orders_month: number;
   revenue_month: number;
+  custom_features_count?: number;
   created_at: string;
 }
 
 export type BotState = "selling" | "paused" | "held" | "stopped" | "blocked";
-export type BotFilter = "all" | "reseller" | "own" | "attention";
+export type BotFilter = "all" | "reseller" | "own" | "partner" | "attention";
 
 const STATE_TONE: Record<BotState, "health" | "wait" | "loss" | "neutral"> = {
   selling: "health",
@@ -44,7 +48,7 @@ export function filterBots(items: CustomerBot[], filter: BotFilter, query: strin
   const q = query.trim().toLowerCase().replace(/^@/, "");
   return items.filter((bot) => {
     if (filter === "attention" && bot.state === "selling") return false;
-    if ((filter === "reseller" || filter === "own") && bot.kind !== filter) return false;
+    if ((filter === "reseller" || filter === "own" || filter === "partner") && bot.kind !== filter) return false;
     if (!q) return true;
     return [bot.title, bot.bot_username, bot.owner?.name, bot.owner?.username]
       .filter(Boolean)
@@ -57,9 +61,31 @@ export function CustomerBots() {
   const { data, error, reload } = useLoad<{ items: CustomerBot[] }>("/api/admin/customer-bots");
   const [filter, setFilter] = useState<BotFilter>("all");
   const [query, setQuery] = useState("");
+  const [partnerSheetId, setPartnerSheetId] = useState<number | null | undefined>(undefined);
+  const [featuresTarget, setFeaturesTarget] = useState<null | "defaults" | { shopId: number; label: string }>(null);
+  const [networkHubOpen, setNetworkHubOpen] = useState(false);
 
   return (
-    <Page title={t("nav_customer_bots")} wide actions={<Button tone="quiet" icon="refresh" onClick={() => void reload()}>{t("refresh")}</Button>}>
+    <Page
+      title={t("nav_customer_bots")}
+      wide
+      actions={
+        <div className="flex items-center gap-2">
+          <Button tone="quiet" small onClick={() => setNetworkHubOpen(true)}>
+            {t("cbots_network_hub")}
+          </Button>
+          <Button tone="quiet" small onClick={() => setFeaturesTarget("defaults")}>
+            {t("cbots_feature_defaults")}
+          </Button>
+          <Button tone="primary" small onClick={() => setPartnerSheetId(null)}>
+            {t("cbots_new_partner")}
+          </Button>
+          <Button tone="quiet" icon="refresh" onClick={() => void reload()}>
+            {t("refresh")}
+          </Button>
+        </div>
+      }
+    >
       <Async data={data} error={error} reload={() => void reload()}>
         {({ items }) => {
           const shown = filterBots(items, filter, query);
@@ -75,7 +101,7 @@ export function CustomerBots() {
                 <Stat label={t("cbots_revenue_month")} value={<Money amount={revenue} className="!whitespace-normal" />} />
               </div>
               <div className="flex flex-wrap items-center gap-2">
-                {(["all", "reseller", "own", "attention"] as BotFilter[]).map((f) => (
+                {(["all", "reseller", "own", "partner", "attention"] as BotFilter[]).map((f) => (
                   <button
                     key={f}
                     type="button"
@@ -99,7 +125,18 @@ export function CustomerBots() {
               ) : (
                 <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
                   {shown.map((bot) => (
-                    <BotCard key={bot.shop_id} bot={bot} onChanged={() => void reload()} />
+                    <BotCard
+                      key={bot.shop_id}
+                      bot={bot}
+                      onChanged={() => void reload()}
+                      onOpenPartner={() => setPartnerSheetId(bot.shop_id)}
+                      onEditFeatures={() =>
+                        setFeaturesTarget({
+                          shopId: bot.shop_id,
+                          label: bot.bot_username ? `@${bot.bot_username}` : bot.title,
+                        })
+                      }
+                    />
                   ))}
                 </div>
               )}
@@ -107,6 +144,27 @@ export function CustomerBots() {
           );
         }}
       </Async>
+      {partnerSheetId !== undefined && (
+        <PartnerBotSheet
+          shopId={partnerSheetId}
+          onClose={() => setPartnerSheetId(undefined)}
+          onSaved={() => void reload()}
+        />
+      )}
+      {featuresTarget !== null && (
+        <ChildFeaturesSheet
+          shopId={featuresTarget === "defaults" ? null : featuresTarget.shopId}
+          botLabel={featuresTarget === "defaults" ? undefined : featuresTarget.label}
+          onClose={() => setFeaturesTarget(null)}
+          onSaved={() => void reload()}
+        />
+      )}
+      {networkHubOpen && (
+        <PartnerNetworkSheet
+          onClose={() => setNetworkHubOpen(false)}
+          onChanged={() => void reload()}
+        />
+      )}
     </Page>
   );
 }
@@ -120,8 +178,8 @@ function Stat({ label, value, warn }: { label: string; value: ReactNode; warn?: 
   );
 }
 
-function BotCard({ bot, onChanged }: { bot: CustomerBot; onChanged: () => void }) {
-  const { t, locale, toast, errorText } = useSession();
+function BotCard({ bot, onChanged, onOpenPartner, onEditFeatures }: { bot: CustomerBot; onChanged: () => void; onOpenPartner: () => void; onEditFeatures: () => void }) {
+  const { t, locale, toast, errorText, switchShop } = useSession();
   const confirm = useConfirm();
   const [busy, run] = useAction();
   const [logsOpen, setLogsOpen] = useState(false);
@@ -230,6 +288,29 @@ function BotCard({ bot, onChanged }: { bot: CustomerBot; onChanged: () => void }
         {bot.kind === "reseller" && bot.profile_id && bot.state !== "blocked" && bot.state !== "stopped" && (
           <Button small tone="danger" disabled={busy} onClick={() => void stopReseller()}>
             {t("own_bot_stop")}
+          </Button>
+        )}
+        <Button
+          small
+          tone="primary"
+          disabled={busy}
+          onClick={async () => {
+            try {
+              await switchShop(bot.shop_id);
+            } catch (err) {
+              toast(errorText(err), "error");
+            }
+          }}
+        >
+          {t("cbots_enter_panel")}
+        </Button>
+        <Button small tone="quiet" onClick={onEditFeatures}>
+          {t("cbots_edit_features")}
+          {(bot.custom_features_count ?? 0) > 0 && ` (${digits(bot.custom_features_count ?? 0, locale)})`}
+        </Button>
+        {bot.kind === "partner" && (
+          <Button small tone="quiet" onClick={onOpenPartner}>
+            {t("cbots_partner_manage")}
           </Button>
         )}
         <Button small tone="quiet" onClick={() => setLogsOpen(true)}>

@@ -1097,6 +1097,9 @@ async def _fulfill(session: AsyncSession, order_id: int) -> Service | None:
     from paurubot.core.resellers import pay_commission
 
     await pay_commission(session, order)
+    from paurubot.core import partner_bots as _partner_bots
+
+    await _partner_bots.record_partner_order(session, order, panel_id=getattr(service, "panel_id", None))
     await after_sale(session, order)
     from paurubot.worker import queue
 
@@ -1157,6 +1160,9 @@ async def _deliver_stock(session: AsyncSession, order: Order) -> None:
     order.params = {**(order.params or {}), "stock_item_id": item.id}
     await reward_referrer(session, order)
     await pay_commission(session, order)
+    from paurubot.core import partner_bots as _partner_bots
+
+    await _partner_bots.record_partner_order(session, order, panel_id=None)
     await after_sale(session, order)
     if order.params.get("batch"):
         await batch_progress(session, order)
@@ -1208,6 +1214,37 @@ async def after_sale(session: AsyncSession, order: Order) -> None:
                 {"order_id": order.id},
                 shop_id=order.shop_id,
                 dedupe_key=f"order:{order.id}:trust",
+            )
+
+    # Foxima's own trust queue: only when the shop set a channel id for it, so a shop using the
+    # TrustChannel rows above never posts twice.
+    if cfg.get("trust_channel_id"):
+        from paurubot.core.formatting import esc, money
+        from paurubot.db.models import Plan, Shop
+        from paurubot.foxima import ux as fx_ux
+        from paurubot.notifications import log_reports
+
+        event = {
+            OrderKind.PURCHASE: "new_sub",
+            OrderKind.RENEW: "renewal",
+            OrderKind.EXTRA_VOLUME: "extra_gb",
+            OrderKind.EXTRA_DAYS: "extra_days",
+        }.get(order.kind)
+        if event is not None and order.amount > 0:
+            plan = await session.get(Plan, order.plan_id) if order.plan_id else None
+            shop = await session.get(Shop, order.shop_id)
+            t = await log_reports.shop_texts(session, order.shop_id)
+            await fx_ux.enqueue_trust_event(
+                session,
+                shop_id=order.shop_id,
+                cfg=cfg,
+                event_kind=event,
+                text=t(
+                    "fx_trust_event",
+                    plan=esc(plan.title if plan else "—"),
+                    amount=money(order.amount),
+                ),
+                bot_username=str(shop.bot_username or "") if shop else "",
             )
 
 

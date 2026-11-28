@@ -1374,3 +1374,71 @@ async def expire_miniapp_notices() -> None:
 
 # Foxima Full-Parity Extension Pack periodic jobs
 from paurubot.foxima import jobs as _foxima_jobs  # noqa: E402, F401
+
+
+@every(3600, name="partner_network_maintenance")
+async def partner_network_maintenance() -> None:
+    """Hourly check for partner 80% panel quota warnings and trial-to-paid abuse auto-pause."""
+    from datetime import timedelta
+
+    from paurubot.core import partner_network as pn
+    from paurubot.db.models import Shop
+    from paurubot.db.models.partner import PartnerBotConfig
+    from paurubot.notifications import handlers as notify_handlers
+    from paurubot.notifications import log_reports
+
+    async with session_scope() as session:
+        parent_ids = list(await session.scalars(select(Shop.id).where(Shop.parent_id.is_(None))))
+    now = utcnow()
+    for parent_id in parent_ids:
+        try:
+            async with session_scope() as session:
+                configs = list(
+                    await session.scalars(
+                        select(PartnerBotConfig).where(PartnerBotConfig.parent_shop_id == parent_id)
+                    )
+                )
+                cfg_by_shop = {c.shop_id: c for c in configs}
+                texts = await log_reports.shop_texts(session, parent_id)
+                for cfg in configs:
+                    alert = await pn.check_trial_ratio_guard(session, cfg.shop_id)
+                    if alert:
+                        await notify_handlers.report(
+                            session,
+                            parent_id,
+                            "crons",
+                            texts(
+                                "partner_trial_paused",
+                                shop=cfg.shop_id,
+                                trials=alert["trials_30d"],
+                                paid=alert["paid_30d"],
+                            ),
+                            strict=False,
+                        )
+                quota_alerts = await pn.check_panel_quota_warnings(session, parent_id)
+                warned_shops: set[int] = set()
+                for qa in quota_alerts:
+                    qcfg = cfg_by_shop.get(qa["shop_id"])
+                    if qcfg is not None and qcfg.panel_quota_warned_at is not None:
+                        if (now - qcfg.panel_quota_warned_at) < timedelta(hours=24):
+                            continue
+                    await notify_handlers.report(
+                        session,
+                        parent_id,
+                        "crons",
+                        texts(
+                            "partner_quota_alert",
+                            shop=qa["shop_id"],
+                            users=qa["user_pct"],
+                            gb=qa["gb_pct"],
+                        ),
+                        strict=False,
+                    )
+                    warned_shops.add(qa["shop_id"])
+                for sid in warned_shops:
+                    qcfg = cfg_by_shop.get(sid)
+                    if qcfg is not None:
+                        qcfg.panel_quota_warned_at = now
+                await session.commit()
+        except Exception:
+            log.exception("partner_network_maintenance failed for parent=%s", parent_id)

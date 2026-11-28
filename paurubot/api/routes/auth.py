@@ -91,7 +91,16 @@ async def login(body: LoginBody, request: Request, response: Response, db: DB) -
     from paurubot.auth import rbac
 
     allow_list = await staff_service.reseller_allow_list(db, staff)
-    return _me(staff, rbac.permissions_for(staff.role, allow_list), data.csrf)
+    from paurubot.core import child_features
+    from paurubot.db.models import Shop
+
+    perms_list = rbac.permissions_for(staff.role, allow_list)
+    staff_shop = await db.get(Shop, staff.shop_id)
+    if staff_shop is not None and staff_shop.parent_id is not None:
+        eff = await child_features.effective_for_shop(db, staff_shop)
+        allowed_set = child_features.filter_permissions(frozenset(perms_list), eff)
+        perms_list = [p for p in perms_list if p in allowed_set]
+    return _me(staff, perms_list, data.csrf)
 
 
 class CodeRequestBody(BaseModel):
@@ -137,7 +146,16 @@ async def verify_login_code(body: CodeVerifyBody, request: Request, response: Re
     from paurubot.auth import rbac
 
     allow_list = await staff_service.reseller_allow_list(db, staff)
-    return _me(staff, rbac.permissions_for(staff.role, allow_list), data.csrf)
+    from paurubot.core import child_features
+    from paurubot.db.models import Shop
+
+    perms_list = rbac.permissions_for(staff.role, allow_list)
+    staff_shop = await db.get(Shop, staff.shop_id)
+    if staff_shop is not None and staff_shop.parent_id is not None:
+        eff = await child_features.effective_for_shop(db, staff_shop)
+        allowed_set = child_features.filter_permissions(frozenset(perms_list), eff)
+        perms_list = [p for p in perms_list if p in allowed_set]
+    return _me(staff, perms_list, data.csrf)
 
 
 class ApiKeyBody(BaseModel):
@@ -228,9 +246,99 @@ async def logout(ctx: CurrentStaff, response: Response) -> dict:
     return {"ok": True}
 
 
+async def _me_with_context(db: DB, ctx: CurrentStaff) -> dict:
+    from paurubot.db.models import Shop
+
+    base = _me(ctx.staff, sorted(ctx.permissions), ctx.session.csrf)
+    base["shop_id"] = ctx.shop_id
+    base["home_shop_id"] = ctx.home_shop_id or ctx.staff.shop_id
+    acting: dict | None = None
+    if ctx.acting_shop_id is not None:
+        child = await db.get(Shop, ctx.acting_shop_id)
+        if child is not None:
+            acting = {
+                "id": child.id,
+                "title": child.title,
+                "bot_username": child.bot_username,
+            }
+    base["acting_shop"] = acting
+    from paurubot.core import child_features
+
+    eff_shop = await db.get(Shop, ctx.shop_id)
+    if eff_shop is not None and eff_shop.parent_id is not None:
+        base["child_features"] = await child_features.effective_for_shop(db, eff_shop)
+    return base
+
+
+class SwitchShopBody(BaseModel):
+    shop_id: int = Field(gt=0)
+
+
 @router.get("/me")
-async def me(ctx: CurrentStaff) -> dict:
-    return _me(ctx.staff, sorted(ctx.permissions), ctx.session.csrf)
+async def me(ctx: CurrentStaff, db: DB) -> dict:
+    return await _me_with_context(db, ctx)
+
+
+@router.post("/switch-shop")
+async def switch_shop(body: SwitchShopBody, ctx: CurrentStaff, db: DB) -> dict:
+    from paurubot.db.models import Shop
+
+    if ctx.scoped or not ctx.can("resellers.manage"):
+        raise HTTPException(status_code=403, detail="forbidden")
+    home_id = ctx.home_shop_id or ctx.staff.shop_id
+    home = await db.get(Shop, home_id)
+    child = await db.get(Shop, body.shop_id)
+    if home is None or home.parent_id is not None:
+        raise HTTPException(status_code=403, detail="forbidden")
+    if child is None or child.parent_id != home_id:
+        raise HTTPException(status_code=404, detail="child_shop_not_found")
+    if ctx.session_id.startswith("apikey:"):
+        raise HTTPException(status_code=403, detail="session_required")
+    updated = await sessions.set_acting_shop(ctx.session_id, child.id)
+    if updated is None:
+        raise HTTPException(status_code=401, detail="session_revoked")
+    await record(
+        db,
+        shop_id=home_id,
+        actor=ctx.actor,
+        action="shop.switch_enter",
+        entity="shop",
+        entity_id=child.id,
+        after={"child_bot": child.bot_username, "title": child.title},
+    )
+    perms = sorted(ctx.permissions - {"backups.manage", "panels.secrets", "staff.manage"})
+    base = _me(ctx.staff, perms, updated.csrf)
+    base["shop_id"] = child.id
+    base["home_shop_id"] = home_id
+    base["acting_shop"] = {"id": child.id, "title": child.title, "bot_username": child.bot_username}
+    return base
+
+
+@router.post("/exit-shop")
+async def exit_shop(ctx: CurrentStaff, db: DB) -> dict:
+    from paurubot.auth import rbac
+    from paurubot.auth import staff as staff_service
+
+    home_id = ctx.home_shop_id or ctx.staff.shop_id
+    prev_acting = ctx.acting_shop_id
+    if not ctx.session_id.startswith("apikey:"):
+        await sessions.set_acting_shop(ctx.session_id, None)
+    if prev_acting is not None:
+        await record(
+            db,
+            shop_id=home_id,
+            actor=ctx.actor,
+            action="shop.switch_exit",
+            entity="shop",
+            entity_id=prev_acting,
+        )
+    allow_list = await staff_service.reseller_allow_list(db, ctx.staff)
+    perms = sorted(rbac.permissions_for(ctx.staff.role, allow_list))
+    base = _me(ctx.staff, perms, ctx.session.csrf)
+    base["shop_id"] = home_id
+    base["home_shop_id"] = home_id
+    base["acting_shop"] = None
+    return base
 
 
 @router.get("/sessions")

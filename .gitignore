@@ -16,3 +16,4 @@ backups/
 dump.rdb
 *.tsbuildinfo
 *.whl
+full-suite.log

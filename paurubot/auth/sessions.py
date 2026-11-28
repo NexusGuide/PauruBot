@@ -22,6 +22,7 @@ class StaffSession:
     csrf: str
     created_at: float
     ip: str
+    acting_shop_id: int | None = None
 
 
 def _key(session_id: str) -> str:
@@ -122,3 +123,18 @@ async def destroy_all(staff_id: int) -> None:
     if keys:
         await redis.delete(*keys)
     await redis.delete(f"staff_sessions:{staff_id}")
+
+
+async def set_acting_shop(session_id: str, acting_shop_id: int | None) -> StaffSession | None:
+    """Update the active child-shop impersonation target on an existing Redis staff session."""
+    data = await load(session_id)
+    if data is None:
+        return None
+    data.acting_shop_id = acting_shop_id
+    redis = kv.get_redis()
+    key = _key(session_id)
+    ttl = await redis.ttl(key)
+    if not ttl or ttl <= 0:
+        ttl = get_settings().session_ttl_seconds
+    await redis.set(key, json.dumps(asdict(data)), ex=ttl)
+    return data

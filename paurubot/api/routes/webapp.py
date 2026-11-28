@@ -1755,3 +1755,117 @@ router.include_router(webapp_auto_renew.router)
 
 
 router.include_router(webapp_ticket_media.router)
+
+
+# --- Two-Step Approval-First Partner Application (v0.1.3) -----------------------------------
+# Step 1: Customer applies WITHOUT sending a bot token.
+# Step 2: ONLY after parent approves (`status == "approved"`), customer submits bot token & title.
+
+
+class PartnerApplyBody(BaseModel):
+    contact_info: str = Field(min_length=2, max_length=160)
+    channel_or_brand: str = Field(default="", max_length=160)
+    expected_monthly_sales: str = Field(default="", max_length=96)
+    note: str = Field(default="", max_length=2000)
+
+
+class PartnerCompleteBody(BaseModel):
+    token: str = Field(min_length=20, max_length=128)
+    title: str = Field(default="", max_length=96)
+
+
+@router.get("/partner-apply")
+async def get_partner_application(ctx: WebApp) -> dict[str, Any]:
+    from paurubot.db.models.partner import PartnerApplication
+
+    if ctx.shop.parent_id is not None:
+        raise HTTPException(status_code=403, detail="main_shop_only")
+    app = await ctx.session.scalar(
+        select(PartnerApplication)
+        .where(
+            PartnerApplication.parent_shop_id == ctx.shop.id,
+            PartnerApplication.customer_id == ctx.customer.id,
+        )
+        .order_by(PartnerApplication.id.desc())
+        .limit(1)
+    )
+    if app is None:
+        return {"application": None}
+    return {
+        "application": {
+            "id": app.id,
+            "status": app.status,
+            "can_submit_token": app.status == "approved",
+            "contact_info": app.contact_info,
+            "channel_or_brand": app.channel_or_brand,
+            "expected_monthly_sales": app.expected_monthly_sales,
+            "admin_note": app.admin_note,
+            "created_shop_id": app.created_shop_id,
+            "created_at": app.created_at.isoformat(),
+        }
+    }
+
+
+@router.post("/partner-apply", status_code=201)
+async def submit_partner_application_route(body: PartnerApplyBody, ctx: WebApp) -> dict[str, Any]:
+    from paurubot.core import partner_network as pn
+
+    if ctx.shop.parent_id is not None:
+        raise HTTPException(status_code=403, detail="main_shop_only")
+    try:
+        app = await pn.submit_partner_application(
+            ctx.session,
+            parent_shop_id=ctx.shop.id,
+            customer_id=ctx.customer.id,
+            contact_info=body.contact_info,
+            channel_or_brand=body.channel_or_brand,
+            expected_monthly_sales=body.expected_monthly_sales,
+            note=body.note,
+        )
+    except pn.NetworkError as exc:
+        raise HTTPException(status_code=409, detail=exc.key) from None
+    await ctx.session.commit()
+    return {"id": app.id, "status": app.status, "can_submit_token": False}
+
+
+@router.post("/partner-apply/complete")
+async def complete_partner_application_route(body: PartnerCompleteBody, ctx: WebApp) -> dict[str, Any]:
+    """Unlockable ONLY when parent has approved the customer's application (`status == 'approved'`)."""
+    from paurubot.core import partner_bots as pb
+    from paurubot.core import partner_network as pn
+    from paurubot.db.models.partner import PartnerApplication
+
+    if ctx.shop.parent_id is not None:
+        raise HTTPException(status_code=403, detail="main_shop_only")
+    app = await ctx.session.scalar(
+        select(PartnerApplication)
+        .where(
+            PartnerApplication.parent_shop_id == ctx.shop.id,
+            PartnerApplication.customer_id == ctx.customer.id,
+            PartnerApplication.status == "approved",
+        )
+        .order_by(PartnerApplication.id.desc())
+        .limit(1)
+    )
+    if app is None:
+        raise HTTPException(status_code=403, detail="application_not_approved")
+    try:
+        shop, _cfg, report = await pn.complete_partner_application(
+            ctx.session, app, token=body.token, title=body.title
+        )
+    except (pn.NetworkError, pb.PartnerBotError) as exc:
+        raise HTTPException(status_code=422, detail=exc.key) from None
+    await ctx.session.commit()
+    from paurubot.core import resale
+
+    try:
+        await resale.point_webhook(shop.id)
+    except Exception:
+        pass
+    return {
+        "ok": True,
+        "shop_id": shop.id,
+        "bot_username": shop.bot_username,
+        "title": shop.title,
+        **report,
+    }

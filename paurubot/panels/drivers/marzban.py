@@ -63,3 +63,32 @@ class MarzbanDriver(TokenApiDriver):
             payload["inbounds"] = inbounds
         data = await self.call("POST", "/api/user", json=payload)
         return self.parse_user(data)
+
+    async def create_admin(
+        self,
+        username: str,
+        password: str,
+        *,
+        is_sudo: bool = False,
+        note: str = "",
+    ) -> dict[str, Any]:
+        payload = {
+            "username": username,
+            "password": password,
+            "is_sudo": bool(is_sudo),
+            "telegram_id": None,
+            "discord_webhook": None,
+        }
+        return dict(await self.call("POST", "/api/admin", json=payload) or {})
+
+    async def modify_admin(self, username: str, **fields: Any) -> dict[str, Any]:
+        payload: dict[str, Any] = {}
+        if "password" in fields and fields["password"]:
+            payload["password"] = str(fields["password"])
+        if "is_sudo" in fields:
+            payload["is_sudo"] = bool(fields["is_sudo"])
+        if fields.get("status") == "disabled":
+            payload["is_sudo"] = False
+        if not payload:
+            return {}
+        return dict(await self.call("PUT", f"/api/admin/{username}", json=payload) or {})

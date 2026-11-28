@@ -276,6 +276,16 @@ async def write_settings(
         raise HTTPException(status_code=422, detail="backup_settings_elsewhere")
     if any(shop_settings.SPECS[k].group == "own" for k in body.values):
         raise HTTPException(status_code=422, detail="own_bot_settings_elsewhere")
+    if not ctx.is_acting:
+        from paurubot.core import child_features
+        from paurubot.db.models import Shop as _Shop
+
+        cur_shop = await db.get(_Shop, ctx.shop_id)
+        if cur_shop is not None and cur_shop.parent_id is not None:
+            eff = await child_features.effective_for_shop(db, cur_shop)
+            locked_keys = child_features.locked_setting_keys(eff)
+            if locked_keys & set(body.values):
+                raise HTTPException(status_code=403, detail="feature_locked_by_parent")
     if any(key.startswith("tonpay_custom_") for key in body.values) and not ctx.can("panels.secrets"):
         raise HTTPException(status_code=403, detail="secrets_need_owner")
     secret_keys = [k for k in body.values if shop_settings.SPECS[k].secret]
@@ -721,6 +731,11 @@ async def verify_channels(ctx: Settings, db: DB) -> dict[str, Any]:
 
 @router.post("/channels/forced")
 async def add_forced(body: ForcedChannelBody, ctx: Settings, db: DB) -> dict[str, Any]:
+    if not ctx.is_acting:
+        from paurubot.core import child_features
+
+        if not await child_features.is_enabled(db, ctx.shop_id, "forced_join"):
+            raise HTTPException(status_code=403, detail="feature_locked_by_parent")
     info = await require_channel(ctx.shop_id, body.chat_id)
     chat_id = str(info.chat_id)
     exists = await db.scalar(
@@ -754,6 +769,11 @@ async def add_forced(body: ForcedChannelBody, ctx: Settings, db: DB) -> dict[str
 
 @router.put("/channels/forced/{row_id}")
 async def set_forced(body: ForcedChannelPatch, row_id: int, ctx: Settings, db: DB) -> dict[str, Any]:
+    if not ctx.is_acting:
+        from paurubot.core import child_features
+
+        if not await child_features.is_enabled(db, ctx.shop_id, "forced_join"):
+            raise HTTPException(status_code=403, detail="feature_locked_by_parent")
     row = await owned(db, ForcedChannel, row_id, ctx)
     fields = body.model_dump(exclude_none=True)
     before = {key: getattr(row, key) for key in fields}

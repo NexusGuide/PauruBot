@@ -467,7 +467,8 @@ function BottomBar({ current }: { current: Hub | undefined }) {
 }
 
 export function Shell({ children }: { children: ReactNode }) {
-  const { t } = useSession();
+  const { t, me, exitShop } = useSession();
+  const [exiting, setExiting] = useState(false);
   const groups = useGroups();
   const location = useLocation();
   const current = hubFor(groups, location.pathname);
@@ -479,6 +480,31 @@ export function Shell({ children }: { children: ReactNode }) {
       <Sidebar />
       <MobileHeader title={title} />
       <main className="min-w-0 flex-1">
+        {me?.acting_shop && (
+          <div className="sticky top-0 z-30 flex flex-wrap items-center justify-between gap-2 border-b border-amber-500/40 bg-amber-500/15 px-4 py-2.5 text-xs font-semibold text-amber-200 backdrop-blur">
+            <span>
+              {t("acting_shop_banner", {
+                bot: me.acting_shop.bot_username ? `@${me.acting_shop.bot_username}` : me.acting_shop.title,
+                title: me.acting_shop.title,
+              })}
+            </span>
+            <button
+              type="button"
+              disabled={exiting}
+              onClick={async () => {
+                setExiting(true);
+                try {
+                  await exitShop();
+                } finally {
+                  setExiting(false);
+                }
+              }}
+              className="rounded-lg bg-amber-400 px-3 py-1 text-xs font-bold text-zinc-950 transition hover:bg-amber-300 cursor-pointer"
+            >
+              {t("acting_shop_exit")}
+            </button>
+          </div>
+        )}
         {current?.key === "nav_hub_bot" ? <SettingsNav /> : current && current.tabs.length > 1 && <HubTabs hub={current} />}
         {children}
       </main>

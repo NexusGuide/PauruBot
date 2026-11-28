@@ -112,7 +112,9 @@ async def customer_bots(ctx: Manager, db: DB) -> dict[str, Any]:
             select(Shop)
             .where(
                 Shop.parent_id == ctx.shop_id,
-                (Shop.reseller_profile_id.is_not(None)) | (Shop.own_account_id.is_not(None)),
+                (Shop.reseller_profile_id.is_not(None))
+                | (Shop.own_account_id.is_not(None))
+                | (Shop.own_mode == "partner_panels"),
             )
             .order_by(Shop.id.desc())
         )
@@ -124,16 +126,26 @@ async def customer_bots(ctx: Manager, db: DB) -> dict[str, Any]:
             await db.get(ResellerProfile, shop.reseller_profile_id) if shop.reseller_profile_id else None
         )
         account = await db.get(PanelAccount, shop.own_account_id) if shop.own_account_id else None
-        owner_id = profile.customer_id if profile else account.customer_id if account else None
+        from paurubot.core import child_features
+        from paurubot.core import partner_bots as pb_core
+
+        partner_cfg = await pb_core.get_config(db, shop.id) if pb_core.is_partner_shop(shop) else None
+        feature_overrides = await child_features.load_overrides(db, shop.id)
+        owner_id = (
+            profile.customer_id if profile else account.customer_id if account else shop.own_owner_customer_id
+        )
         owner = await db.get(Customer, owner_id) if owner_id else None
         numbers = await resale.figures(db, shop)
+        bot_state = "held" if (partner_cfg and partner_cfg.hold_sales) else _state(shop, cfg)
         items.append(
             {
                 "shop_id": shop.id,
-                "kind": "own" if shop.own_account_id else "reseller",
+                "kind": "partner"
+                if partner_cfg is not None
+                else ("own" if shop.own_account_id else "reseller"),
                 "title": shop.title,
                 "bot_username": shop.bot_username,
-                "state": _state(shop, cfg),
+                "state": bot_state,
                 "paused": str(cfg.get(own_panel.PAUSED) or ""),
                 "expires_at": cfg.get(own_panel.EXPIRES) or None,
                 "owner": {"id": owner.id, "name": owner.staff_label, "username": owner.username}
@@ -147,6 +159,7 @@ async def customer_bots(ctx: Manager, db: DB) -> dict[str, Any]:
                 "active_services": numbers.active,
                 "orders_month": numbers.orders_month,
                 "revenue_month": numbers.revenue_month,
+                "custom_features_count": len(feature_overrides),
                 "created_at": shop.created_at.isoformat(),
             }
         )
@@ -413,3 +426,135 @@ async def customer_bot_logs_csv(
         media_type="text/csv; charset=utf-8",
         headers={"Content-Disposition": f'attachment; filename="bot-{shop.id}-logs.csv"'},
     )
+
+
+class ChildFeatureDefaultsBody(BaseModel):
+    features: dict[str, bool] = Field(default_factory=dict)
+
+
+class ChildFeatureOverridesBody(BaseModel):
+    overrides: dict[str, bool | None] = Field(default_factory=dict)
+
+
+def _require_main_admin(ctx: StaffContext) -> None:
+    if ctx.scoped or ctx.is_acting:
+        raise HTTPException(status_code=403, detail="forbidden")
+
+
+@router.get("/customer-bots/feature-defaults")
+async def get_child_feature_defaults(ctx: Manager, db: DB) -> dict[str, Any]:
+    """Global default features inherited by every child bot (reseller, own-panel, partner)."""
+    from paurubot.core import child_features
+
+    _require_main_admin(ctx)
+    defaults = await child_features.load_defaults(db, ctx.shop_id)
+    return {
+        "groups": list(child_features.GROUPS),
+        "catalog": child_features.catalog_payload(),
+        "defaults": defaults,
+    }
+
+
+@router.put("/customer-bots/feature-defaults")
+async def save_child_feature_defaults(body: ChildFeatureDefaultsBody, ctx: Manager, db: DB) -> dict[str, Any]:
+    from paurubot.core import child_features
+
+    _require_main_admin(ctx)
+    try:
+        defaults = await child_features.save_defaults(db, ctx.shop_id, body.features)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from None
+    await record(
+        db,
+        shop_id=ctx.shop_id,
+        actor=ctx.actor,
+        action="child_bots.feature_defaults_updated",
+        entity="shop",
+        entity_id=ctx.shop_id,
+        after={"features": defaults},
+    )
+    return {"defaults": defaults}
+
+
+@router.get("/customer-bots/{shop_id}/features")
+async def get_child_bot_features(shop_id: int, ctx: Manager, db: DB) -> dict[str, Any]:
+    """Return defaults, per-bot overrides, hard locks, and effective features for one child bot."""
+    from paurubot.core import child_features
+
+    _require_main_admin(ctx)
+    shop = await _child_bot(db, ctx, shop_id)
+    defaults = await child_features.load_defaults(db, ctx.shop_id)
+    overrides = await child_features.load_overrides(db, shop.id)
+    hard_locks = child_features.hard_locks_for_shop(shop)
+    effective = child_features.resolve_effective(defaults, overrides, hard_locks=hard_locks)
+    return {
+        "shop_id": shop.id,
+        "title": shop.title,
+        "bot_username": shop.bot_username,
+        "own_mode": shop.own_mode,
+        "groups": list(child_features.GROUPS),
+        "catalog": child_features.catalog_payload(),
+        "defaults": defaults,
+        "overrides": overrides,
+        "hard_locks": hard_locks,
+        "effective": effective,
+    }
+
+
+@router.put("/customer-bots/{shop_id}/features")
+async def save_child_bot_features(
+    shop_id: int, body: ChildFeatureOverridesBody, ctx: Manager, db: DB
+) -> dict[str, Any]:
+    from paurubot.core import child_features
+
+    _require_main_admin(ctx)
+    shop = await _child_bot(db, ctx, shop_id)
+    try:
+        overrides = await child_features.save_overrides(db, shop.id, body.overrides)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from None
+    defaults = await child_features.load_defaults(db, ctx.shop_id)
+    hard_locks = child_features.hard_locks_for_shop(shop)
+    effective = child_features.resolve_effective(defaults, overrides, hard_locks=hard_locks)
+    await record(
+        db,
+        shop_id=ctx.shop_id,
+        actor=ctx.actor,
+        action="child_bot.features_updated",
+        entity="shop",
+        entity_id=shop.id,
+        after={"overrides": overrides},
+    )
+    return {
+        "shop_id": shop.id,
+        "overrides": overrides,
+        "hard_locks": hard_locks,
+        "effective": effective,
+    }
+
+
+@router.post("/customer-bots/{shop_id}/features/reset")
+async def reset_child_bot_features(shop_id: int, ctx: Manager, db: DB) -> dict[str, Any]:
+    from paurubot.core import child_features
+
+    _require_main_admin(ctx)
+    shop = await _child_bot(db, ctx, shop_id)
+    await child_features.reset_overrides(db, shop.id)
+    defaults = await child_features.load_defaults(db, ctx.shop_id)
+    hard_locks = child_features.hard_locks_for_shop(shop)
+    effective = child_features.resolve_effective(defaults, {}, hard_locks=hard_locks)
+    await record(
+        db,
+        shop_id=ctx.shop_id,
+        actor=ctx.actor,
+        action="child_bot.features_reset",
+        entity="shop",
+        entity_id=shop.id,
+        after={},
+    )
+    return {
+        "shop_id": shop.id,
+        "overrides": {},
+        "hard_locks": hard_locks,
+        "effective": effective,
+    }

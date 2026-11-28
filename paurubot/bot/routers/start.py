@@ -87,11 +87,14 @@ async def home(
         await message.answer(t(bot_off_notice_key(staff, cfg)))
     from aiogram.exceptions import TelegramBadRequest
 
+    from paurubot.core.partner_network import append_watermark
+
     markup = menu(t, cfg, staff, trial_used=trial_used)
+    body_text = append_watermark(t(key, **params), str(cfg.get("partner_watermark") or ""))
     try:
-        sent = await message.answer(t(key, **params), reply_markup=markup)
+        sent = await message.answer(body_text, reply_markup=markup)
     except TelegramBadRequest:
-        sent = await message.answer(t(key, **params), reply_markup=markup, parse_mode=None)
+        sent = await message.answer(body_text, reply_markup=markup, parse_mode=None)
     # Only the plain menu is replaced. One that carries an outcome ("payment received", "added to
     # your account") stays in the chat, or the next menu would take the customer's record (AUD-7).
     if cfg.get("menu_cleanup") and message.chat.type == "private" and key == "welcome":

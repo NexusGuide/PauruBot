@@ -63,8 +63,13 @@ def provider(name: str) -> PaymentProvider:
 
 
 async def available(session: AsyncSession, shop_id: int, customer: Customer | None = None) -> list[str]:
-    cfg = await shop_settings.load(session, shop_id)
-    names = [name for name, prov in PROVIDERS.items() if await prov.enabled(cfg)]
+    from paurubot.core import partner_bots
+
+    cfg, allowed = await partner_bots.effective_payment_cfg(session, shop_id)
+    if allowed is not None:
+        names = [name for name, prov in PROVIDERS.items() if name in allowed and await prov.enabled(cfg)]
+    else:
+        names = [name for name, prov in PROVIDERS.items() if await prov.enabled(cfg)]
     if customer is not None and customer.card_trust == "blocked":
         names = [name for name in names if name != "card"]  # PAY-17
     return names
@@ -163,9 +168,11 @@ async def _prepare(
     storage_key: str | None = None,
 ) -> tuple[Payment, dict[str, Any]]:
     """Validate and flush a payment without making a provider creation request."""
-    cfg = await shop_settings.load(session, customer.shop_id)
+    from paurubot.core import partner_bots
+
+    cfg, allowed = await partner_bots.effective_payment_cfg(session, customer.shop_id, provider_name)
     prov = provider(provider_name)
-    if not await prov.enabled(cfg):
+    if (allowed is not None and provider_name not in allowed) or not await prov.enabled(cfg):
         raise PaymentError("method_disabled")
     low, high = await topup_bounds(session, customer)
     if amount <= 0 or amount > high or (order is None and amount < low):
@@ -533,7 +540,11 @@ async def verify(session: AsyncSession, payment_id: int, params: dict[str, Any])
     )
     if payment.status not in OPEN_STATUSES and not late:
         return payment.status == PaymentStatus.PAID
-    cfg = await shop_settings.load(session, payment.shop_id)
+    from paurubot.core import partner_bots
+
+    cfg, allowed = await partner_bots.effective_payment_cfg(session, payment.shop_id, payment.provider)
+    if allowed is not None and payment.provider not in allowed:
+        return False
     result = await prov.verify(payment, cfg, params)
     if result.paid and result.provider_tx_id and late:
         # The gateway confirms the money arrived after our deadline: still the customer's money.

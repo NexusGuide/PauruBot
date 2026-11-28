@@ -1,0 +1,437 @@
+{
+  "features": [
+    {
+      "key": "trials",
+      "group": "sales",
+      "default": true,
+      "title_fa": "اکانت تست رایگان",
+      "title_en": "Free trial accounts",
+      "desc_fa": "اجازه ارائه اکانت تست به مشتریان این ربات",
+      "desc_en": "Allow offering free trial accounts to this bot's customers",
+      "setting_off": {
+        "trial_enabled": false
+      },
+      "stripped_permissions": []
+    },
+    {
+      "key": "discounts",
+      "group": "sales",
+      "default": true,
+      "title_fa": "کد تخفیف",
+      "title_en": "Discount codes",
+      "desc_fa": "اجازه استفاده و ساخت کد تخفیف در این ربات",
+      "desc_en": "Allow creating and redeeming discount codes",
+      "setting_off": {
+        "discounts_enabled": false
+      },
+      "stripped_permissions": [
+        "discounts.write"
+      ]
+    },
+    {
+      "key": "extras",
+      "group": "sales",
+      "default": true,
+      "title_fa": "خرید حجم و روز اضافه",
+      "title_en": "Extra GB & days",
+      "desc_fa": "امکان خرید حجم یا زمان اضافه برای سرویس‌های فعال",
+      "desc_en": "Allow customers to buy extra traffic or extra days",
+      "setting_off": {
+        "extras_enabled": false
+      },
+      "stripped_permissions": []
+    },
+    {
+      "key": "upgrades",
+      "group": "sales",
+      "default": true,
+      "title_fa": "ارتقای پلن سرویس",
+      "title_en": "Plan upgrades",
+      "desc_fa": "امکان ارتقای سرویس فعلی مشتری به پلن بالاتر",
+      "desc_en": "Allow upgrading active services to higher plans",
+      "setting_off": {
+        "upgrade_enabled": false
+      },
+      "stripped_permissions": []
+    },
+    {
+      "key": "custom_buy",
+      "group": "sales",
+      "default": false,
+      "title_fa": "خرید دلخواه حجم/مدت",
+      "title_en": "Custom volume/duration buy",
+      "desc_fa": "اجازه ساخت سرویس با حجم و روز دلخواه خارج از پلن‌های آماده",
+      "desc_en": "Allow buying custom GB/day plans outside fixed plans",
+      "setting_off": {
+        "custom_buy_enabled": false
+      },
+      "stripped_permissions": []
+    },
+    {
+      "key": "service_move",
+      "group": "sales",
+      "default": false,
+      "title_fa": "انتقال سرویس بین پنل‌ها",
+      "title_en": "Move service between panels",
+      "desc_fa": "امکان جابه‌جایی سرویس مشتری بین پنل‌ها/لوکیشن‌ها",
+      "desc_en": "Allow moving a service across panels or locations",
+      "setting_off": {
+        "move_enabled": false
+      },
+      "stripped_permissions": []
+    },
+    {
+      "key": "self_delete",
+      "group": "sales",
+      "default": false,
+      "title_fa": "حذف/لغو سرویس توسط کاربر",
+      "title_en": "Customer self-cancel/delete",
+      "desc_fa": "اجازه درخواست حذف یا لغو سرویس توسط خود مشتری",
+      "desc_en": "Allow customers to cancel or delete their own services",
+      "setting_off": {
+        "self_delete_enabled": false
+      },
+      "stripped_permissions": []
+    },
+    {
+      "key": "service_import",
+      "group": "sales",
+      "default": false,
+      "title_fa": "ایمپورت و تمدید اکانت خارجی",
+      "title_en": "External service import",
+      "desc_fa": "امکان وارد کردن لینک/اکانت خارجی در ربات",
+      "desc_en": "Allow importing or renewing external panel accounts",
+      "setting_off": {
+        "service_import_enabled": false
+      },
+      "stripped_permissions": []
+    },
+    {
+      "key": "branded_links",
+      "group": "sales",
+      "default": true,
+      "title_fa": "لینک اشتراک برندشده",
+      "title_en": "Branded subscription links",
+      "desc_fa": "ارائه لینک سابسکریپشن با دامنه اختصاصی/برندشده",
+      "desc_en": "Deliver branded subscription URLs on custom domains",
+      "setting_off": {
+        "branded_sub_links": false
+      },
+      "stripped_permissions": []
+    },
+    {
+      "key": "auto_file_delivery",
+      "group": "sales",
+      "default": true,
+      "title_fa": "ارسال QR و فایل کانفیگ",
+      "title_en": "QR & config file delivery",
+      "desc_fa": "ارسال کد QR، کارت اطلاعات و فایل کانفیگ پس از خرید",
+      "desc_en": "Send QR codes, info cards, and config files on delivery",
+      "setting_off": {
+        "auto_file_delivery_enabled": false,
+        "qr_send_enabled": false,
+        "info_card_enabled": false
+      },
+      "stripped_permissions": []
+    },
+    {
+      "key": "card_payments",
+      "group": "payments",
+      "default": true,
+      "title_fa": "پرداخت کارت‌به‌کارت",
+      "title_en": "Card-to-card payments",
+      "desc_fa": "دریافت رسید کارت‌به‌کارت (در ربات همکاری همیشه قفل و غیرفعال است)",
+      "desc_en": "Accept manual card receipts (always locked off on partner bots)",
+      "setting_off": {
+        "card_enabled": false,
+        "card_auto_approve": false,
+        "card_pv_enabled": false,
+        "card_sbv_enabled": false
+      },
+      "stripped_permissions": []
+    },
+    {
+      "key": "online_gateways",
+      "group": "payments",
+      "default": true,
+      "title_fa": "درگاه‌های پرداخت آنلاین و کریپتو",
+      "title_en": "Online & crypto gateways",
+      "desc_fa": "استفاده از درگاه‌های ریالی، تلگرام استارز، تون‌پی و کریپتو",
+      "desc_en": "Use online, Stars, TonPay, and cryptocurrency gateways",
+      "setting_off": {
+        "zarinpal_enabled": false,
+        "stars_enabled": false,
+        "nowpayments_enabled": false,
+        "plisio_enabled": false,
+        "aqayepardakht_enabled": false,
+        "tetra98_enabled": false,
+        "variza_enabled": false,
+        "abangateway_enabled": false,
+        "blupal_enabled": false,
+        "tronado_enabled": false,
+        "cubepay_enabled": false,
+        "tonpay_enabled": false,
+        "tonpay_custom_enabled": false,
+        "atlaspay_enabled": false,
+        "crypto_enabled": false,
+        "rialit_enabled": false,
+        "tetraminator_enabled": false,
+        "crypto_manual_hash_enabled": false
+      },
+      "stripped_permissions": []
+    },
+    {
+      "key": "wallet_transfer",
+      "group": "payments",
+      "default": false,
+      "title_fa": "انتقال موجودی کیف پول",
+      "title_en": "Wallet-to-wallet transfer",
+      "desc_fa": "امکان انتقال موجودی بین کاربران داخل این ربات",
+      "desc_en": "Allow customers to transfer wallet balance to each other",
+      "setting_off": {
+        "wallet_transfer_enabled": false
+      },
+      "stripped_permissions": []
+    },
+    {
+      "key": "guest_buy",
+      "group": "payments",
+      "default": false,
+      "title_fa": "خرید مهمان (بدون عضویت)",
+      "title_en": "Guest checkout",
+      "desc_fa": "امکان خرید سریع بدون ثبت حساب کاربری کامل",
+      "desc_en": "Allow guest checkout without full account registration",
+      "setting_off": {
+        "guest_buy_enabled": false
+      },
+      "stripped_permissions": []
+    },
+    {
+      "key": "referral",
+      "group": "growth",
+      "default": true,
+      "title_fa": "زیرمجموعه‌گیری (رفرال)",
+      "title_en": "Referral program",
+      "desc_fa": "لینک دعوت و پاداش معرفی دوستان",
+      "desc_en": "Referral links and invite reward credits",
+      "setting_off": {
+        "referral_enabled": false
+      },
+      "stripped_permissions": []
+    },
+    {
+      "key": "gifts",
+      "group": "growth",
+      "default": true,
+      "title_fa": "کد هدیه و هدیه خوش‌آمد",
+      "title_en": "Gift codes & welcome bonus",
+      "desc_fa": "ساخت/اعمال کد هدیه شارژ و اعتبار هدیه ورود",
+      "desc_en": "Redeemable gift codes and welcome wallet credits",
+      "setting_off": {
+        "start_gift_amount": 0
+      },
+      "stripped_permissions": []
+    },
+    {
+      "key": "wheel",
+      "group": "growth",
+      "default": false,
+      "title_fa": "گردونه شانس",
+      "title_en": "Lucky wheel",
+      "desc_fa": "بازی گردونه شانس و جایزه در ربات و مینی‌اپ",
+      "desc_en": "Spin-the-wheel rewards in bot and Mini App",
+      "setting_off": {
+        "wheel_enabled": false
+      },
+      "stripped_permissions": []
+    },
+    {
+      "key": "lottery",
+      "group": "growth",
+      "default": false,
+      "title_fa": "قرعه‌کشی",
+      "title_en": "Lotteries",
+      "desc_fa": "برگزاری قرعه‌کشی بین کاربران این ربات",
+      "desc_en": "Run customer lotteries inside this bot",
+      "setting_off": {
+        "lottery_enabled": false
+      },
+      "stripped_permissions": []
+    },
+    {
+      "key": "loyalty",
+      "group": "growth",
+      "default": false,
+      "title_fa": "باشگاه مشتریان و امتیازدهی",
+      "title_en": "Loyalty tiers & points",
+      "desc_fa": "سطح‌بندی وفاداری مشتریان و سیستم امتیاز",
+      "desc_en": "Customer loyalty tiers and points system",
+      "setting_off": {
+        "loyalty_enabled": false,
+        "score_system_enabled": false
+      },
+      "stripped_permissions": []
+    },
+    {
+      "key": "broadcasts",
+      "group": "growth",
+      "default": true,
+      "title_fa": "ارسال همگانی و اطلاعیه",
+      "title_en": "Broadcasts & announcements",
+      "desc_fa": "ارسال پیام گروهی و ثبت اطلاعیه‌های عمومی برای کاربران ربات",
+      "desc_en": "Send mass broadcasts and publish announcements",
+      "setting_off": {},
+      "stripped_permissions": [
+        "broadcast.send"
+      ]
+    },
+    {
+      "key": "forced_join",
+      "group": "growth",
+      "default": true,
+      "title_fa": "عضویت اجباری در کانال",
+      "title_en": "Forced channel join",
+      "desc_fa": "الزام کاربران به عضویت در کانال پیش از استفاده از ربات",
+      "desc_en": "Require joining specified Telegram channels before using the bot",
+      "setting_off": {},
+      "stripped_permissions": []
+    },
+    {
+      "key": "miniapp",
+      "group": "management",
+      "default": true,
+      "title_fa": "مینی‌اپ تلگرام (WebApp)",
+      "title_en": "Telegram Mini App",
+      "desc_fa": "نمایش و استفاده از مینی‌اپ تحت وب تلگرام برای مشتریان",
+      "desc_en": "Enable Telegram Mini App experience for buyers",
+      "setting_off": {
+        "miniapp_enabled": false,
+        "forced_miniapp_mode": false
+      },
+      "stripped_permissions": []
+    },
+    {
+      "key": "tickets",
+      "group": "management",
+      "default": true,
+      "title_fa": "سیستم تیکت پشتیبانی",
+      "title_en": "Support tickets",
+      "desc_fa": "ارسال و پاسخ‌گویی به تیکت‌های پشتیبانی درون ربات",
+      "desc_en": "In-bot and Mini App customer support tickets",
+      "setting_off": {},
+      "stripped_permissions": [
+        "tickets.read",
+        "tickets.reply"
+      ]
+    },
+    {
+      "key": "texts_and_menu",
+      "group": "management",
+      "default": true,
+      "title_fa": "ویرایش متن‌ها و ظاهر منو",
+      "title_en": "Custom texts & menu editor",
+      "desc_fa": "اجازه ویرایش متن‌های ربات، چیدمان منو و ظاهر دکمه‌ها",
+      "desc_en": "Allow editing bot texts, menu layout, and button looks",
+      "setting_off": {},
+      "stripped_permissions": [
+        "texts.write"
+      ]
+    },
+    {
+      "key": "manual_plans",
+      "group": "management",
+      "default": true,
+      "title_fa": "ساخت و ویرایش پلن‌ها",
+      "title_en": "Create & edit plans",
+      "desc_fa": "اجازه تعریف، ویرایش و حذف پلن‌ها توسط صاحب ربات",
+      "desc_en": "Allow the bot owner to create, edit, or delete plans",
+      "setting_off": {},
+      "stripped_permissions": [
+        "catalog.write"
+      ]
+    },
+    {
+      "key": "wallet_adjust",
+      "group": "management",
+      "default": true,
+      "title_fa": "شارژ/کسر دستی کیف پول کاربر",
+      "title_en": "Manual wallet adjustments",
+      "desc_fa": "اجازه افزایش یا کاهش دستی موجودی کیف پول مشتریان",
+      "desc_en": "Allow staff to manually credit or debit customer wallets",
+      "setting_off": {},
+      "stripped_permissions": [
+        "wallet.adjust"
+      ]
+    },
+    {
+      "key": "customer_ban",
+      "group": "management",
+      "default": true,
+      "title_fa": "مسدودسازی کاربر",
+      "title_en": "Ban customers",
+      "desc_fa": "اجازه بن کردن و مسدودسازی کاربران توسط صاحب ربات",
+      "desc_en": "Allow banning customers inside this bot",
+      "setting_off": {},
+      "stripped_permissions": [
+        "customers.ban"
+      ]
+    },
+    {
+      "key": "reports_export",
+      "group": "management",
+      "default": true,
+      "title_fa": "گزارش فروش و خروجی اکسل",
+      "title_en": "Sales reports & exports",
+      "desc_fa": "دسترسی به آمار و خروجی‌های فروش ربات",
+      "desc_en": "Access sales reports and spreadsheet exports",
+      "setting_off": {},
+      "stripped_permissions": [
+        "reports.read"
+      ]
+    },
+    {
+      "key": "own_admins",
+      "group": "management",
+      "default": true,
+      "title_fa": "افزودن ادمین دوم روی ربات",
+      "title_en": "Add extra bot admins",
+      "desc_fa": "اجازه اضافه کردن ادمین یا پشتیبان جدید روی این ربات",
+      "desc_en": "Allow adding additional staff/admins to this child bot",
+      "setting_off": {},
+      "stripped_permissions": []
+    },
+    {
+      "key": "remove_watermark",
+      "group": "management",
+      "default": false,
+      "title_fa": "حذف واترماک برند اصلی (VIP)",
+      "title_en": "Remove parent watermark (VIP)",
+      "desc_fa": "در صورت فعال بودن، متن فوتر برند اصلی زیر پیام‌های این ربات نمایش داده نمی‌شود",
+      "desc_en": "Hide the parent shop's fixed branding footer on this child bot's messages",
+      "setting_off": {},
+      "stripped_permissions": []
+    }
+  ],
+  "groups": [
+    {
+      "key": "sales",
+      "title_fa": "فروش، سرویس و تست",
+      "title_en": "Sales, Services & Trials"
+    },
+    {
+      "key": "payments",
+      "title_fa": "پرداخت و کیف پول",
+      "title_en": "Payments & Wallet"
+    },
+    {
+      "key": "growth",
+      "title_fa": "رشد و بازاریابی",
+      "title_en": "Growth & Marketing"
+    },
+    {
+      "key": "management",
+      "title_fa": "تجربه کاربری و مدیریت",
+      "title_en": "UX, Support & Control"
+    }
+  ]
+}

@@ -18,7 +18,7 @@ class ConfigFileRule(UpdatedMixin, Base):
     __table_args__ = (Index("ix_config_file_rules_shop_panel", "shop_id", "panel_id"),)
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    shop_id: Mapped[int] = mapped_column(ForeignKey("shops.id", ondelete="CASCADE"), index=True)
+    shop_id: Mapped[int] = mapped_column(ForeignKey("shops.id", ondelete="CASCADE"))
     panel_id: Mapped[int | None] = mapped_column(ForeignKey("panels.id", ondelete="CASCADE"), nullable=True)
     target_key: Mapped[str] = mapped_column(String(160), default="*")
     filename_template: Mapped[str] = mapped_column(String(160), default="{username}")
@@ -34,7 +34,7 @@ class NationalShelf(UpdatedMixin, Base):
     __table_args__ = (UniqueConstraint("shop_id", "name", name="uq_national_shelves_shop_name"),)
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    shop_id: Mapped[int] = mapped_column(ForeignKey("shops.id", ondelete="CASCADE"), index=True)
+    shop_id: Mapped[int] = mapped_column(ForeignKey("shops.id", ondelete="CASCADE"))
     name: Mapped[str] = mapped_column(String(120))
     source_panel_id: Mapped[int | None] = mapped_column(
         ForeignKey("panels.id", ondelete="SET NULL"), nullable=True
@@ -52,7 +52,7 @@ class NationalShelfMap(TimestampMixin, Base):
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    shop_id: Mapped[int] = mapped_column(ForeignKey("shops.id", ondelete="CASCADE"), index=True)
+    shop_id: Mapped[int] = mapped_column(ForeignKey("shops.id", ondelete="CASCADE"))
     shelf_id: Mapped[int] = mapped_column(ForeignKey("national_shelves.id", ondelete="CASCADE"))
     source_panel_id: Mapped[int | None] = mapped_column(
         ForeignKey("panels.id", ondelete="SET NULL"), nullable=True
@@ -70,7 +70,7 @@ class NationalShelfItem(UpdatedMixin, Base):
     __table_args__ = (Index("ix_national_shelf_items_shelf_status", "shelf_id", "status"),)
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    shop_id: Mapped[int] = mapped_column(ForeignKey("shops.id", ondelete="CASCADE"), index=True)
+    shop_id: Mapped[int] = mapped_column(ForeignKey("shops.id", ondelete="CASCADE"))
     shelf_id: Mapped[int] = mapped_column(ForeignKey("national_shelves.id", ondelete="CASCADE"))
     payload: Mapped[str] = mapped_column(Text)
     label: Mapped[str] = mapped_column(String(160), default="")
@@ -88,7 +88,7 @@ class ServiceCustomerNote(UpdatedMixin, Base):
     __table_args__ = (UniqueConstraint("service_id", name="uq_service_customer_notes_service"),)
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    shop_id: Mapped[int] = mapped_column(ForeignKey("shops.id", ondelete="CASCADE"), index=True)
+    shop_id: Mapped[int] = mapped_column(ForeignKey("shops.id", ondelete="CASCADE"))
     service_id: Mapped[int] = mapped_column(ForeignKey("services.id", ondelete="CASCADE"))
     customer_id: Mapped[int] = mapped_column(ForeignKey("customers.id", ondelete="CASCADE"))
     note: Mapped[str] = mapped_column(String(500), default="")
@@ -102,7 +102,7 @@ class ServiceDispute(UpdatedMixin, Base):
     __table_args__ = (Index("ix_service_disputes_shop_status", "shop_id", "status"),)
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    shop_id: Mapped[int] = mapped_column(ForeignKey("shops.id", ondelete="CASCADE"), index=True)
+    shop_id: Mapped[int] = mapped_column(ForeignKey("shops.id", ondelete="CASCADE"))
     service_id: Mapped[int] = mapped_column(ForeignKey("services.id", ondelete="CASCADE"))
     customer_id: Mapped[int] = mapped_column(ForeignKey("customers.id", ondelete="CASCADE"))
     category: Mapped[str] = mapped_column(String(48), default="connection")
@@ -122,7 +122,7 @@ class TestAccountUserOverride(UpdatedMixin, Base):
     __table_args__ = (UniqueConstraint("shop_id", "customer_id", "panel_id", name="uq_test_override_scope"),)
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    shop_id: Mapped[int] = mapped_column(ForeignKey("shops.id", ondelete="CASCADE"), index=True)
+    shop_id: Mapped[int] = mapped_column(ForeignKey("shops.id", ondelete="CASCADE"))
     customer_id: Mapped[int] = mapped_column(ForeignKey("customers.id", ondelete="CASCADE"))
     panel_id: Mapped[int | None] = mapped_column(ForeignKey("panels.id", ondelete="CASCADE"), nullable=True)
     max_trials: Mapped[int] = mapped_column(Integer, default=1)
@@ -137,7 +137,7 @@ class SectionMedia(UpdatedMixin, Base):
     __table_args__ = (UniqueConstraint("shop_id", "section_id", name="uq_section_media_shop_section"),)
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    shop_id: Mapped[int] = mapped_column(ForeignKey("shops.id", ondelete="CASCADE"), index=True)
+    shop_id: Mapped[int] = mapped_column(ForeignKey("shops.id", ondelete="CASCADE"))
     section_id: Mapped[str] = mapped_column(String(32))
     media_type: Mapped[str] = mapped_column(String(24), default="photo")
     file_id: Mapped[str] = mapped_column(String(255), default="")
@@ -152,7 +152,7 @@ class CardAccessRule(UpdatedMixin, Base):
     __table_args__ = (Index("ix_card_access_rules_shop_kind", "shop_id", "rule_kind"),)
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    shop_id: Mapped[int] = mapped_column(ForeignKey("shops.id", ondelete="CASCADE"), index=True)
+    shop_id: Mapped[int] = mapped_column(ForeignKey("shops.id", ondelete="CASCADE"))
     card_number: Mapped[str] = mapped_column(String(32))
     customer_id: Mapped[int] = mapped_column(ForeignKey("customers.id", ondelete="CASCADE"))
     rule_kind: Mapped[str] = mapped_column(String(24))
@@ -169,7 +169,7 @@ class CryptoHashClaim(UpdatedMixin, Base):
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    shop_id: Mapped[int] = mapped_column(ForeignKey("shops.id", ondelete="CASCADE"), index=True)
+    shop_id: Mapped[int] = mapped_column(ForeignKey("shops.id", ondelete="CASCADE"))
     payment_id: Mapped[int | None] = mapped_column(
         ForeignKey("payments.id", ondelete="SET NULL"), nullable=True
     )
@@ -195,7 +195,7 @@ class TronadoDisputeEvent(TimestampMixin, Base):
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    shop_id: Mapped[int] = mapped_column(ForeignKey("shops.id", ondelete="CASCADE"), index=True)
+    shop_id: Mapped[int] = mapped_column(ForeignKey("shops.id", ondelete="CASCADE"))
     payment_id: Mapped[int | None] = mapped_column(
         ForeignKey("payments.id", ondelete="SET NULL"), nullable=True
     )
@@ -212,7 +212,7 @@ class TemporaryBotText(UpdatedMixin, Base):
     __table_args__ = (UniqueConstraint("shop_id", "lang", "text_key", name="uq_temp_bot_texts_key"),)
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    shop_id: Mapped[int] = mapped_column(ForeignKey("shops.id", ondelete="CASCADE"), index=True)
+    shop_id: Mapped[int] = mapped_column(ForeignKey("shops.id", ondelete="CASCADE"))
     lang: Mapped[str] = mapped_column(String(8), default="fa")
     text_key: Mapped[str] = mapped_column(String(96))
     original_value: Mapped[str] = mapped_column(Text, default="")
@@ -243,7 +243,7 @@ class ClientTelemetryEvent(TimestampMixin, Base):
     __table_args__ = (Index("ix_client_telemetry_shop_kind", "shop_id", "kind"),)
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    shop_id: Mapped[int] = mapped_column(ForeignKey("shops.id", ondelete="CASCADE"), index=True)
+    shop_id: Mapped[int] = mapped_column(ForeignKey("shops.id", ondelete="CASCADE"))
     customer_id: Mapped[int | None] = mapped_column(
         ForeignKey("customers.id", ondelete="SET NULL"), nullable=True
     )
@@ -260,7 +260,7 @@ class PublicTrustQueue(TimestampMixin, Base):
     __table_args__ = (Index("ix_public_trust_queue_status", "shop_id", "status"),)
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    shop_id: Mapped[int] = mapped_column(ForeignKey("shops.id", ondelete="CASCADE"), index=True)
+    shop_id: Mapped[int] = mapped_column(ForeignKey("shops.id", ondelete="CASCADE"))
     event_kind: Mapped[str] = mapped_column(String(32))
     text: Mapped[str] = mapped_column(Text)
     cta_label: Mapped[str] = mapped_column(String(64), default="")

@@ -78,6 +78,8 @@ export interface Me {
   role: string;
   permissions: string[];
   csrf_token: string;
+  home_shop_id?: number;
+  acting_shop?: { id: number; title: string; bot_username: string | null } | null;
 }
 
 export interface PanelHealth {

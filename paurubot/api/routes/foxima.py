@@ -37,7 +37,6 @@ from paurubot.panels import PanelError, PanelRef
 from paurubot.panels import registry as panel_registry
 from paurubot.payments.providers.foxima_gateways import (
     AtlasPayCustomClient,
-    evaluate_crypto_tolerance,
     extract_tx_hash,
 )
 from paurubot.payments.providers.gateways import signed
@@ -959,18 +958,14 @@ async def submit_crypto_hash(body: CryptoHashBody, wa: WebApp, db: DB) -> dict[s
     )
     if dup is not None:
         raise HTTPException(status_code=409, detail="duplicate_tx_hash")
-    verdict = "pending"
-    if body.expected_units > 0 and body.received_units > 0:
-        check = evaluate_crypto_tolerance(
-            body.expected_units,
-            body.received_units,
-            underpay_tolerance_pct=float(cfg.get("crypto_amount_tolerance_pct") or 0),
-            overpay_tolerance_pct=float(cfg.get("crypto_overpay_tolerance_pct") or 0),
-            iranian_exchange=body.iranian_exchange,
-            iranian_tolerance_pct=float(cfg.get("crypto_iranian_tolerance_pct") or 2),
-            iranian_threshold_units=int(cfg.get("crypto_iranian_threshold") or 0),
-        )
-        verdict = "verified" if check.ok else check.verdict
+    # A hash is a claim for staff to check against the chain, never a self-verified payment:
+    # the expected amount comes from our own payment row, not from the request body.
+    expected_units = 0
+    if body.payment_id is not None:
+        payment = await db.get(Payment, body.payment_id)
+        if payment is None or payment.customer_id != wa.customer.id or payment.shop_id != wa.customer.shop_id:
+            raise HTTPException(status_code=404, detail="payment_not_found")
+        expected_units = int(payment.provider_amount or 0)
     claim = CryptoHashClaim(
         shop_id=wa.customer.shop_id,
         payment_id=body.payment_id,
@@ -980,9 +975,9 @@ async def submit_crypto_hash(body: CryptoHashBody, wa: WebApp, db: DB) -> dict[s
         tx_hash=tx_hash,
         sender_address=body.sender_address.strip(),
         receipt_file_id=body.receipt_file_id.strip(),
-        expected_units=body.expected_units,
-        received_units=body.received_units,
-        status=verdict,
+        expected_units=expected_units,
+        received_units=0,
+        status="pending",
     )
     db.add(claim)
     await db.flush()

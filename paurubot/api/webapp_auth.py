@@ -91,6 +91,11 @@ async def forced_gate(db: AsyncSession, shop: Shop, customer: Customer) -> list[
     The verdict is cached per customer for a few minutes. Telegram errors never block anyone:
     the shared check flags the channel for the admin panel and the customer keeps working.
     """
+    if shop.parent_id is not None:
+        from paurubot.core import child_features
+
+        if not await child_features.is_enabled(db, shop.id, "forced_join"):
+            return []
     if await kv.marked([f"joined:{shop.id}:{customer.telegram_id}"]):
         return []
     if await _gate_exempt(db, shop.id, customer.telegram_id):

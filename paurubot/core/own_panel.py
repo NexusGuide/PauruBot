@@ -56,7 +56,9 @@ class OwnPanelError(Exception):
 
 
 def is_own(shop: Shop | None) -> bool:
-    return shop is not None and shop.own_account_id is not None
+    return shop is not None and (
+        shop.own_account_id is not None or getattr(shop, "own_mode", None) == "partner_panels"
+    )
 
 
 async def shop_for_customer(session: AsyncSession, customer: Customer) -> Shop | None:

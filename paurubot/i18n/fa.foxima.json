@@ -20,5 +20,6 @@
   "fx_acct_transactions": "📜 تاریخچه تراکنش‌ها",
   "fx_acct_referrals": "👥 زیرمجموعه‌گیری",
   "fx_acct_wheel": "🎰 گردونه شانس",
-  "fx_acct_phone_verify": "📱 احراز شماره"
+  "fx_acct_phone_verify": "📱 احراز شماره",
+  "fx_trust_event": "🛍 سفارش جدید: {plan} · {amount}"
 }

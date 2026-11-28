@@ -245,6 +245,7 @@ def upgrade() -> None:
         sa.Column("updated_at", sa.DateTime(timezone=True), nullable=False),
         sa.UniqueConstraint("shop_id", "lang", "text_key", name="uq_temp_bot_texts_key"),
     )
+    op.create_index("ix_temporary_bot_texts_expires_at", "temporary_bot_texts", ["expires_at"])
 
     op.create_table(
         "ui_decor_messages",

@@ -67,6 +67,11 @@ Every route the server answers, with who may call it. Staff routes accept the ad
 | GET | `/api/admin/connection` | `panels.read` | Connection |
 | DELETE | `/api/admin/contacts/{row_id}` | `settings.write` | Remove contact |
 | POST | `/api/admin/contacts` | `settings.write` | Add contact |
+| GET | `/api/admin/customer-bots/feature-defaults` | `resellers.manage` | Global default features inherited by every child bot (reseller, own-panel, partner). |
+| PUT | `/api/admin/customer-bots/feature-defaults` | `resellers.manage` | Save child feature defaults |
+| POST | `/api/admin/customer-bots/{shop_id}/features/reset` | `resellers.manage` | Reset child bot features |
+| GET | `/api/admin/customer-bots/{shop_id}/features` | `resellers.manage` | Return defaults, per-bot overrides, hard locks, and effective features for one child bot. |
+| PUT | `/api/admin/customer-bots/{shop_id}/features` | `resellers.manage` | Save child bot features |
 | GET | `/api/admin/customer-bots/{shop_id}/logs.csv` | `resellers.manage` | Export the selected customer/reseller bot logs as CSV. |
 | GET | `/api/admin/customer-bots/{shop_id}/logs` | `resellers.manage` | Unified activity, order, payment, job and audit logs for a selected customer/reseller bot. |
 | GET | `/api/admin/customer-bots` | `resellers.manage` | Every bot the shop's customers run: resellers' bots selling the shop's plans (TEN-04) and |
@@ -210,6 +215,35 @@ Every route the server answers, with who may call it. Staff routes accept the ad
 | PUT | `/api/admin/panels/{panel_id}` | `panels.write` | Update panel |
 | GET | `/api/admin/panels` | `panels.read` | List panels |
 | POST | `/api/admin/panels` | `panels.write` | Create panel |
+| POST | `/api/admin/partner-bots/network/applications/{app_id}/approve` | `resellers.manage` | Approve application |
+| POST | `/api/admin/partner-bots/network/applications/{app_id}/reject` | `resellers.manage` | Reject application |
+| GET | `/api/admin/partner-bots/network/applications` | `resellers.manage` | List partner applications |
+| POST | `/api/admin/partner-bots/network/broadcast-owners` | `resellers.manage` | Broadcast owners |
+| GET | `/api/admin/partner-bots/network/leaderboard` | `resellers.manage` | Network leaderboard |
+| POST | `/api/admin/partner-bots/network/payout-requests/{req_id}/approve` | `resellers.manage` | Approve payout req |
+| POST | `/api/admin/partner-bots/network/payout-requests/{req_id}/reject` | `resellers.manage` | Reject payout req |
+| GET | `/api/admin/partner-bots/network/payout-requests` | `resellers.manage` | List payout requests |
+| DELETE | `/api/admin/partner-bots/network/presets/{preset_id}` | `resellers.manage` | Delete preset |
+| PUT | `/api/admin/partner-bots/network/presets/{preset_id}` | `resellers.manage` | Update preset |
+| GET | `/api/admin/partner-bots/network/presets` | `resellers.manage` | List presets |
+| POST | `/api/admin/partner-bots/network/presets` | `resellers.manage` | Create preset |
+| POST | `/api/admin/partner-bots/network/tickets/{ticket_id}/close` | `resellers.manage` | Close partner ticket admin |
+| POST | `/api/admin/partner-bots/network/tickets/{ticket_id}/reply` | `resellers.manage` | Reply partner ticket admin |
+| GET | `/api/admin/partner-bots/network/tickets/{ticket_id}` | `resellers.manage` | Get partner ticket |
+| GET | `/api/admin/partner-bots/network/tickets` | `resellers.manage` | List partner tickets |
+| GET | `/api/admin/partner-bots/parent-options` | `resellers.manage` | Return parent shop's panels (with PasarGuard roles & groups/inbounds) and available gateways. |
+| POST | `/api/admin/partner-bots/{shop_id}/apply-preset/{preset_id}` | `resellers.manage` | Apply preset |
+| POST | `/api/admin/partner-bots/{shop_id}/clone-plans` | `resellers.manage` | Clone plans |
+| POST | `/api/admin/partner-bots/{shop_id}/offboard` | `resellers.manage` | Offboard bot |
+| POST | `/api/admin/partner-bots/{shop_id}/panels/{binding_id}/quota` | `resellers.manage` | Bump panel quota |
+| DELETE | `/api/admin/partner-bots/{shop_id}/panels/{binding_id}` | `resellers.manage` | Remove partner panel |
+| PATCH | `/api/admin/partner-bots/{shop_id}/panels/{binding_id}` | `resellers.manage` | Update partner panel |
+| POST | `/api/admin/partner-bots/{shop_id}/panels` | `resellers.manage` | Add partner panel |
+| POST | `/api/admin/partner-bots/{shop_id}/payouts` | `resellers.manage` | Create payout |
+| GET | `/api/admin/partner-bots/{shop_id}` | `resellers.manage` | Get partner |
+| PATCH | `/api/admin/partner-bots/{shop_id}` | `resellers.manage` | Update partner |
+| GET | `/api/admin/partner-bots` | `resellers.manage` | List partner bots |
+| POST | `/api/admin/partner-bots` | `resellers.manage` | Create partner |
 | POST | `/api/admin/payments/{payment_id}/approve` | `payments.review` | Approve |
 | POST | `/api/admin/payments/{payment_id}/confirm-void` | `payments.refund` | Step one of a void (REF-01): type the amount to confirm, like a large refund. |
 | GET | `/api/admin/payments/{payment_id}/receipt` | `payments.read` | Receipt image |
@@ -324,6 +358,7 @@ Every route the server answers, with who may call it. Staff routes accept the ad
 | POST | `/api/auth/api-keys` | staff session | Create api key |
 | POST | `/api/auth/code/verify` | public | Verify login code |
 | POST | `/api/auth/code` | public | Ask the bot to send a one-time code to the staff member's Telegram (SEC-02). |
+| POST | `/api/auth/exit-shop` | public | Exit shop |
 | POST | `/api/auth/login` | public | Login |
 | POST | `/api/auth/logout` | staff session | Logout |
 | GET | `/api/auth/me` | staff session | Me |
@@ -332,6 +367,7 @@ Every route the server answers, with who may call it. Staff routes accept the ad
 | POST | `/api/auth/password` | staff session | Change password |
 | DELETE | `/api/auth/sessions/others` | staff session | Revoke other sessions |
 | GET | `/api/auth/sessions` | staff session | List sessions |
+| POST | `/api/auth/switch-shop` | public | Switch shop |
 
 ## `/api/pay`
 
@@ -419,13 +455,22 @@ Every route the server answers, with who may call it. Staff routes accept the ad
 | GET | `/api/webapp/own/channels` | Mini App initData | The channels this bot's buyers must join; the bot must be an admin in each. |
 | POST | `/api/webapp/own/channels` | Mini App initData | Own add channel |
 | PUT | `/api/webapp/own/features` | Mini App initData | Save features |
+| POST | `/api/webapp/own/partner-tickets/{ticket_id}/reply` | Mini App initData | Reply own partner ticket |
+| GET | `/api/webapp/own/partner-tickets` | Mini App initData | Own partner tickets |
+| POST | `/api/webapp/own/partner-tickets` | Mini App initData | Open own partner ticket |
 | GET | `/api/webapp/own/payment` | Mini App initData | Payment |
 | PUT | `/api/webapp/own/payment` | Mini App initData | Save payment |
+| PUT | `/api/webapp/own/payout-destination` | Mini App initData | Save payout destination |
+| GET | `/api/webapp/own/payout-requests` | Mini App initData | Own payout requests |
+| POST | `/api/webapp/own/payout-requests` | Mini App initData | Create own payout request |
 | DELETE | `/api/webapp/own/plans/{plan_id}` | Mini App initData | A plan nobody bought goes; one with services is only taken off sale, so they keep it. |
 | PUT | `/api/webapp/own/plans/{plan_id}` | Mini App initData | Update plan |
 | GET | `/api/webapp/own/plans` | Mini App initData | Plans |
 | POST | `/api/webapp/own/plans` | Mini App initData | Create plan |
 | GET | `/api/webapp/own` | Mini App initData | Overview |
+| POST | `/api/webapp/partner-apply/complete` | Mini App initData | Unlockable ONLY when parent has approved the customer's application (`status == 'approved'`). |
+| GET | `/api/webapp/partner-apply` | Mini App initData | Get partner application |
+| POST | `/api/webapp/partner-apply` | Mini App initData | Submit partner application route |
 | GET | `/api/webapp/payments/{payment_id}/receipt-state` | Mini App initData | State |
 | POST | `/api/webapp/payments/{payment_id}/receipt-upload` | Mini App initData | Upload |
 | POST | `/api/webapp/payments/{payment_id}/receipt` | Mini App initData | Upload receipt |

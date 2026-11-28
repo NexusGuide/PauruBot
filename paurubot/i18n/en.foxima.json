@@ -20,5 +20,6 @@
   "fx_acct_transactions": "📜 Transaction history",
   "fx_acct_referrals": "👥 Referrals",
   "fx_acct_wheel": "🎰 Lucky wheel",
-  "fx_acct_phone_verify": "📱 Verify phone"
+  "fx_acct_phone_verify": "📱 Verify phone",
+  "fx_trust_event": "🛍 New order: {plan} · {amount}"
 }
