@@ -362,6 +362,7 @@ Each shop's settings, changed in the admin panel under Settings (appearance ones
 | Key | Type | Default | Meaning |
 |---|---|---|---|
 | `reseller_applications_enabled` | bool | true | Accept reseller requests |
+| `partner_program_enabled` | bool | true | Partner bot program. Let customers apply for a partner bot from the Mini App and create it after approval |
 | `bulk_buy_enabled` | bool | true | Bulk buying. A Buy several button at checkout creates many services of one plan in one payment |
 | `bulk_buy_max` | int | 20 | Most services per bulk purchase |
 | `bulk_buy_resellers_only` | bool | true | Bulk buying for resellers only |

@@ -929,6 +929,7 @@
   "err_application_fields_required": "راه ارتباطی، کانال/برند و فروش ماهانه را کامل کن.",
   "err_application_not_approved": "درخواست هنوز تأیید نشده است.",
   "err_main_shop_only": "درخواست همکاری فقط در فروشگاه اصلی پذیرفته می‌شود.",
+  "err_partner_program_disabled": "برنامهٔ ربات همکاری فعلاً غیرفعال است.",
   "err_bot_token_invalid": "این توکن ربات معتبر نیست.",
   "err_bot_token_is_main": "این توکن ربات خود فروشگاه است.",
   "err_bot_token_in_use": "این ربات قبلاً برای فروشگاه دیگری استفاده شده است.",

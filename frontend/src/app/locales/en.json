@@ -929,6 +929,7 @@
   "err_application_fields_required": "Fill in the contact, channel/brand and monthly sales.",
   "err_application_not_approved": "The application is not approved yet.",
   "err_main_shop_only": "Applications are accepted on the main shop only.",
+  "err_partner_program_disabled": "The partner bot program is currently disabled.",
   "err_bot_token_invalid": "That bot token is not valid.",
   "err_bot_token_is_main": "This is the shop's own bot token.",
   "err_bot_token_in_use": "This bot is already used by another shop.",

@@ -364,6 +364,8 @@ SPECS: dict[str, Spec] = {
     "remnawave_loyalty_tags": Spec(bool, False, "services"),
     # resellers
     "reseller_applications_enabled": Spec(bool, True, "resellers"),
+    # Whether customers can apply for (and finish) a partner own-bot from the Mini App.
+    "partner_program_enabled": Spec(bool, True, "resellers"),
     "bulk_buy_enabled": Spec(bool, True, "resellers"),
     "bulk_buy_max": Spec(int, 20, "resellers"),
     "bulk_buy_resellers_only": Spec(bool, True, "resellers"),

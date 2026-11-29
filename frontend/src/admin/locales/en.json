@@ -2152,6 +2152,8 @@
   "setting_require_phone": "Ask for phone number",
   "setting_require_phone_hint": "People share their number before using the bot.",
   "setting_reseller_applications_enabled": "Accept reseller requests",
+  "setting_partner_program_enabled": "Partner bot program",
+  "setting_partner_program_enabled_hint": "Let customers apply for a partner bot from the Mini App and create it after approval.",
   "setting_reseller_bot_open": "Sales bot for every reseller",
   "setting_reseller_bot_open_hint": "Every prepaid reseller (not sub-resellers) can build its own sales bot from the bot or the web panel, without a separate tick.",
   "setting_reseller_daily_report": "Daily report for resellers",

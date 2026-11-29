@@ -350,7 +350,8 @@ async def me(ctx: WebApp) -> dict[str, Any]:
             "languages": [locale] if cfg.get("own_bot") else cfg["languages"],
             "brand": brand.view(cfg),
         },
-        "partner_apply": getattr(ctx.shop, "parent_id", None) is None,
+        "partner_apply": getattr(ctx.shop, "parent_id", None) is None
+        and bool(cfg.get("partner_program_enabled", True)),
         "reseller_badge": bool(cfg.get("show_reseller_badge") and customer.is_reseller),
         "rates": (
             {"usdt": int(cfg.get("usdt_rate") or 0), "trx": int(cfg.get("trx_rate") or 0)}
@@ -1787,12 +1788,21 @@ class PartnerCompleteBody(BaseModel):
     install_id: str | None = Field(default=None, max_length=64)
 
 
+async def _partner_program_enabled(ctx: Any) -> bool:
+    from paurubot.core import settings as shop_settings
+
+    cfg = await shop_settings.load(ctx.session, ctx.shop.id)
+    return bool(cfg.get("partner_program_enabled", True))
+
+
 @router.get("/partner-apply")
 async def get_partner_application(ctx: WebApp) -> dict[str, Any]:
     from paurubot.db.models.partner import PartnerApplication
 
     if ctx.shop.parent_id is not None:
         raise HTTPException(status_code=403, detail="main_shop_only")
+    if not await _partner_program_enabled(ctx):
+        raise HTTPException(status_code=403, detail="partner_program_disabled")
     app = await ctx.session.scalar(
         select(PartnerApplication)
         .where(
@@ -1834,6 +1844,8 @@ async def submit_partner_application_route(body: PartnerApplyBody, ctx: WebApp) 
 
     if ctx.shop.parent_id is not None:
         raise HTTPException(status_code=403, detail="main_shop_only")
+    if not await _partner_program_enabled(ctx):
+        raise HTTPException(status_code=403, detail="partner_program_disabled")
     try:
         app = await pn.submit_partner_application(
             ctx.session,
@@ -1859,6 +1871,8 @@ async def complete_partner_application_route(body: PartnerCompleteBody, ctx: Web
 
     if ctx.shop.parent_id is not None:
         raise HTTPException(status_code=403, detail="main_shop_only")
+    if not await _partner_program_enabled(ctx):
+        raise HTTPException(status_code=403, detail="partner_program_disabled")
     app = await ctx.session.scalar(
         select(PartnerApplication)
         .where(
