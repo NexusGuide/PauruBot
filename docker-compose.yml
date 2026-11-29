@@ -9,6 +9,12 @@ x-env: &env
   # process needs it: compose reads it from .env to build the migrate service's URL.
   POSTGRES_PASSWORD: ""
 
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
 x-app: &app
   image: ${PAURUBOT_IMAGE:-paurubot:local}
   build: .
@@ -19,6 +25,8 @@ x-app: &app
   tmpfs: [/tmp]
   # A runaway process must not take the host (and sshd) down with it on a small VPS.
   mem_limit: ${APP_MEM_LIMIT:-512m}
+  # Unbounded json-file logs fill a small disk and take the whole host down with them.
+  logging: *logging
   # Runs as an unprivileged user that needs no Linux capability (audit OPS-02).
   cap_drop: [ALL]
   security_opt: ["no-new-privileges:true"]
@@ -72,6 +80,7 @@ services:
     image: ${POSTGRES_IMAGE:-postgres:16-alpine}
     restart: unless-stopped
     mem_limit: ${POSTGRES_MEM_LIMIT:-512m}
+    logging: *logging
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-paurubot}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
@@ -88,6 +97,7 @@ services:
     image: ${REDIS_IMAGE:-redis:7-alpine}
     restart: unless-stopped
     mem_limit: ${REDIS_MEM_LIMIT:-256m}
+    logging: *logging
     command:
       - redis-server
       - --appendonly
@@ -112,6 +122,7 @@ services:
     image: ${CADDY_IMAGE:-caddy:2-alpine}
     restart: unless-stopped
     mem_limit: ${CADDY_MEM_LIMIT:-128m}
+    logging: *logging
     environment:
       DOMAIN: ${DOMAIN:?set DOMAIN}
     ports:
