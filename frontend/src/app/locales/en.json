@@ -916,6 +916,7 @@
   "partner_unavailable": "Partnership is not available on this bot.",
   "partner_read_failed": "Could not read your application.",
   "partner_uncertain": "The result is unknown; reopen this page.",
+  "partner_live": "Your partner bot is active. Manage it from its own Mini App.",
   "err_already_partner": "You are already a partner.",
   "err_application_already_open": "You already have an open application.",
   "err_application_not_approved": "The application is not approved yet.",

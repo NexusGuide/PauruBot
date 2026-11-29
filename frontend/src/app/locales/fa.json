@@ -916,6 +916,7 @@
   "partner_unavailable": "همکاری در این ربات فعال نیست.",
   "partner_read_failed": "دریافت وضعیت درخواست ممکن نشد.",
   "partner_uncertain": "نتیجه معلوم نیست؛ صفحه را دوباره باز کن.",
+  "partner_live": "ربات همکاری‌ات فعال است؛ آن را از مینی‌اپ خودش مدیریت کن.",
   "err_already_partner": "تو قبلاً همکار شده‌ای.",
   "err_application_already_open": "یک درخواست باز داری؛ منتظر بررسی بمان.",
   "err_application_not_approved": "درخواست هنوز تأیید نشده است.",

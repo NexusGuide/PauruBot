@@ -219,6 +219,16 @@ export function Partner() {
     );
   }
 
+  if (app.created_shop_id != null) {
+    return (
+      <Screen title={t("partner_title")}>
+        <div className="app-note" data-tone="ok">
+          {t("partner_live")}
+        </div>
+      </Screen>
+    );
+  }
+
   if (app.status === "approved") {
     return (
       <Screen title={t("partner_title")}>

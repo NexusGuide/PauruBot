@@ -12,7 +12,7 @@ from sqlalchemy import select
 from paurubot.api.deps import DB, StaffContext, require
 from paurubot.api.webapp_auth import WebApp
 from paurubot.core import settings as shop_settings
-from paurubot.db.models import Panel, Payment, Service
+from paurubot.db.models import Panel, Payment, PaymentStatus, Service
 from paurubot.db.models.foxima import (
     CardAccessRule,
     ClientTelemetryEvent,
@@ -646,6 +646,8 @@ async def attach_card_deposit(
     payment = await db.get(Payment, body.payment_id)
     if payment is None or payment.shop_id != ctx.shop_id:
         raise HTTPException(status_code=404, detail="payment_not_found")
+    if payment.status not in {PaymentStatus.CREATED, PaymentStatus.PENDING, PaymentStatus.VERIFYING}:
+        raise HTTPException(status_code=409, detail="payment_not_open")
     ok = await engine.mark_paid(
         db,
         payment.id,
@@ -1148,6 +1150,15 @@ async def atlaspay_custom_receipt(body: AtlasCustomReceiptBody, wa: WebApp, db: 
 
 @router.post("/api/webapp/foxima/telemetry")
 async def record_webapp_telemetry(body: TelemetryBody, wa: WebApp, db: DB) -> dict[str, Any]:
+    from paurubot import kv
+
+    allowed, _ = await kv.hit(f"fx-telemetry:{wa.customer.shop_id}:{wa.customer.id}", 120, 60)
+    if not allowed:
+        raise HTTPException(status_code=429, detail="rate_limited")
+    import json
+
+    if len(json.dumps(body.detail, default=str)) > 2000:
+        raise HTTPException(status_code=422, detail="detail_too_large")
     db.add(
         ClientTelemetryEvent(
             shop_id=wa.customer.shop_id,

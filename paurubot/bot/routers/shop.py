@@ -637,7 +637,12 @@ async def pay_wallet(
 
 @router.callback_query(Svc.filter(F.action.in_({"renew", "upgrade"})))
 async def renew_or_upgrade(
-    call: CallbackQuery, callback_data: Svc, session: AsyncSession, customer: Customer, t: Texts
+    call: CallbackQuery,
+    callback_data: Svc,
+    session: AsyncSession,
+    customer: Customer,
+    t: Texts,
+    cfg: dict[str, Any],
 ) -> None:
     service = await session.get(Service, callback_data.id)
     if service is None or service.customer_id != customer.id:
@@ -648,8 +653,10 @@ async def renew_or_upgrade(
     if callback_data.action == "renew":
         plans = [p for p in plans if p.renewable]
     else:
-        floor = await orders.upgrade_floor(session, service)
-        plans = [p for p in plans if orders.upgradable(p, service, floor)]
+        floor = await orders.upgrade_floor(session, service, cfg)
+        from paurubot.core.panel_pricing import fx_base_price
+
+        plans = [p for p in plans if orders.upgradable(p, service, floor, fx_base_price(cfg, p))]
     if not plans:
         await call.answer(t("no_plans_for_service"), show_alert=True)
         return

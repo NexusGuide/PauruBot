@@ -127,15 +127,19 @@ async def upgrade_credit(session: AsyncSession, service: Service) -> int:
     return (await period_basis(session, service)).credit
 
 
-async def upgrade_floor(session: AsyncSession, service: Service) -> int:
+async def upgrade_floor(session: AsyncSession, service: Service, cfg: dict[str, Any] | None = None) -> int:
     """An upgrade must cost more than this: the current plan's price, else the period's value."""
     if service.plan is not None:
+        if cfg is not None:
+            from paurubot.core.panel_pricing import fx_base_price
+
+            return int(fx_base_price(cfg, service.plan))
         return int(service.plan.price)
     return (await period_basis(session, service)).paid
 
 
-def upgradable(plan: Plan, service: Service, floor: int) -> bool:
-    return plan.id != service.plan_id and int(plan.price) > floor
+def upgradable(plan: Plan, service: Service, floor: int, price: int | None = None) -> bool:
+    return plan.id != service.plan_id and int(price if price is not None else plan.price) > floor
 
 
 def extra_prices(cfg: dict[str, Any], plan: Plan | None) -> tuple[int, int] | None:
@@ -487,11 +491,13 @@ async def _draft(
         if not cfg["upgrade_enabled"] or plan is None or plan.delivery == "stock":
             raise OrderError("plan_unavailable")
         await _check_plan_matches_service(session, plan, service)
-        if not upgradable(plan, service, await upgrade_floor(session, service)):
+        floor = await upgrade_floor(session, service, cfg)
+        base = fx_base_price(cfg, plan)
+        if not upgradable(plan, service, floor, base):
             raise OrderError("upgrade_not_higher")
         credit = await upgrade_credit(session, service)
         params["credit"] = credit
-        return Draft(kind, plan, service, params, max(0, plan.price - credit))
+        return Draft(kind, plan, service, params, max(0, base - credit))
     if kind == OrderKind.MOVE:
         assert service is not None
         if not cfg["move_enabled"]:

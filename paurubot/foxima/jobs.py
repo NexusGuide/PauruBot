@@ -98,3 +98,26 @@ async def drain_trust_channel_queue() -> None:
                 item.status = "sent"
                 item.sent_at = utcnow()
         await session.commit()
+
+
+@every(86400, name="foxima_telemetry_prune")
+async def prune_telemetry_and_queue() -> None:
+    """Keep telemetry 30 days and finished trust posts 90 days; the tables must not grow forever."""
+    from datetime import timedelta
+
+    from sqlalchemy import delete
+
+    from paurubot.db.models.foxima import ClientTelemetryEvent
+
+    now = utcnow()
+    async with get_sessionmaker()() as session:
+        await session.execute(
+            delete(ClientTelemetryEvent).where(ClientTelemetryEvent.created_at < now - timedelta(days=30))
+        )
+        await session.execute(
+            delete(PublicTrustQueue).where(
+                PublicTrustQueue.status != "pending",
+                PublicTrustQueue.created_at < now - timedelta(days=90),
+            )
+        )
+        await session.commit()

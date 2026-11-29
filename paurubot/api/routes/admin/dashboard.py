@@ -7,7 +7,7 @@ import shutil
 from datetime import UTC, datetime, timedelta
 from typing import Annotated, Any, Literal
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel
 from sqlalchemy import Date, cast, func, select
 from sqlalchemy.dialects.postgresql import insert
@@ -247,6 +247,9 @@ async def readiness(ctx: Viewer, db: DB) -> dict[str, Any]:
     from paurubot.config import get_settings
     from paurubot.core import settings as shop_settings
     from paurubot.payments import engine
+
+    if ctx.scoped:
+        raise HTTPException(status_code=403, detail="forbidden")
 
     cfg = await shop_settings.load(db, ctx.shop_id)
     bot_ok = bool(get_settings().bot_token.get_secret_value())

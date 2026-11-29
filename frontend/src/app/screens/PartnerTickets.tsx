@@ -29,7 +29,8 @@ export function PartnerTickets() {
     try {
       setThread(await api.ownPartnerTicket(id));
     } catch (err) {
-      setWriteError(errorText(t, err));
+      setOpenId(null);
+      toast(errorText(t, err), "error");
     }
   };
 

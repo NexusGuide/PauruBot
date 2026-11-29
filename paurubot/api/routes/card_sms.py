@@ -88,15 +88,20 @@ async def card_sms(shop_id: int, request: Request, db: DB) -> dict[str, str]:
             )
         )
         if existing is None:
-            db.add(
-                CardSmsDeposit(
-                    shop_id=shop_id,
-                    fingerprint=fingerprint,
-                    amount_rial=int(result.deposit.amount_rial) if result.deposit else 0,
-                    text=bank_sms.normalize(item.text)[:500],
-                )
-            )
-            await db.flush()
+            from sqlalchemy.exc import IntegrityError
+
+            try:
+                async with db.begin_nested():
+                    db.add(
+                        CardSmsDeposit(
+                            shop_id=shop_id,
+                            fingerprint=fingerprint,
+                            amount_rial=int(result.deposit.amount_rial) if result.deposit else 0,
+                            text=bank_sms.normalize(item.text)[:500],
+                        )
+                    )
+            except IntegrityError:
+                pass  # a concurrent forwarder stored the same SMS first
     if result.outcome in REPORTED:
         await queue.enqueue(
             db,

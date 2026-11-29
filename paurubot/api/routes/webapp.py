@@ -352,8 +352,8 @@ async def me(ctx: WebApp) -> dict[str, Any]:
         "partner_apply": getattr(ctx.shop, "parent_id", None) is None,
         "reseller_badge": bool(cfg.get("show_reseller_badge") and customer.is_reseller),
         "rates": (
-            {"usdt": int(cfg["usdt_rate"]), "trx": int(cfg["trx_rate"])}
-            if cfg.get("fx_ticker_enabled") and (cfg["usdt_rate"] or cfg["trx_rate"])
+            {"usdt": int(cfg.get("usdt_rate") or 0), "trx": int(cfg.get("trx_rate") or 0)}
+            if cfg.get("fx_ticker_enabled") and (cfg.get("usdt_rate") or cfg.get("trx_rate"))
             else None
         ),
         "trial": {

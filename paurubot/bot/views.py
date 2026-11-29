@@ -73,9 +73,7 @@ def service_card(t: Texts, service: Service, link: str | None = None, *, rich: b
                 rows.append({"label": t("rich_password"), "value": password})
         if sub != "-":
             rows.append({"label": t("rich_link"), "value": sub})
-        card = render_table_html(
-            rows, title=label, footer=t("infocard_remaining") if service.data_limit else ""
-        )
+        card = render_table_html(rows, title=label)
         if national:
             card += "\n\n" + t("national_service_notice")
         return card

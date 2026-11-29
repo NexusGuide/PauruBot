@@ -748,6 +748,13 @@ export function OwnPartner() {
   const [amount, setAmount] = useState("");
   const [saving, setSaving] = useState(false);
   const [writeError, setWriteError] = useState<string | null>(null);
+  useEffect(() => {
+    if (!data) return;
+    const dest = data.payout_destination as { method?: string; value?: string; holder?: string };
+    if (dest?.method) setMethod(dest.method);
+    if (dest?.value) setValue(dest.value);
+    if (dest?.holder) setHolder(dest.holder);
+  }, [data]);
   if (error) return <Screen title={t("partner_panel")}><ReadFailure error={error} retry={retry} /></Screen>;
   if (loading || !data) return <Loading />;
   const summary = data.summary;

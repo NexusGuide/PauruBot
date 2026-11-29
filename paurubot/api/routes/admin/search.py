@@ -68,17 +68,18 @@ async def search(ctx: Searcher, db: DB, q: str = Query(min_length=2, max_length=
     )
     if scope is not None:
         services_q = services_q.where(Service.customer_id.in_(scope))
-    for service, customer in (await db.execute(services_q)).all():
-        label = service.label or service.panel_username
-        items.append(
-            {
-                "kind": "service",
-                "id": service.id,
-                "label": label,
-                "sub": customer.first_name or customer.username or str(customer.telegram_id),
-                "to": f"/customers/{customer.id}",
-            }
-        )
+    if ctx.can("services.read"):
+        for service, customer in (await db.execute(services_q)).all():
+            label = service.label or service.panel_username
+            items.append(
+                {
+                    "kind": "service",
+                    "id": service.id,
+                    "label": label,
+                    "sub": customer.first_name or customer.username or str(customer.telegram_id),
+                    "to": f"/customers/{customer.id}",
+                }
+            )
 
     tickets_q = (
         select(Ticket)
@@ -88,14 +89,15 @@ async def search(ctx: Searcher, db: DB, q: str = Query(min_length=2, max_length=
     )
     if scope is not None:
         tickets_q = tickets_q.where(Ticket.customer_id.in_(scope))
-    for ticket in await db.scalars(tickets_q):
-        items.append(
-            {
-                "kind": "ticket",
-                "id": ticket.id,
-                "label": ticket.subject,
-                "sub": f"#{ticket.id} · {ticket.status}",
-                "to": f"/tickets/{ticket.id}",
-            }
-        )
+    if ctx.can("tickets.read"):
+        for ticket in await db.scalars(tickets_q):
+            items.append(
+                {
+                    "kind": "ticket",
+                    "id": ticket.id,
+                    "label": ticket.subject,
+                    "sub": f"#{ticket.id} · {ticket.status}",
+                    "to": f"/tickets/{ticket.id}",
+                }
+            )
     return {"items": items}
