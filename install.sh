@@ -670,6 +670,8 @@ cmd_update() {
   else
     warn "the new version is not healthy; run: pauru rollback"
   fi
+  # Keep the last week of images for rollback but stop old digests from filling a small disk.
+  docker image prune -f --filter until=168h >/dev/null 2>&1 || true
 }
 
 cmd_channels() {
