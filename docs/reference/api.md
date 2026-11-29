@@ -245,6 +245,8 @@ Every route the server answers, with who may call it. Staff routes accept the ad
 | PATCH | `/api/admin/partner-bots/{shop_id}/panels/{binding_id}` | `resellers.manage` | Update partner panel |
 | POST | `/api/admin/partner-bots/{shop_id}/panels` | `resellers.manage` | Add partner panel |
 | POST | `/api/admin/partner-bots/{shop_id}/payouts` | `resellers.manage` | Create payout |
+| POST | `/api/admin/partner-bots/{shop_id}/webhook/repoint` | `resellers.manage` | Repoint partner webhook |
+| GET | `/api/admin/partner-bots/{shop_id}/webhook` | `resellers.manage` | Partner webhook |
 | GET | `/api/admin/partner-bots/{shop_id}` | `resellers.manage` | Get partner |
 | PATCH | `/api/admin/partner-bots/{shop_id}` | `resellers.manage` | Update partner |
 | GET | `/api/admin/partner-bots` | `resellers.manage` | List partner bots |

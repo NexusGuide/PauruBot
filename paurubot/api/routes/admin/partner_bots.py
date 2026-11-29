@@ -10,7 +10,7 @@ from sqlalchemy import select
 
 from paurubot.api.deps import DB, StaffContext, require
 from paurubot.audit.log import record
-from paurubot.core import install_progress
+from paurubot.core import install_progress, resale
 from paurubot.core import partner_bots as pb
 from paurubot.db.models import Customer, Panel, PanelKind, Shop
 from paurubot.db.models.partner import PartnerBotConfig, PartnerPanelBinding, PartnerPayout
@@ -404,6 +404,36 @@ async def get_partner(shop_id: int, ctx: Manager, db: DB) -> dict[str, Any]:
             for p in payouts
         ],
     }
+
+
+def _partner_or_404(cfg: PartnerBotConfig | None, shop_id: int, parent_shop_id: int) -> None:
+    if cfg is None or cfg.parent_shop_id != parent_shop_id:
+        raise HTTPException(status_code=404, detail="partner_bot_not_found")
+
+
+@router.get("/{shop_id}/webhook")
+async def partner_webhook(shop_id: int, ctx: Manager, db: DB) -> dict[str, Any]:
+    _require_main_shop(ctx)
+    _partner_or_404(await pb.get_config(db, shop_id), shop_id, ctx.shop_id)
+    return await resale.webhook_status(shop_id)
+
+
+@router.post("/{shop_id}/webhook/repoint")
+async def repoint_partner_webhook(shop_id: int, ctx: Manager, db: DB) -> dict[str, Any]:
+    _require_main_shop(ctx)
+    _partner_or_404(await pb.get_config(db, shop_id), shop_id, ctx.shop_id)
+    await resale.point_webhook(shop_id)
+    await record(
+        db,
+        shop_id=ctx.shop_id,
+        actor=ctx.actor,
+        action="partner_bot.webhook_repoint",
+        entity="shop",
+        entity_id=shop_id,
+        after={},
+    )
+    await db.commit()
+    return await resale.webhook_status(shop_id)
 
 
 @router.patch("/{shop_id}")
