@@ -10,6 +10,7 @@ from sqlalchemy import select
 
 from paurubot.api.deps import DB, StaffContext, require
 from paurubot.audit.log import record
+from paurubot.core import install_progress
 from paurubot.core import partner_bots as pb
 from paurubot.db.models import Customer, Panel, PanelKind, Shop
 from paurubot.db.models.partner import PartnerBotConfig, PartnerPanelBinding, PartnerPayout
@@ -40,6 +41,8 @@ class CreatePartnerBotBody(BaseModel):
     customer_id: int
     token: str = Field(min_length=20, max_length=128)
     title: str = Field(default="", max_length=96)
+    # The browser polls the progress of this id while the request runs.
+    install_id: str | None = Field(default=None, max_length=64)
     commission_mode: Literal["percent", "markup"] = "percent"
     commission_percent: int = Field(default=20, ge=0, le=100)
     min_price_per_gb: int = Field(default=0, ge=0)
@@ -258,7 +261,11 @@ async def create_partner(body: CreatePartnerBotBody, ctx: Manager, db: DB) -> di
     customer = await db.get(Customer, body.customer_id)
     if parent is None or customer is None or customer.shop_id != ctx.shop_id:
         raise HTTPException(status_code=404, detail="customer_not_found")
+    install = body.install_id
+    if install:
+        await install_progress.start(install, owner=f"shop:{ctx.shop_id}")
     try:
+        await install_progress.step(install, "token", "running")
         shop, cfg = await pb.create_partner_bot(
             db,
             parent_shop=parent,
@@ -291,7 +298,11 @@ async def create_partner(body: CreatePartnerBotBody, ctx: Manager, db: DB) -> di
             watermark_text=body.watermark_text,
             panel_quota_warn_pct=body.panel_quota_warn_pct,
         )
+        await install_progress.step(install, "token")
+        await install_progress.step(install, "shop")
         bound: list[dict[str, Any]] = []
+        if body.panels:
+            await install_progress.step(install, "panels", "running")
         for spec in body.panels:
             panel = await db.get(Panel, spec.parent_panel_id)
             if panel is None or panel.shop_id != ctx.shop_id:
@@ -309,8 +320,14 @@ async def create_partner(body: CreatePartnerBotBody, ctx: Manager, db: DB) -> di
                 auto_provision=spec.auto_provision,
             )
             bound.append(_serialize_binding(binding, panel.name))
+        await install_progress.step(install, "panels")
+        await install_progress.step(install, "plans")
     except pb.PartnerBotError as exc:
+        await install_progress.fail(install, exc.key)
         raise HTTPException(status_code=400, detail={"error": exc.key, **exc.detail}) from exc
+    except Exception:
+        await install_progress.fail(install, "install_failed")
+        raise
 
     await record(
         db,
@@ -324,16 +341,29 @@ async def create_partner(body: CreatePartnerBotBody, ctx: Manager, db: DB) -> di
     await db.commit()
     from paurubot.core import resale
 
+    await install_progress.step(install, "webhook", "running")
     try:
         await resale.point_webhook(shop.id)
     except Exception:
         pass
+    await install_progress.step(install, "webhook")
+    await install_progress.finish(install, shop_id=shop.id, bot_username=shop.bot_username)
     return {
         "shop_id": shop.id,
         "bot_username": shop.bot_username,
         "config": _serialize_cfg(cfg),
         "panels": bound,
     }
+
+
+@router.get("/installs/{install_id}")
+async def install_status(install_id: str, ctx: Manager) -> dict[str, Any]:
+    """Live progress of a creation the browser is already waiting for."""
+    _require_main_shop(ctx)
+    data = await install_progress.get(install_id)
+    if data is None or data.get("owner") != f"shop:{ctx.shop_id}":
+        raise HTTPException(status_code=404, detail="install_not_found")
+    return data
 
 
 @router.get("/{shop_id}")

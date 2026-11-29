@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { InstallProgress, type InstallStepState } from "@shared/InstallProgress";
 import { ApiError } from "@shared/http";
-import { api, type PartnerApplication } from "../api";
+import { api, type PartnerApplication, type PartnerInstallStatus } from "../api";
 import { Icon } from "../icons";
 import { errorText, useApp } from "../state";
 import { tg } from "../telegram";
@@ -24,6 +25,7 @@ export function Partner() {
   const [title, setTitle] = useState("");
   const [saving, setSaving] = useState(false);
   const [writeError, setWriteError] = useState<string | null>(null);
+  const [install, setInstall] = useState<(PartnerInstallStatus & { id: string }) | null>(null);
   const [created, setCreated] = useState<{ bot_username: string | null; title: string } | null>(null);
   const [reapply, setReapply] = useState(false);
   const live = useRef(true);
@@ -50,6 +52,26 @@ export function Partner() {
     if (me?.partner_apply === false) return;
     void load();
   }, [load, me?.partner_apply]);
+
+  useEffect(() => {
+    const id = install?.id;
+    if (!id || install?.status !== "running") return;
+    let live = true;
+    const timer = window.setInterval(() => {
+      api
+        .partnerInstall(id)
+        .then((data) => {
+          if (live) setInstall({ ...data, id });
+        })
+        .catch(() => {
+          /* the submit reports its own error */
+        });
+    }, 800);
+    return () => {
+      live = false;
+      window.clearInterval(timer);
+    };
+  }, [install?.id, install?.status]);
 
   const failure = (err: unknown) => {
     if (err instanceof ApiError && err.status < 500) return errorText(t, err);
@@ -88,14 +110,24 @@ export function Partner() {
     guard.current = true;
     setSaving(true);
     setWriteError(null);
+    const track =
+      typeof crypto !== "undefined" && "randomUUID" in crypto
+        ? crypto.randomUUID()
+        : `${Date.now()}-${Math.random().toString(16).slice(2)}`;
+    setInstall({ id: track, status: "running", steps: {}, percent: 0, error: null, shop_id: null, bot_username: null });
     try {
-      const result = await api.completePartner({ token: token.trim(), title: title.trim() });
+      const result = await api.completePartner({ token: token.trim(), title: title.trim(), install_id: track });
       if (!live.current) return;
       setToken("");
+      setInstall(null);
       setCreated({ bot_username: result.bot_username, title: result.title });
       toast(t("partner_created"));
     } catch (err) {
-      if (live.current) setWriteError(failure(err));
+      if (live.current) {
+        const message = failure(err);
+        setWriteError(message);
+        setInstall((prev) => (prev ? { ...prev, status: "failed", error: message } : prev));
+      }
     } finally {
       guard.current = false;
       if (live.current) setSaving(false);
@@ -258,6 +290,21 @@ export function Partner() {
           {t("partner_approved")}
         </div>
         <p className="app-hint px-1 text-xs">{t("partner_token_hint")}</p>
+        {install && (
+          <InstallProgress
+            title={t("partner_install_title")}
+            steps={[
+              { key: "token", label: t("partner_install_token"), state: (install.steps.token ?? "pending") as InstallStepState },
+              { key: "shop", label: t("partner_install_shop"), state: (install.steps.shop ?? "pending") as InstallStepState },
+              { key: "panels", label: t("partner_install_panels"), state: (install.steps.panels ?? "pending") as InstallStepState },
+              { key: "plans", label: t("partner_install_plans"), state: (install.steps.plans ?? "pending") as InstallStepState },
+              { key: "webhook", label: t("partner_install_webhook"), state: (install.steps.webhook ?? "pending") as InstallStepState },
+            ]}
+            percent={install.percent}
+            error={install.error}
+            hint={install.status === "running" ? t("partner_install_hint") : undefined}
+          />
+        )}
         <form onSubmit={(event) => void submitComplete(event)}>
           <fieldset disabled={saving} className="min-w-0">
             <p className="app-lbl">{t("partner_token")}</p>

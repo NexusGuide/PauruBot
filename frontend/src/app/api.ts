@@ -773,12 +773,22 @@ export const api = {
     expected_monthly_sales: string;
     note: string;
   }) => post<{ id: number; status: string; can_submit_token: boolean }>("/partner-apply", body),
-  completePartner: (body: { token: string; title: string }) =>
+  completePartner: (body: { token: string; title: string; install_id?: string }) =>
     post<{ ok: boolean; shop_id: number; bot_username: string | null; title: string }>(
       "/partner-apply/complete",
       body,
     ),
+  partnerInstall: (installId: string) => get<PartnerInstallStatus>(`/partner-install/${installId}`),
 };
+
+export interface PartnerInstallStatus {
+  status: "running" | "done" | "failed";
+  steps: Record<string, string>;
+  percent: number;
+  error: string | null;
+  shop_id: number | null;
+  bot_username: string | null;
+}
 
 export interface PartnerApplication {
   id: number;

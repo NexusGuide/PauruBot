@@ -15,6 +15,7 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import Awaitable, Callable
 from datetime import timedelta
 from typing import Any
 
@@ -594,6 +595,7 @@ async def complete_partner_application(
     token: str,
     title: str = "",
     verify_token: bool = True,
+    on_step: Callable[[str, str], Awaitable[None]] | None = None,
 ) -> tuple[Shop, PartnerBotConfig, dict[str, Any]]:
     """Step 3 (Approved customer ONLY): Submit BotFather token & title to auto-provision bot."""
     if app.status != "approved":
@@ -605,6 +607,8 @@ async def complete_partner_application(
 
     preset = await session.get(PartnerPreset, app.preset_id) if app.preset_id else None
     ov = app.approved_config or {}
+    if on_step is not None:
+        await on_step("token", "running")
     shop, cfg = await pb.create_partner_bot(
         session,
         parent_shop=parent_shop,
@@ -652,7 +656,13 @@ async def complete_partner_application(
         verify_token=verify_token,
     )
 
+    if on_step is not None:
+        await on_step("token", "done")
+        await on_step("shop", "done")
+
     apply_report = {"bound_panels": 0, "paused_plans": 0, "cloned_plans": 0}
+    if on_step is not None:
+        await on_step("panels", "running")
     if preset is not None:
         apply_report = await apply_preset_to_partner(
             session,
@@ -688,6 +698,9 @@ async def complete_partner_application(
     app.created_shop_id = shop.id
     app.completed_at = utcnow()
     await session.flush()
+    if on_step is not None:
+        await on_step("panels", "done")
+        await on_step("plans", "done")
     return shop, cfg, apply_report
 
 

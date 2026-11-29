@@ -1,9 +1,31 @@
 // Partner Own-Bot Manager (v0.1.3): multi-panel auto-admin binding, allowed PasarGuard groups,
 // parent gateway inheritance, floor pricing, commission mode selector, and manual payouts.
 import { useCallback, useEffect, useState } from "react";
+import { InstallProgress, type InstallStepState } from "@shared/InstallProgress";
 import { call } from "../api";
 import { useSession } from "../session";
 import { Button, Field, Input, Loading, Money, NumberInput, Section, Select, Sheet, Toggle } from "../ui";
+
+interface InstallStatus {
+  id: string;
+  status: "running" | "done" | "failed";
+  steps: Record<string, string>;
+  percent: number;
+  error: string | null;
+}
+
+const INSTALL_STEPS: { key: string; fa: string; en: string }[] = [
+  { key: "token", fa: "بررسی توکن ربات", en: "Checking the bot token" },
+  { key: "shop", fa: "ساخت فروشگاه اختصاصی", en: "Creating the shop" },
+  { key: "panels", fa: "اتصال پنل و ساخت ادمین", en: "Binding panels" },
+  { key: "plans", fa: "کپی پلن‌ها و قیمت‌ها", en: "Copying plans" },
+  { key: "webhook", fa: "فعال‌سازی ربات", en: "Starting the bot" },
+];
+
+const installId = () =>
+  typeof crypto !== "undefined" && "randomUUID" in crypto
+    ? crypto.randomUUID()
+    : `${Date.now()}-${Math.random().toString(16).slice(2)}`;
 
 interface ParentPanelOption {
   id: number;
@@ -87,6 +109,7 @@ export function PartnerBotSheet({
   const isFa = locale === "fa";
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
+  const [install, setInstall] = useState<InstallStatus | null>(null);
 
   const [parentPanels, setParentPanels] = useState<ParentPanelOption[]>([]);
   const [parentGateways, setParentGateways] = useState<string[]>([]);
@@ -172,6 +195,26 @@ export function PartnerBotSheet({
     void load();
   }, [load]);
 
+  // While a creation is in flight, read the server's checklist until it finishes.
+  useEffect(() => {
+    const id = install?.id;
+    if (!id || install?.status !== "running") return;
+    let live = true;
+    const timer = window.setInterval(() => {
+      call<InstallStatus>(`/api/admin/partner-bots/installs/${id}`)
+        .then((data) => {
+          if (live) setInstall(data);
+        })
+        .catch(() => {
+          /* the POST reports its own error; keep the last good progress */
+        });
+    }, 800);
+    return () => {
+      live = false;
+      window.clearInterval(timer);
+    };
+  }, [install?.id, install?.status]);
+
   const toggleGateway = (gw: string) => {
     setGateways((prev) => (prev.includes(gw) ? prev.filter((x) => x !== gw) : [...prev, gw]));
   };
@@ -202,6 +245,8 @@ export function PartnerBotSheet({
 
   const handleCreate = async () => {
     if (!customerId || !token.trim()) return;
+    const track = installId();
+    setInstall({ id: track, status: "running", steps: {}, percent: 0, error: null });
     setBusy(true);
     try {
       await call("/api/admin/partner-bots", {
@@ -210,6 +255,7 @@ export function PartnerBotSheet({
           customer_id: customerId,
           token: token.trim(),
           title: title.trim(),
+          install_id: track,
           commission_mode: commissionMode,
           commission_percent: commissionPercent ?? 20,
           min_price_per_gb: minGb ?? 0,
@@ -231,9 +277,10 @@ export function PartnerBotSheet({
       });
       toast(isFa ? "ربات همکاری با موفقیت ساخته شد" : "Partner bot created", "ok");
       onSaved();
-      onClose();
     } catch (err) {
-      toast(errorText(err), "error");
+      const message = errorText(err);
+      setInstall((prev) => (prev ? { ...prev, status: "failed", error: message } : prev));
+      toast(message, "error");
     } finally {
       setBusy(false);
     }
@@ -387,6 +434,25 @@ export function PartnerBotSheet({
         <Loading />
       ) : (
         <div className="space-y-5">
+          {shopId === null && install && (
+            <InstallProgress
+              title={isFa ? "نصب ربات همکاری" : "Partner bot installation"}
+              steps={INSTALL_STEPS.map((step) => ({
+                key: step.key,
+                label: isFa ? step.fa : step.en,
+                state: (install.steps[step.key] ?? "pending") as InstallStepState,
+              }))}
+              percent={install.percent}
+              error={install.error}
+              hint={
+                install.status === "running"
+                  ? isFa
+                    ? "این پنجره را نبندید؛ مراحل به‌صورت زنده به‌روز می‌شوند."
+                    : "Keep this open; the steps update live."
+                  : undefined
+              }
+            />
+          )}
           {detail && (
             <Section title={isFa ? "گزارش مالی و پورسانت همکار" : "Financial Summary"}>
               <div className="grid grid-cols-2 gap-3 text-xs sm:grid-cols-4">

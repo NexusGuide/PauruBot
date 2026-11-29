@@ -32,6 +32,7 @@ from paurubot.core import (
     customer_help,
     customer_preferences,
     customers,
+    install_progress,
     marketing,
     order_intents,
     orders,
@@ -1783,6 +1784,7 @@ class PartnerApplyBody(BaseModel):
 class PartnerCompleteBody(BaseModel):
     token: str = Field(min_length=20, max_length=128)
     title: str = Field(default="", max_length=96)
+    install_id: str | None = Field(default=None, max_length=64)
 
 
 @router.get("/partner-apply")
@@ -1869,19 +1871,33 @@ async def complete_partner_application_route(body: PartnerCompleteBody, ctx: Web
     )
     if app is None:
         raise HTTPException(status_code=403, detail="application_not_approved")
+    install = body.install_id
+    if install:
+        await install_progress.start(install, owner=f"customer:{ctx.customer.id}")
+
+    async def on_step(key: str, state: str = "done") -> None:
+        await install_progress.step(install, key, state)
+
     try:
         shop, _cfg, report = await pn.complete_partner_application(
-            ctx.session, app, token=body.token, title=body.title
+            ctx.session, app, token=body.token, title=body.title, on_step=on_step
         )
     except (pn.NetworkError, pb.PartnerBotError) as exc:
+        await install_progress.fail(install, exc.key)
         raise HTTPException(status_code=422, detail=exc.key) from None
+    except Exception:
+        await install_progress.fail(install, "install_failed")
+        raise
     await ctx.session.commit()
     from paurubot.core import resale
 
+    await install_progress.step(install, "webhook", "running")
     try:
         await resale.point_webhook(shop.id)
     except Exception:
         pass
+    await install_progress.step(install, "webhook")
+    await install_progress.finish(install, shop_id=shop.id, bot_username=shop.bot_username)
     return {
         "ok": True,
         "shop_id": shop.id,
@@ -1889,3 +1905,12 @@ async def complete_partner_application_route(body: PartnerCompleteBody, ctx: Web
         "title": shop.title,
         **report,
     }
+
+
+@router.get("/partner-install/{install_id}")
+async def partner_install_status(install_id: str, ctx: WebApp) -> dict[str, Any]:
+    """Live progress of the bot this customer is creating; polled while the request runs."""
+    data = await install_progress.get(install_id)
+    if data is None or data.get("owner") != f"customer:{ctx.customer.id}":
+        raise HTTPException(status_code=404, detail="install_not_found")
+    return data
