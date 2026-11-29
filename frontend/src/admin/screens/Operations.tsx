@@ -30,10 +30,10 @@ type TabId =
   | "telemetry";
 
 const TABS: { id: TabId; labelFa: string; labelEn: string }[] = [
-  { id: "panels", labelFa: "پنل‌ها و تست", labelEn: "Panels & Trials" },
-  { id: "delivery", labelFa: "فایل و قفسه نت‌ملی", labelEn: "Config Files & Shelves" },
-  { id: "ux", labelFa: "جدول غنی و مدیا", labelEn: "Rich UX & Media" },
-  { id: "security", labelFa: "ضداسپم، کارت و پراکسی", labelEn: "Security, Card & Proxy" },
+  { id: "panels", labelFa: "استثنای تست کاربران", labelEn: "Per-user trial overrides" },
+  { id: "delivery", labelFa: "قوانین و قفسه‌های فایل", labelEn: "File rules & shelves" },
+  { id: "ux", labelFa: "مدیای بخش‌ها", labelEn: "Section media" },
+  { id: "security", labelFa: "قوانین کارت و متن‌های موقت", labelEn: "Card rules & temporary texts" },
   { id: "disputes", labelFa: "قطعی و دیسپیوت", labelEn: "Disputes" },
   { id: "logs", labelFa: "لاگ وب و اعتماد", labelEn: "Web Logs & Trust" },
   { id: "deposits", labelFa: "واریزهای بی‌نام", labelEn: "Unmatched Deposits" },
@@ -88,7 +88,6 @@ export function Operations() {
   const [bulkMode, setBulkMode] = useState("percent");
   const [bulkValue, setBulkValue] = useState<number | null>(10);
   const [bulkPreview, setBulkPreview] = useState<JsonMap | null>(null);
-  const [richPreview, setRichPreview] = useState("");
 
   const loadAll = useCallback(async () => {
     setLoading(true);
@@ -316,53 +315,9 @@ export function Operations() {
 
       {tab === "panels" && (
         <Section
-          title={isFa ? "پنل‌ها، محدودیت تغییر لوکیشن و سقف تست هر کاربر" : "Panels, Location Limits & Per-User Trial Overrides"}
-          actions={
-            <Button
-              tone="primary"
-              busy={saving}
-              onClick={() =>
-                void saveKeys([
-                  "subscription_link_button",
-                  "limit_change_location_max",
-                  "debt_settlement_enabled",
-                  "symbolic_limit_enabled",
-                  "show_reseller_badge",
-                  "manual_note_notify",
-                ])
-              }
-            >
-              {isFa ? "ذخیره" : "Save"}
-            </Button>
-          }
+          title={isFa ? "سقف تست هر کاربر" : "Per-User Trial Overrides"}
         >
-          <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-            <Toggle
-              checked={boolVal("subscription_link_button")}
-              onChange={(v) => setVal("subscription_link_button", v)}
-              label={isFa ? "دکمه لینک مستقیم اشتراک" : "Subscription Link Button"}
-            />
-            <Toggle
-              checked={boolVal("debt_settlement_enabled")}
-              onChange={(v) => setVal("debt_settlement_enabled", v)}
-              label={isFa ? "تسویه خودکار بدهی سرویس" : "Auto Debt Settlement"}
-            />
-            <Toggle
-              checked={boolVal("symbolic_limit_enabled")}
-              onChange={(v) => setVal("symbolic_limit_enabled", v)}
-              label={isFa ? "نمایش حجم/روز نامحدود به‌صورت نمادین" : "Symbolic Unlimited Display"}
-            />
-            <Field label={isFa ? "سقف تغییر لوکیشن (0 = نامحدود)" : "Max Location Changes (0 = unlimited)"}>
-              {(id) => (
-                <NumberInput
-                  id={id}
-                  value={numVal("limit_change_location_max", 0)}
-                  onChange={(v) => setVal("limit_change_location_max", v ?? 0)}
-                />
-              )}
-            </Field>
-          </div>
-          <div className="mt-6 border-t border-[var(--border)] pt-4">
+          <div className="mt-0 border-t-0 pt-0">
             <h3 className="mb-3 text-sm font-semibold">
               {isFa ? "استثنای تعداد اکانت تست برای کاربر خاص" : "Per-User Trial Overrides"}
             </h3>
@@ -469,30 +424,7 @@ export function Operations() {
 
       {tab === "delivery" && (
         <div className="space-y-4">
-          <Section
-            title={isFa ? "قوانین تحویل خودکار فایل کانفیگ" : "Auto Config File Delivery Rules"}
-            actions={
-              <Button
-                tone="primary"
-                busy={saving}
-                onClick={() => void saveKeys(["auto_file_delivery_enabled", "config_file_custom_status"])}
-              >
-                {isFa ? "ذخیره" : "Save"}
-              </Button>
-            }
-          >
-            <div className="mb-4 flex flex-wrap gap-4">
-              <Toggle
-                checked={boolVal("auto_file_delivery_enabled")}
-                onChange={(v) => setVal("auto_file_delivery_enabled", v)}
-                label={isFa ? "تحویل خودکار فایل کانفیگ پس از خرید" : "Enable Auto File Delivery"}
-              />
-              <Toggle
-                checked={boolVal("config_file_custom_status")}
-                onChange={(v) => setVal("config_file_custom_status", v)}
-                label={isFa ? "تحویل فایل سفارشی" : "Custom Config File Mode"}
-              />
-            </div>
+          <Section title={isFa ? "قوانین تحویل خودکار فایل کانفیگ" : "Auto Config File Delivery Rules"}>
             <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
               <Field label={isFa ? "نام فایل خروجی" : "Filename"}>
                 {(id) => (
@@ -606,76 +538,8 @@ export function Operations() {
 
       {tab === "ux" && (
         <div className="space-y-4">
-          <Section
-            title={isFa ? "جدول غنی، حالت اجباری مینی‌اپ و مدیای ۱۰ بخش" : "Rich Tables, Forced Mini App & Section Media"}
-            actions={
-              <Button
-                tone="primary"
-                busy={saving}
-                onClick={() =>
-                  void saveKeys([
-                    "rich_tables_enabled",
-                    "rich_buttons_enabled",
-                    "forced_miniapp_mode",
-                    "auto_remove_reply_keyboard",
-                    "wheel_resellers_enabled",
-                    "lottery_resellers_enabled",
-                    "first_wheel_free",
-                    "score_system_enabled",
-                  ])
-                }
-              >
-                {isFa ? "ذخیره" : "Save"}
-              </Button>
-            }
-          >
-            <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-              <Toggle
-                checked={boolVal("rich_tables_enabled")}
-                onChange={(v) => setVal("rich_tables_enabled", v)}
-                label={isFa ? "جدول غنی تلگرام (بدون نیاز به پرمیوم)" : "Rich HTML Tables (No Premium Needed)"}
-              />
-              <Toggle
-                checked={boolVal("rich_buttons_enabled")}
-                onChange={(v) => setVal("rich_buttons_enabled", v)}
-                label={isFa ? "دکمه‌های شیشه‌ای غنی" : "Rich Buttons"}
-              />
-              <Toggle
-                checked={boolVal("forced_miniapp_mode")}
-                onChange={(v) => setVal("forced_miniapp_mode", v)}
-                label={isFa ? "حالت اجباری مینی‌اپ" : "Forced Mini App Mode"}
-              />
-              <Toggle
-                checked={boolVal("auto_remove_reply_keyboard")}
-                onChange={(v) => setVal("auto_remove_reply_keyboard", v)}
-                label={isFa ? "حذف خودکار کیبورد متنی" : "Auto Remove Reply Keyboard"}
-              />
-            </div>
-            <div className="mt-4">
-              <Button
-                onClick={async () => {
-                  const res = await call<{ html: string }>("/api/admin/foxima/rich-table/preview", {
-                    method: "POST",
-                    body: {
-                      title: isFa ? "وضعیت سرویس نمونه" : "Sample Service",
-                      rows: [
-                        { label: isFa ? "وضعیت" : "Status", value: isFa ? "فعال" : "Active" },
-                        { label: isFa ? "حجم" : "Traffic", value: "12.4 / 50 GB" },
-                      ],
-                    },
-                  });
-                  setRichPreview(res.html ?? "");
-                }}
-              >
-                {isFa ? "پیش‌نمایش جدول غنی" : "Preview Rich Table"}
-              </Button>
-              {richPreview && (
-                <pre dir="ltr" className="mt-2 overflow-auto rounded-lg bg-[var(--bg)] p-3 text-xs">
-                  {richPreview}
-                </pre>
-              )}
-            </div>
-            <div className="mt-5 grid grid-cols-1 gap-3 border-t border-[var(--border)] pt-4 md:grid-cols-3">
+          <Section title={isFa ? "مدیای ۱۰ بخش" : "Section Media"}>
+            <div className="mt-0 grid grid-cols-1 gap-3 border-t-0 pt-0 md:grid-cols-3">
               <Field label={isFa ? "بخش" : "Section"}>
                 {(id) => (
                   <Input value={mediaSection} onChange={(e) => setMediaSection(e.target.value)} id={id} />
@@ -782,100 +646,14 @@ export function Operations() {
       )}
 
       {tab === "security" && (
-        <Section
-          title={isFa ? "ضداسپم، پراکسی تلگرام/پنل و قوانین کارت‌به‌کارت" : "Anti-Spam, Proxies & Card Access Rules"}
-          actions={
-            <Button
-              tone="primary"
-              busy={saving}
-              onClick={() =>
-                void saveKeys([
-                  "antispam_enabled",
-                  "antispam_max_messages",
-                  "antispam_window_seconds",
-                  "antispam_mute_seconds",
-                  "proxy_telegram_enabled",
-                  "proxy_telegram_url",
-                  "proxy_panel_enabled",
-                  "proxy_panel_url",
-                  "card_verify_scope",
-                  "card_unverified_expire_minutes",
-                  "card_sbv_enabled",
-                  "auth_scope",
-                  "verify_by_user_code",
-                ])
-              }
-            >
-              {isFa ? "ذخیره" : "Save"}
-            </Button>
-          }
-        >
-          <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-            <Toggle
-              checked={boolVal("antispam_enabled")}
-              onChange={(v) => setVal("antispam_enabled", v)}
-              label={isFa ? "فعال‌سازی ضداسپم (میوت موقت)" : "Enable Anti-Spam"}
-            />
-            <Field label={isFa ? "سقف پیام در پنجره زمانی" : "Max Messages"}>
-              {(id) => (
-                <NumberInput value={numVal("antispam_max_messages", 8)} onChange={(v) => setVal("antispam_max_messages", v ?? 8)} id={id} />
-              )}
-            </Field>
-            <Field label={isFa ? "پنجره زمانی (ثانیه)" : "Window (sec)"}>
-              {(id) => (
-                <NumberInput value={numVal("antispam_window_seconds", 10)} onChange={(v) => setVal("antispam_window_seconds", v ?? 10)} id={id} />
-              )}
-            </Field>
-            <Field label={isFa ? "مدت میوت (ثانیه)" : "Mute (sec)"}>
-              {(id) => (
-                <NumberInput value={numVal("antispam_mute_seconds", 30)} onChange={(v) => setVal("antispam_mute_seconds", v ?? 30)} id={id} />
-              )}
-            </Field>
-            <Toggle
-              checked={boolVal("proxy_telegram_enabled")}
-              onChange={(v) => setVal("proxy_telegram_enabled", v)}
-              label={isFa ? "پراکسی اتصال به تلگرام" : "Telegram Proxy"}
-            />
-            <Field label="Telegram Proxy URL (http/https/socks5)">
-              {(id) => (
-                <Input value={strVal("proxy_telegram_url")} onChange={(e) => setVal("proxy_telegram_url", e.target.value)} id={id} />
-              )}
-            </Field>
-            <Toggle
-              checked={boolVal("proxy_panel_enabled")}
-              onChange={(v) => setVal("proxy_panel_enabled", v)}
-              label={isFa ? "پراکسی اتصال به پنل‌ها" : "Panel Proxy"}
-            />
-            <Field label="Panel Proxy URL">
-              {(id) => (
-                <Input value={strVal("proxy_panel_url")} onChange={(e) => setVal("proxy_panel_url", e.target.value)} id={id} />
-              )}
-            </Field>
-            <Field label={isFa ? "انقضای سفارش کارت احرازنشده (دقیقه)" : "Unverified Card Expire (min)"}>
-              {(id) => (
-                <NumberInput
-                  id={id}
-                  value={numVal("card_unverified_expire_minutes", 0)}
-                  onChange={(v) => setVal("card_unverified_expire_minutes", v ?? 0)}
-                />
-              )}
-            </Field>
-            <Toggle
-              checked={boolVal("verify_by_user_code")}
-              onChange={(v) => setVal("verify_by_user_code", v)}
-              label={isFa ? "احراز هویت با کد اختصاصی کاربر" : "Verify by User Code"}
-            />
-          </div>
-
-          <div className="mt-6 border-t border-[var(--border)] pt-4">
+        <Section title={isFa ? "قوانین کارت‌به‌کارت و متن‌های موقت" : "Card Access Rules & Temporary Texts"}>
             <h3 className="mb-3 text-sm font-semibold">
               {isFa ? "لیست سفید / مسدودسازی کارت برای کاربر" : "Card Access Rules"}
             </h3>
             <div className="flex flex-wrap items-end gap-2">
               <Field label={isFa ? "نوع قانون" : "Kind"}>
                 {(id) => (
-                  <Select value={cardRuleKind} onChange={(e) => setCardRuleKind(e.target.value)}>
-                    id={id}
+                  <Select id={id} value={cardRuleKind} onChange={(e) => setCardRuleKind(e.target.value)}>
                     <option value="whitelist">whitelist</option>
                     <option value="block_user">block_user</option>
                     <option value="auto_approve">auto_approve</option>
@@ -922,7 +700,6 @@ export function Operations() {
                 </div>
               ))}
             </div>
-          </div>
         </Section>
       )}
 
