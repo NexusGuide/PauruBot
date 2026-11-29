@@ -106,7 +106,7 @@ install_docker() {
     return
   fi
   say "${BOLD}Installing Docker…${RESET}"
-  if curl -fsSL https://get.docker.com | sh; then
+  if curl -fsSL --connect-timeout 10 --max-time 600 https://get.docker.com | sh; then
     systemctl enable --now docker >/dev/null 2>&1 || true
   else
     warn "Docker's own repository is unreachable; trying the distribution packages"
@@ -137,8 +137,8 @@ install_cosign() {
   esac
   say "Installing cosign to verify the release image…"
   tmp=$(mktemp -d)
-  if ! curl -fsSL -o "$tmp/cosign-linux-$arch" "$COSIGN_URL/cosign-linux-$arch" ||
-    ! curl -fsSL -o "$tmp/checksums.txt" "$COSIGN_URL/cosign_checksums.txt"; then
+  if ! curl -fsSL --connect-timeout 10 --max-time 180 -o "$tmp/cosign-linux-$arch" "$COSIGN_URL/cosign-linux-$arch" ||
+    ! curl -fsSL --connect-timeout 10 --max-time 60 -o "$tmp/checksums.txt" "$COSIGN_URL/cosign_checksums.txt"; then
     rm -rf "$tmp"
     die "cannot download cosign from GitHub; install it by hand and run this again"
   fi
@@ -173,7 +173,7 @@ latest_release() {
   local token auth=()
   token=$(github_token)
   [[ -n $token ]] && auth=(-H "Authorization: Bearer $token")
-  curl -fsSL "${auth[@]}" "https://api.github.com/repos/$REPO/releases/latest" |
+  curl -fsSL --connect-timeout 10 --max-time 20 "${auth[@]}" "https://api.github.com/repos/$REPO/releases/latest" |
     sed -n 's/.*"tag_name": *"\([^"]*\)".*/\1/p' | head -n1
 }
 
@@ -181,7 +181,7 @@ branch_version() {
   local branch=$1 token auth=()
   token=$(github_token)
   [[ -n $token ]] && auth=(-H "Authorization: Bearer $token")
-  curl -fsSL "${auth[@]}" -H "Accept: application/vnd.github.raw+json" \
+  curl -fsSL --connect-timeout 10 --max-time 20 "${auth[@]}" -H "Accept: application/vnd.github.raw+json" \
     "https://api.github.com/repos/$REPO/contents/pyproject.toml?ref=$branch" |
     sed -n 's/^version = "\([^"]*\)"$/\1/p' | head -n1
 }
@@ -199,7 +199,7 @@ release_tags() {
   local token auth=()
   token=$(github_token)
   [[ -n $token ]] && auth=(-H "Authorization: Bearer $token")
-  curl -fsSL "${auth[@]}" "https://api.github.com/repos/$REPO/releases?per_page=30" 2>/dev/null |
+  curl -fsSL --connect-timeout 10 --max-time 20 "${auth[@]}" "https://api.github.com/repos/$REPO/releases?per_page=30" 2>/dev/null |
     sed -n 's/.*"tag_name": *"\(v[0-9][^"]*\)".*/\1/p' | head -n 20
 }
 
@@ -331,12 +331,16 @@ pick_base_images() {
 }
 
 wait_healthy() {
-  local tries=60
+  # Probe the API directly: Docker's own healthcheck runs every 30s, so waiting for its verdict
+  # left the install seemingly stuck for up to a minute after every service was already up.
+  local id tries=45
+  id=$(compose ps -q api 2>/dev/null || true)
+  [[ -n $id ]] || return 1
   while ((tries-- > 0)); do
-    if [[ $(docker inspect --format '{{.State.Health.Status}}' "$(compose ps -q api)" 2>/dev/null) == healthy ]]; then
+    if docker exec "$id" curl -fsS --max-time 2 -o /dev/null http://127.0.0.1:8080/readyz 2>/dev/null; then
       return 0
     fi
-    sleep 3
+    sleep 2
   done
   return 1
 }
