@@ -17,6 +17,8 @@ x-app: &app
   environment: *env
   read_only: true
   tmpfs: [/tmp]
+  # A runaway process must not take the host (and sshd) down with it on a small VPS.
+  mem_limit: ${APP_MEM_LIMIT:-512m}
   # Runs as an unprivileged user that needs no Linux capability (audit OPS-02).
   cap_drop: [ALL]
   security_opt: ["no-new-privileges:true"]
@@ -69,6 +71,7 @@ services:
   postgres:
     image: ${POSTGRES_IMAGE:-postgres:16-alpine}
     restart: unless-stopped
+    mem_limit: ${POSTGRES_MEM_LIMIT:-512m}
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-paurubot}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
@@ -84,10 +87,13 @@ services:
   redis:
     image: ${REDIS_IMAGE:-redis:7-alpine}
     restart: unless-stopped
+    mem_limit: ${REDIS_MEM_LIMIT:-256m}
     command:
       - redis-server
       - --appendonly
       - "yes"
+      - --maxmemory
+      - 192mb
       - --maxmemory-policy
       - noeviction
       - --requirepass
@@ -105,6 +111,7 @@ services:
   caddy:
     image: ${CADDY_IMAGE:-caddy:2-alpine}
     restart: unless-stopped
+    mem_limit: ${CADDY_MEM_LIMIT:-128m}
     environment:
       DOMAIN: ${DOMAIN:?set DOMAIN}
     ports:

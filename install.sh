@@ -156,9 +156,28 @@ check_system() {
   command -v openssl >/dev/null || apt-get install -yq openssl
   command -v git >/dev/null || apt-get install -yq git
   install_cosign
-  local mem
+  local mem free_mb swap_mb
   mem=$(awk '/MemTotal/ { print int($2 / 1024) }' /proc/meminfo)
-  ((mem >= 900)) || warn "only ${mem} MB RAM; 1 GB or more is recommended"
+  free_mb=$(df -Pm / 2>/dev/null | awk 'NR==2 { print $4 }')
+  if [[ -n $free_mb ]] && ((free_mb < 4096)); then
+    die "only ${free_mb} MB free on /; at least 4 GB is needed for images, the database and backups"
+  fi
+  # Six containers (three Python, Postgres, Redis, Caddy) do not fit in 1 GB. Without swap an
+  # out-of-memory kill can take sshd down with them, so a small host gets a swap file first.
+  swap_mb=$(awk '/SwapTotal/ { print int($2 / 1024) }' /proc/meminfo)
+  if ((mem < 1800 && swap_mb < 1024)); then
+    say "${DIM}${mem} MB RAM with no swap: adding a 2 GB swap file so the services cannot OOM the host.${RESET}"
+    if [[ ! -f /swapfile ]] &&
+      { fallocate -l 2G /swapfile 2>/dev/null || dd if=/dev/zero of=/swapfile bs=1M count=2048 status=none; } &&
+      chmod 600 /swapfile && mkswap /swapfile >/dev/null && swapon /swapfile; then
+      grep -q '^/swapfile ' /etc/fstab || echo '/swapfile none swap sw 0 0' >>/etc/fstab
+      ok "swap is on"
+    else
+      warn "could not add swap; 2 GB RAM or more is recommended for this stack"
+    fi
+  elif ((mem < 1800)); then
+    warn "only ${mem} MB RAM; 2 GB or more is recommended"
+  fi
 }
 
 # ---------------------------------------------------------------- releases
