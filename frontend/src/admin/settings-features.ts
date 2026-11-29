@@ -31,8 +31,7 @@ export const FEATURES: Feature[] = [
     groups: ["guest"],
   },
   { key: "renewal", keys: ["renew_mode", "renew_queue_when_active", "renew_resets_usage", "upgrade_enabled", "move_enabled", "move_price"] },
-  { key: "extras", keys: ["extras_enabled", "extra_packages"], prefixes: ["extra_"], groups: ["extras"] },
-  { key: "custom", groups: ["custom"] },
+  { key: "extras", keys: ["extras_enabled", "extra_packages"], prefixes: ["extra_"], groups: ["extras", "custom"] },
   { key: "trial", groups: ["trial"] },
   {
     key: "delivery",

@@ -56,7 +56,7 @@ Each shop's settings, changed in the admin panel under Settings (appearance ones
 | `trial_requires_phone` | bool | false | Trial needs phone |
 | `trial_min_account_minutes` | int | 0 | New account wait before trial (minutes). A brand-new account gets no free trial until this much time has passed. 0 turns it off. Makes accounts created only for a trial costlier |
 | `trial_hide_after_use` | bool | false | Hide trial button after use. Hide the free trial button from the customer menu once they used the current round |
-| `panel_test_policies` | dict | {} | Per-panel trial policies |
+| `panel_test_policies` | dict | {} | Per-panel trial policies. Shape: {"<panel id>": {"enabled": false}} |
 
 ## Referrals
 
@@ -354,8 +354,8 @@ Each shop's settings, changed in the admin panel under Settings (appearance ones
 | `custom_max_gb` | int | 500 | Maximum data (GB) |
 | `custom_min_days` | int | 7 | Minimum days |
 | `custom_max_days` | int | 180 | Maximum days |
-| `panel_fx_pricing` | dict | {} | Per-panel FX pricing |
-| `panel_custom_durations` | dict | {} | Per-panel custom durations |
+| `panel_fx_pricing` | dict | {} | Per-panel FX pricing. Shape: {"<panel id>": {"enabled": true, "base_usdt_rate": 60000, "multiplier": "1.1", "round_step": 1000}} |
+| `panel_custom_durations` | dict | {} | Per-panel custom durations. Shape: {"<panel id>": {"f": {"tariffs": {"30": 120000, "60": 200000}}}} — f customer, n reseller |
 
 ## Resellers
 
@@ -426,12 +426,6 @@ Each shop's settings, changed in the admin panel under Settings (appearance ones
 | Key | Type | Default | Meaning |
 |---|---|---|---|
 | `debt_settlement_enabled` | bool | false | Debt settlement |
-
-## Extras
-
-| Key | Type | Default | Meaning |
-|---|---|---|---|
-| `panel_extra_options` | dict | {} | Extra panel options |
 
 ## Card to card
 

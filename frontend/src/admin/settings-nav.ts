@@ -27,7 +27,7 @@ export const SETTINGS_NAV: SettingsNavGroup[] = [
       { key: "miniapp", to: "/appearance", permission: "settings.read" },
     ],
   },
-  { key: "sell", tabs: [group("buy"), group("renewal"), group("extras"), group("custom"), group("trial")] },
+  { key: "sell", tabs: [group("buy"), group("renewal"), group("extras"), group("trial")] },
   { key: "service", tabs: [group("delivery"), group("notify"), group("cleanup"), group("sync")] },
   { key: "pay", tabs: [group("wallet"), group("card"), group("gateways"), group("crypto")] },
   { key: "grow", tabs: [group("referral"), group("games"), group("loyalty"), group("discount"), group("resellers")] },
@@ -66,6 +66,7 @@ export const OLD_GROUPS: Record<string, string> = {
   payments: "wallet",
   growth: "referral",
   guest: "buy",
+  custom: "extras",
 };
 
 /** The feature a settings link opens: the one asked (or its old group's), else general, else the first. */

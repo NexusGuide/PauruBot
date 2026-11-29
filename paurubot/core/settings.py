@@ -419,7 +419,6 @@ SPECS: dict[str, Spec] = {
     "panel_test_policies": Spec(dict, {}, "trial"),
     "panel_fx_pricing": Spec(dict, {}, "custom"),
     "panel_custom_durations": Spec(dict, {}, "custom"),
-    "panel_extra_options": Spec(dict, {}, "extras"),
     "rialit_enabled": Spec(bool, False, "gateways"),
     "rialit_api_key": Spec(str, "", "gateways", secret=True),
     "rialit_trusted_ips": Spec(list, [], "gateways"),

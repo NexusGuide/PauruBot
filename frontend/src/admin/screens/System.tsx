@@ -581,7 +581,21 @@ function SettingControl({
       </Field>
     );
   }
+  if (item.type === "dict") {
+    return (
+      <Field label={label} hint={hint ?? t("json_advanced_hint")}>
+        {() => <JsonSetting value={value} expect="object" onChange={onChange} />}
+      </Field>
+    );
+  }
   if (item.type === "list") {
+    if (Array.isArray(value) && value.some((entry) => typeof entry === "object" && entry !== null)) {
+      return (
+        <Field label={label} hint={hint ?? t("json_advanced_hint")}>
+          {() => <JsonSetting value={value} expect="array" onChange={onChange} />}
+        </Field>
+      );
+    }
     const list = Array.isArray(value) ? (value as unknown[]).map(String) : [];
     return (
       <Field label={label} hint={hint ?? t("comma_separated")}>
@@ -638,6 +652,53 @@ function SettingControl({
 
 const WIDE_SETTINGS = ["payment_method_rules", "bulk_buy_tiers", "extra_packages", "catalog_discount_category_ids", "service_import_panel_ids", "trial_panel_ids", "alerts_muted", "auto_replies", "support_faq", "reject_reasons", "card_accounts", "topup_bonus_rules", "app_links", "loyalty_tiers", "wheel_prizes", "business_rules", "business_reply", "guest_plan_ids"];
 // Edited elsewhere: the trust channel on the channels screen; appearance and resale on their own screens.
+function JsonSetting({
+  value,
+  expect,
+  onChange,
+}: {
+  value: unknown;
+  expect: "object" | "array";
+  onChange: (value: unknown) => void;
+}) {
+  const { t } = useSession();
+  const [draft, setDraft] = useState(() => JSON.stringify(value ?? (expect === "array" ? [] : {}), null, 2));
+  const [invalid, setInvalid] = useState(false);
+  const change = (text: string) => {
+    setDraft(text);
+    try {
+      const parsed: unknown = JSON.parse(text);
+      const ok =
+        expect === "array"
+          ? Array.isArray(parsed)
+          : typeof parsed === "object" && parsed !== null && !Array.isArray(parsed);
+      if (!ok) throw new Error("shape");
+      setInvalid(false);
+      onChange(parsed);
+    } catch {
+      setInvalid(true);
+    }
+  };
+  return (
+    <div className="space-y-1">
+      <Textarea
+        dir="ltr"
+        rows={8}
+        spellCheck={false}
+        className="font-mono text-[0.78rem]"
+        value={draft}
+        onChange={(event) => change(event.target.value)}
+        aria-invalid={invalid}
+      />
+      {invalid && (
+        <p role="alert" className="text-[0.75rem] text-[var(--loss)]">
+          {t("json_invalid")}
+        </p>
+      )}
+    </div>
+  );
+}
+
 const HIDDEN_GROUPS = ["appearance", "resale"];
 const HIDDEN_SETTINGS = ["trust_channel_id", "cron_overrides"];
 
