@@ -195,17 +195,22 @@ latest_for_channel() {
   esac
 }
 
+# List published tags. The default "stable" mode skips drafts and prereleases (v1.2.3-dev) so the
+# stable picker never recommends one; "pre" keeps only prereleases and "all" keeps both.
 release_tags() {
-  local token auth=()
+  local mode=${1:-stable} token auth=()
   token=$(github_token)
   [[ -n $token ]] && auth=(-H "Authorization: Bearer $token")
-  # Drafts and prereleases (v1.2.3-dev) are not stable releases: keep them out of the list the
-  # stable picker shows, or the newest dev prerelease would look like the recommended version.
   curl -fsSL --connect-timeout 10 --max-time 20 "${auth[@]}" "https://api.github.com/repos/$REPO/releases?per_page=30" 2>/dev/null |
-    awk -F'"' '
+    awk -v mode="$mode" -F'"' '
       /"tag_name"/ { tag = $4 }
       /"draft"/ { if ($0 ~ /true/) tag = "" }
-      /"prerelease"/ { if ($0 ~ /true/) { tag = "" } else if (tag ~ /^v[0-9]/) print tag }
+      /"prerelease"/ {
+        pre = ($0 ~ /true/)
+        if (pre && mode == "stable") tag = ""
+        if (!pre && mode == "pre") tag = ""
+        if (tag ~ /^v[0-9]/) print tag
+      }
     ' | head -n 20
 }
 
@@ -395,13 +400,14 @@ cmd_install() {
     say "  2) beta    ${beta_ver:-main/edge}  (newest CI-tested code)"
     say "  3) dev     ${dev_ver:-dev branch}  (newest changes, may be unstable)"
     say "  4) a specific stable version"
+    say "  5) a prerelease (testing build, e.g. v0.1.3-dev)"
     read -r -p "Choice [1]: " pick </dev/tty || pick=1
     case ${pick:-1} in
       1) channel=stable ;;
       2) channel=beta ;;
       3) channel=dev ;;
       4)
-        tags=$(release_tags || true)
+        tags=$(release_tags stable || true)
         say ""
         say "Published stable versions:"
         if [[ -n $tags ]]; then
@@ -416,7 +422,24 @@ cmd_install() {
         channel=stable
         version=$choose_ver
         ;;
-      *) die "pick 1-4" ;;
+      5)
+        tags=$(release_tags pre || true)
+        say ""
+        say "Published prereleases (for testing):"
+        if [[ -n $tags ]]; then
+          printf '%s\n' "$tags" | sed 's/^/  /'
+        else
+          say "  (could not list versions; type vX.Y.Z-dev)"
+        fi
+        read -r -p "Version (vX.Y.Z-dev): " choose_ver </dev/tty || choose_ver=""
+        choose_ver=$(clean_input "$choose_ver")
+        [[ -n $choose_ver && $choose_ver =~ ^v?[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]] ||
+          die "invalid version: $choose_ver (expected vX.Y.Z-dev)"
+        # A prerelease follows the dev line, not the stable update channel.
+        channel=dev
+        version=$choose_ver
+        ;;
+      *) die "pick 1-5" ;;
     esac
   fi
   say "Selected: ${BOLD}$channel${RESET}${version:+ version ${version#v}}"
@@ -668,14 +691,18 @@ cmd_versions() {
   case $channel in
     "")
       say "${BOLD}Stable releases${RESET} (newest first):"
-      tags=$(release_tags || true)
+      tags=$(release_tags stable || true)
+      if [[ -n $tags ]]; then printf '%s\n' "$tags" | sed 's/^/  /'; else say "  (none published yet)"; fi
+      say ""
+      say "${BOLD}Prereleases${RESET} (install with --version vX.Y.Z-dev):"
+      tags=$(release_tags pre || true)
       if [[ -n $tags ]]; then printf '%s\n' "$tags" | sed 's/^/  /'; else say "  (none published yet)"; fi
       say ""
       say "  beta : $(branch_version main 2>/dev/null || echo unknown)  (main / edge)"
       say "  dev  : $(branch_version dev 2>/dev/null || echo unknown)  (dev branch)"
       ;;
     stable)
-      tags=$(release_tags || true)
+      tags=$(release_tags stable || true)
       if [[ -n $tags ]]; then printf '%s\n' "$tags"; else say "  (none published yet)"; fi
       ;;
     beta) say "beta tracks main/edge; current version: $(branch_version main 2>/dev/null || echo unknown)" ;;
@@ -700,7 +727,7 @@ cmd_switch() {
   if [[ -z $channel && -z $version ]]; then
     cmd_channels
     say ""
-    say "  1) stable   2) beta   3) dev   4) specific stable version   0) cancel"
+    say "  1) stable   2) beta   3) dev   4) a specific version   0) cancel"
     read -r -p "Switch to [1]: " choice </dev/tty || choice=0
     case ${choice:-1} in
       1) channel=stable ;;
@@ -718,17 +745,18 @@ cmd_switch() {
   if [[ -n $version ]]; then
     [[ $version =~ ^v?[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]] ||
       die "invalid version: $version (expected vX.Y.Z)"
-    channel=stable
+    # A prerelease tag (v1.2.3-dev) follows the dev line; a plain tag is stable.
+    if [[ $version == *-* ]]; then channel=dev; else channel=stable; fi
   fi
   local target
-  if [[ -n $version ]]; then target="stable version ${version#v}"; else target=$channel; fi
+  if [[ -n $version ]]; then target="${channel} version ${version#v}"; else target=$channel; fi
   say ""
   say "Current: ${BOLD}$(env_get PAURUBOT_CHANNEL)${RESET} / $(env_get PAURUBOT_VERSION)"
   say "Target : ${BOLD}$target${RESET}"
-  [[ $channel == stable ]] && say "${DIM}Stable is older than beta/dev schemas; switching back may restore the backup from before beta/dev.${RESET}"
+  [[ $channel == stable && -z $version ]] && say "${DIM}Stable is older than beta/dev schemas; switching back may restore the backup from before beta/dev.${RESET}"
   confirm "Switch now? A database backup is written first." || { say "canceled"; return 0; }
   if [[ -n $version ]]; then
-    cmd_update --channel stable --version "$version"
+    cmd_update --channel "$channel" --version "$version"
   else
     cmd_update --channel "$channel"
   fi

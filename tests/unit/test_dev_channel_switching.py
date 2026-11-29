@@ -110,15 +110,15 @@ def _run_bash(tmp_path: Path, body: str, env_vars: str = "") -> subprocess.Compl
     return subprocess.run(["bash", "-c", script], capture_output=True, text=True, timeout=15)
 
 
-def test_dev_release_version_is_0_1_1_dev_everywhere() -> None:
+def test_release_version_is_the_same_everywhere() -> None:
     pyproject = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
     pkg = json.loads((ROOT / "frontend/package.json").read_text(encoding="utf-8"))
     lock = json.loads((ROOT / "frontend/package-lock.json").read_text(encoding="utf-8"))
-    assert __version__ == "0.1.1-dev"
-    assert pyproject["project"]["version"] == "0.1.1-dev"
-    assert pkg["version"] == "0.1.1-dev"
-    assert lock["version"] == "0.1.1-dev"
-    assert lock["packages"][""]["version"] == "0.1.1-dev"
+    assert __version__ == "0.1.3-dev"
+    assert pyproject["project"]["version"] == "0.1.3-dev"
+    assert pkg["version"] == "0.1.3-dev"
+    assert lock["version"] == "0.1.3-dev"
+    assert lock["packages"][""]["version"] == "0.1.3-dev"
     assert updater.VERSION_RE.match(__version__)
 
 
