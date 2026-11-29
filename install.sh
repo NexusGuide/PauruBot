@@ -199,8 +199,14 @@ release_tags() {
   local token auth=()
   token=$(github_token)
   [[ -n $token ]] && auth=(-H "Authorization: Bearer $token")
+  # Drafts and prereleases (v1.2.3-dev) are not stable releases: keep them out of the list the
+  # stable picker shows, or the newest dev prerelease would look like the recommended version.
   curl -fsSL --connect-timeout 10 --max-time 20 "${auth[@]}" "https://api.github.com/repos/$REPO/releases?per_page=30" 2>/dev/null |
-    sed -n 's/.*"tag_name": *"\(v[0-9][^"]*\)".*/\1/p' | head -n 20
+    awk -F'"' '
+      /"tag_name"/ { tag = $4 }
+      /"draft"/ { if ($0 ~ /true/) tag = "" }
+      /"prerelease"/ { if ($0 ~ /true/) { tag = "" } else if (tag ~ /^v[0-9]/) print tag }
+    ' | head -n 20
 }
 
 repo_url() {
