@@ -919,6 +919,7 @@
   "partner_live": "ربات همکاری‌ات فعال است؛ آن را از مینی‌اپ خودش مدیریت کن.",
   "err_already_partner": "تو قبلاً همکار شده‌ای.",
   "err_application_already_open": "یک درخواست باز داری؛ منتظر بررسی بمان.",
+  "err_application_fields_required": "راه ارتباطی، کانال/برند و فروش ماهانه را کامل کن.",
   "err_application_not_approved": "درخواست هنوز تأیید نشده است.",
   "err_main_shop_only": "درخواست همکاری فقط در فروشگاه اصلی پذیرفته می‌شود.",
   "err_bot_token_invalid": "این توکن ربات معتبر نیست.",

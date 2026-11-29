@@ -25,6 +25,18 @@ Each shop's settings, changed in the admin panel under Settings (appearance ones
 | `cron_overrides` | dict | {} | Cron schedule overrides |
 | `worker_update_concurrency` | int | 0 | Updates handled at once (0 = environment, restart) |
 | `auto_replies` | list | [] | Auto replies. When a free message contains one of these words, the bot answers with this instead of the menu |
+| `forced_miniapp_mode` | bool | false | Force Mini App |
+| `auto_remove_reply_keyboard` | bool | false | Auto-remove reply keyboard |
+| `account_keyboard_layout` | list | [] | Account keyboard layout |
+| `service_keyboard_colors` | dict | {} | Service button colors |
+| `miniapp_content_overrides` | dict | {} | Mini App content overrides |
+| `miniapp_theme_icons` | dict | {} | Mini App theme icons |
+| `antispam_enabled` | bool | false | Anti-spam |
+| `antispam_max_messages` | int | 8 | Anti-spam message cap |
+| `antispam_window_seconds` | int | 10 | Anti-spam window (seconds) |
+| `antispam_mute_seconds` | int | 30 | Anti-spam mute (seconds) |
+| `proxy_telegram_enabled` | bool | false | Telegram proxy |
+| `proxy_telegram_url` | str | "" | Telegram proxy URL |
 
 ## Free trial
 
@@ -44,6 +56,7 @@ Each shop's settings, changed in the admin panel under Settings (appearance ones
 | `trial_requires_phone` | bool | false | Trial needs phone |
 | `trial_min_account_minutes` | int | 0 | New account wait before trial (minutes). A brand-new account gets no free trial until this much time has passed. 0 turns it off. Makes accounts created only for a trial costlier |
 | `trial_hide_after_use` | bool | false | Hide trial button after use. Hide the free trial button from the customer menu once they used the current round |
+| `panel_test_policies` | dict | {} | Per-panel trial policies |
 
 ## Referrals
 
@@ -232,6 +245,14 @@ Each shop's settings, changed in the admin panel under Settings (appearance ones
 | `tonpay_custom_review_window` | int | 0 | Tonpay custom receipt review window (seconds). Time Tonpay has to review a receipt. Above zero; e.g. 1800 |
 | `atlaspay_enabled` | bool | false | AtlasPay. AtlasPay has no callback; open orders are checked every minute. AtlasPay's own markup is shown to the customer before paying |
 | `atlaspay_api_key` | str (secret) | — | AtlasPay API key |
+| `rialit_enabled` | bool | false | Rialit gateway |
+| `rialit_api_key` | str (secret) | — | Rialit API key |
+| `rialit_trusted_ips` | list | [] | Rialit trusted IPs |
+| `rialit_trusted_proxies` | list | [] | Rialit trusted proxies |
+| `tetraminator_enabled` | bool | false | Tetraminator gateway |
+| `tetraminator_api_key` | str (secret) | — | Tetraminator API key |
+| `atlaspay_payment_mode` | str | "gateway" | AtlasPay mode |
+| `atlaspay_webhook_secret` | str (secret) | — | AtlasPay webhook secret |
 
 ## Crypto
 
@@ -252,6 +273,14 @@ Each shop's settings, changed in the admin panel under Settings (appearance ones
 | `ton_rate` | int | 0 | Manual TON rate (Toman) |
 | `fx_markup_percent` | int | 0 | Markup on the rate (%). Covers price swings and fees |
 | `fx_ticker_enabled` | bool | false | USDT/TRX ticker in the Mini App |
+| `crypto_manual_hash_enabled` | bool | false | Manual crypto hash |
+| `crypto_amount_tolerance_pct` | float | 1.0 | Underpay tolerance (%) |
+| `crypto_overpay_tolerance_pct` | float | 5.0 | Overpay tolerance (%) |
+| `crypto_iranian_tolerance_pct` | float | 2.5 | Iranian-exchange tolerance (%) |
+| `crypto_iranian_threshold` | int | 0 | Iranian-exchange threshold |
+| `crypto_iranian_ttl_seconds` | int | 3600 | Iranian-exchange wait (seconds) |
+| `crypto_cashback_by_coin` | dict | {} | Cashback by coin |
+| `cashback_targets` | list | [] | Cashback targets |
 
 ## Services
 
@@ -325,6 +354,8 @@ Each shop's settings, changed in the admin panel under Settings (appearance ones
 | `custom_max_gb` | int | 500 | Maximum data (GB) |
 | `custom_min_days` | int | 7 | Minimum days |
 | `custom_max_days` | int | 180 | Maximum days |
+| `panel_fx_pricing` | dict | {} | Per-panel FX pricing |
+| `panel_custom_durations` | dict | {} | Per-panel custom durations |
 
 ## Resellers
 
@@ -348,6 +379,7 @@ Each shop's settings, changed in the admin panel under Settings (appearance ones
 | `panel_accounts_gb_max` | int | 1000 | Most extra traffic per order (GB) |
 | `panel_accounts_days_min` | int | 1 | Least extra days per order |
 | `panel_accounts_days_max` | int | 365 | Most extra days per order. Set the price per day on each admin account plan; 0 there means extra days are not sold |
+| `show_reseller_badge` | bool | false | Reseller badge |
 
 ## Reports
 
@@ -359,6 +391,12 @@ Each shop's settings, changed in the admin panel under Settings (appearance ones
 | `reseller_daily_report` | bool | false | Daily report for resellers. Each reseller gets its purchases, balance and its bot's sales every night |
 | `daily_report_sections` | list | ["summary", "money", "panels"] | Daily report parts. Each part is its own message |
 | `log_retention_days` | int | 30 | Keep logs (days) |
+| `receipt_topic_reporting` | bool | false | Receipt reports to topic |
+| `rich_tables_enabled` | bool | false | Rich HTML tables |
+| `rich_sections` | list | [] | Rich-table sections |
+| `rich_buttons_enabled` | bool | false | Rich table buttons |
+| `trust_channel_events` | dict | {} | Trust-channel events |
+| `trust_channel_cta_label` | str | "" | Trust-channel button label |
 
 ## Backups
 
@@ -372,7 +410,7 @@ Each shop's settings, changed in the admin panel under Settings (appearance ones
 | `backup_bot_token` | str (secret) | — | Backup bot token |
 | `backup_chat_ids` | list | [] | Backup bot chats |
 
-## Foxima parity
+## Delivery
 
 | Key | Type | Default | Meaning |
 |---|---|---|---|
@@ -380,61 +418,68 @@ Each shop's settings, changed in the admin panel under Settings (appearance ones
 | `auto_file_delivery_enabled` | bool | false | Automatic config file delivery |
 | `config_file_custom_status` | bool | false | Custom delivery-status text |
 | `limit_change_location_max` | int | 0 | Max location changes (0 = unlimited) |
-| `debt_settlement_enabled` | bool | false | Debt settlement |
 | `symbolic_limit_enabled` | bool | false | Symbolic user-limit numbers |
-| `panel_test_policies` | dict | {} | Per-panel trial policies |
-| `panel_fx_pricing` | dict | {} | Per-panel FX pricing |
-| `panel_custom_durations` | dict | {} | Per-panel custom durations |
+
+## Wallet
+
+| Key | Type | Default | Meaning |
+|---|---|---|---|
+| `debt_settlement_enabled` | bool | false | Debt settlement |
+
+## Extras
+
+| Key | Type | Default | Meaning |
+|---|---|---|---|
 | `panel_extra_options` | dict | {} | Extra panel options |
-| `rialit_enabled` | bool | false | Rialit gateway |
-| `rialit_api_key` | str (secret) | — | Rialit API key |
-| `rialit_trusted_ips` | list | [] | Rialit trusted IPs |
-| `rialit_trusted_proxies` | list | [] | Rialit trusted proxies |
-| `tetraminator_enabled` | bool | false | Tetraminator gateway |
-| `tetraminator_api_key` | str (secret) | — | Tetraminator API key |
-| `atlaspay_payment_mode` | str | "gateway" | AtlasPay mode |
-| `atlaspay_webhook_secret` | str (secret) | — | AtlasPay webhook secret |
-| `crypto_manual_hash_enabled` | bool | false | Manual crypto hash |
-| `crypto_amount_tolerance_pct` | float | 1.0 | Underpay tolerance (%) |
-| `crypto_overpay_tolerance_pct` | float | 5.0 | Overpay tolerance (%) |
-| `crypto_iranian_tolerance_pct` | float | 2.5 | Iranian-exchange tolerance (%) |
-| `crypto_iranian_threshold` | int | 0 | Iranian-exchange threshold |
-| `crypto_iranian_ttl_seconds` | int | 3600 | Iranian-exchange wait (seconds) |
-| `crypto_cashback_by_coin` | dict | {} | Cashback by coin |
-| `cashback_targets` | list | [] | Cashback targets |
+
+## Card
+
+| Key | Type | Default | Meaning |
+|---|---|---|---|
 | `card_verify_scope` | str | "all" | Card verification scope |
 | `card_direct_username` | str | "" | Direct card username |
 | `card_pv_enabled` | bool | false | Card photo verification |
 | `card_unverified_expire_minutes` | int | 0 | Unverified card expiry (minutes) |
 | `card_sbv_enabled` | bool | false | Card single-buy verification |
 | `card_sbv_lifetime_minutes` | int | 15 | Single-buy verification lifetime (minutes) |
-| `receipt_topic_reporting` | bool | false | Receipt reports to topic |
-| `rich_tables_enabled` | bool | false | Rich HTML tables |
-| `rich_sections` | list | [] | Rich-table sections |
-| `rich_buttons_enabled` | bool | false | Rich table buttons |
-| `forced_miniapp_mode` | bool | false | Force Mini App |
-| `auto_remove_reply_keyboard` | bool | false | Auto-remove reply keyboard |
-| `account_keyboard_layout` | list | [] | Account keyboard layout |
-| `service_keyboard_colors` | dict | {} | Service button colors |
-| `miniapp_content_overrides` | dict | {} | Mini App content overrides |
-| `miniapp_theme_icons` | dict | {} | Mini App theme icons |
-| `antispam_enabled` | bool | false | Anti-spam |
-| `antispam_max_messages` | int | 8 | Anti-spam message cap |
-| `antispam_window_seconds` | int | 10 | Anti-spam window (seconds) |
-| `antispam_mute_seconds` | int | 30 | Anti-spam mute (seconds) |
-| `proxy_telegram_enabled` | bool | false | Telegram proxy |
-| `proxy_telegram_url` | str | "" | Telegram proxy URL |
+
+## Sync
+
+| Key | Type | Default | Meaning |
+|---|---|---|---|
 | `proxy_panel_enabled` | bool | false | Panel proxy |
 | `proxy_panel_url` | str | "" | Panel proxy URL |
+
+## Signup
+
+| Key | Type | Default | Meaning |
+|---|---|---|---|
 | `auth_scope` | str | "purchase" | Login scope |
 | `verify_by_user_code` | bool | false | Verify by user code |
-| `trust_channel_events` | dict | {} | Trust-channel events |
-| `trust_channel_cta_label` | str | "" | Trust-channel button label |
+
+## Games
+
+| Key | Type | Default | Meaning |
+|---|---|---|---|
 | `wheel_resellers_enabled` | bool | false | Wheel for resellers |
 | `lottery_resellers_enabled` | bool | false | Lottery for resellers |
 | `first_wheel_free` | bool | false | First wheel spin free |
+
+## Loyalty
+
+| Key | Type | Default | Meaning |
+|---|---|---|---|
 | `score_system_enabled` | bool | false | Score system |
+
+## Referral
+
+| Key | Type | Default | Meaning |
+|---|---|---|---|
 | `referral_banner_text` | str | "" | Referral banner text |
 | `referral_menu_keyboard_mode` | str | "inline" | Referral menu keyboard |
-| `show_reseller_badge` | bool | false | Reseller badge |
+
+## Notify
+
+| Key | Type | Default | Meaning |
+|---|---|---|---|
 | `manual_note_notify` | bool | false | Notify on manual note |

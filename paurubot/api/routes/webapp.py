@@ -1775,8 +1775,8 @@ router.include_router(webapp_ticket_media.router)
 
 class PartnerApplyBody(BaseModel):
     contact_info: str = Field(min_length=2, max_length=160)
-    channel_or_brand: str = Field(default="", max_length=160)
-    expected_monthly_sales: str = Field(default="", max_length=96)
+    channel_or_brand: str = Field(min_length=2, max_length=160)
+    expected_monthly_sales: str = Field(min_length=1, max_length=96)
     note: str = Field(default="", max_length=2000)
 
 
@@ -1802,6 +1802,13 @@ async def get_partner_application(ctx: WebApp) -> dict[str, Any]:
     )
     if app is None:
         return {"application": None}
+    bot_username = bot_title = None
+    if app.created_shop_id is not None:
+        from paurubot.db.models import Shop
+
+        shop = await ctx.session.get(Shop, app.created_shop_id)
+        if shop is not None:
+            bot_username, bot_title = shop.bot_username, shop.title
     return {
         "application": {
             "id": app.id,
@@ -1812,6 +1819,8 @@ async def get_partner_application(ctx: WebApp) -> dict[str, Any]:
             "expected_monthly_sales": app.expected_monthly_sales,
             "admin_note": app.admin_note,
             "created_shop_id": app.created_shop_id,
+            "bot_username": bot_username,
+            "bot_title": bot_title,
             "created_at": app.created_at.isoformat(),
         }
     }

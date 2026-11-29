@@ -2855,6 +2855,7 @@
   "cron_name_worker_heartbeat": "Worker health heartbeat",
   "cron_enabled": "Enabled",
   "nav_foxima_pack": "Foxima Pack",
+  "nav_operations": "Operations",
   "provider_rialit": "Rialit",
   "provider_tetraminator": "Tetraminator",
   "provider_usdt_ton": "USDT (TON)",

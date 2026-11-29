@@ -136,6 +136,10 @@ export function PartnerBotSheet({
       );
       setParentPanels(opts.panels ?? []);
       setParentGateways(opts.gateways ?? []);
+      if (shopId === null) {
+        // A new partner bot inherits every enabled parent gateway; the admin can untick.
+        setGateways(opts.gateways ?? []);
+      }
       if (shopId !== null) {
         const d = await call<PartnerDetail>(`/api/admin/partner-bots/${shopId}`);
         setDetail(d);
@@ -591,8 +595,18 @@ export function PartnerBotSheet({
             </div>
 
             <div className="mt-4">
-              <div className="mb-2 text-xs font-semibold">
-                {isFa ? "درگاه‌های فعال از ربات اصلی (پول مستقیم به حساب شما میاد؛ کارت‌به‌کارت مسدود است):" : "Inherited Parent Gateways:"}
+              <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                <div className="text-xs font-semibold">
+                  {isFa ? "درگاه‌های فعال از ربات اصلی (پول مستقیم به حساب شما میاد؛ کارت‌به‌کارت مسدود است):" : "Inherited Parent Gateways:"}
+                </div>
+                <div className="flex gap-2">
+                  <Button small tone="quiet" type="button" onClick={() => setGateways(parentGateways)}>
+                    {isFa ? "همه" : "All"}
+                  </Button>
+                  <Button small tone="quiet" type="button" onClick={() => setGateways([])}>
+                    {isFa ? "هیچ‌کدام" : "None"}
+                  </Button>
+                </div>
               </div>
               <div className="flex flex-wrap gap-2">
                 {parentGateways.map((gw) => {
@@ -613,6 +627,13 @@ export function PartnerBotSheet({
                   );
                 })}
               </div>
+              {gateways.length === 0 && (
+                <p className="mt-2 text-xs text-amber-300">
+                  {isFa
+                    ? "هیچ درگاهی انتخاب نشده؛ این ربات نمی‌تواند پرداخت آنلاین بگیرد."
+                    : "No gateway selected; this bot cannot take online payments."}
+                </p>
+              )}
             </div>
           </Section>
 

@@ -1,4 +1,6 @@
-// Foxima Full-Parity Extension Pack — 8-tab Admin control center.
+// Operational tools: panels and tests, delivery files, media, card rules, disputes, logs,
+// unmatched deposits and Mini App events. Every setting these screens used to duplicate now
+// lives on its own settings page.
 import { useCallback, useEffect, useState } from "react";
 import { call } from "../api";
 import { useSession } from "../session";
@@ -28,26 +30,24 @@ type TabId =
   | "telemetry";
 
 const TABS: { id: TabId; labelFa: string; labelEn: string }[] = [
-  { id: "gateways", labelFa: "۱. درگاه‌ها و کریپتو", labelEn: "1. Gateways & Crypto" },
-  { id: "panels", labelFa: "۲. پنل‌ها و تست", labelEn: "2. Panels & Trials" },
-  { id: "pricing", labelFa: "۳. قیمت‌گذاری و FX", labelEn: "3. Pricing & FX" },
-  { id: "delivery", labelFa: "۴. فایل و قفسه نت‌ملی", labelEn: "4. Config Files & Shelves" },
-  { id: "ux", labelFa: "۵. جدول غنی و مدیا", labelEn: "5. Rich UX & Media" },
-  { id: "security", labelFa: "۶. ضداسپم، کارت و پراکسی", labelEn: "6. Security, Card & Proxy" },
-  { id: "disputes", labelFa: "۷. قطعی و دیسپیوت", labelEn: "7. Disputes" },
-  { id: "logs", labelFa: "۸. لاگ وب و اعتماد", labelEn: "8. Web Logs & Trust" },
-  { id: "deposits", labelFa: "۹. واریزهای بی‌نام", labelEn: "9. Unmatched Deposits" },
-  { id: "telemetry", labelFa: "۱۰. تلمتری مینی‌اپ", labelEn: "10. Mini App Telemetry" },
+  { id: "panels", labelFa: "پنل‌ها و تست", labelEn: "Panels & Trials" },
+  { id: "delivery", labelFa: "فایل و قفسه نت‌ملی", labelEn: "Config Files & Shelves" },
+  { id: "ux", labelFa: "جدول غنی و مدیا", labelEn: "Rich UX & Media" },
+  { id: "security", labelFa: "ضداسپم، کارت و پراکسی", labelEn: "Security, Card & Proxy" },
+  { id: "disputes", labelFa: "قطعی و دیسپیوت", labelEn: "Disputes" },
+  { id: "logs", labelFa: "لاگ وب و اعتماد", labelEn: "Web Logs & Trust" },
+  { id: "deposits", labelFa: "واریزهای بی‌نام", labelEn: "Unmatched Deposits" },
+  { id: "telemetry", labelFa: "تلمتری مینی‌اپ", labelEn: "Mini App Telemetry" },
 ];
 
 interface JsonMap {
   [key: string]: unknown;
 }
 
-export function FoximaPack() {
+export function Operations() {
   const { locale, toast } = useSession();
   const isFa = locale === "fa";
-  const [tab, setTab] = useState<TabId>("gateways");
+  const [tab, setTab] = useState<TabId>("delivery");
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [cfg, setCfg] = useState<JsonMap>({});
@@ -178,7 +178,7 @@ export function FoximaPack() {
 
   return (
     <Page
-      title={isFa ? "بسته تکمیلی فاکسیما (Foxima Pack)" : "Foxima Full-Parity Pack"}
+      title={isFa ? "ابزارها و عملیات" : "Tools & Operations"}
       wide
     >
       <div className="mb-4 flex flex-wrap gap-2">

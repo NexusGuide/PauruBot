@@ -2855,6 +2855,7 @@
   "cron_name_worker_heartbeat": "ضربان سلامت ورکر",
   "cron_enabled": "فعال",
   "nav_foxima_pack": "بسته فاکسیما",
+  "nav_operations": "عملیات",
   "provider_rialit": "ریالیت (Rialit)",
   "provider_tetraminator": "تترامیناتور",
   "provider_usdt_ton": "تتر روی شبکه تون (USDT-TON)",

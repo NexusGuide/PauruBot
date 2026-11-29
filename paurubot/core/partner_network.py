@@ -507,6 +507,11 @@ async def submit_partner_application(
     note: str = "",
 ) -> PartnerApplication:
     """Step 1: Customer requests partnership WITHOUT sending a bot token yet."""
+    contact_info = (contact_info or "").strip()
+    channel_or_brand = (channel_or_brand or "").strip()
+    expected_monthly_sales = (expected_monthly_sales or "").strip()
+    if len(contact_info) < 2 or len(channel_or_brand) < 2 or not expected_monthly_sales:
+        raise NetworkError("application_fields_required")
     existing_cfg = await session.scalar(
         select(PartnerBotConfig).where(
             PartnerBotConfig.parent_shop_id == parent_shop_id,

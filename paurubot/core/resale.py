@@ -433,15 +433,20 @@ async def update(session: AsyncSession, shop: Shop, values: dict[str, Any]) -> d
 
 
 async def bots(session: AsyncSession) -> list[tuple[Shop, str]]:
-    """Every reseller bot that should be running, with its token: shop-panels bots (TEN-04) and
-    dedicated own-panel bots (OPB) alike."""
+    """Every bot that should be running, with its token: shop-panels bots (TEN-04), dedicated
+    own-panel bots (OPB) and partner bots created through the approval flow (v0.1.3)."""
     from sqlalchemy import or_
 
     from paurubot.security import secretbox
 
     rows = await session.scalars(
         select(Shop).where(
-            or_(Shop.reseller_profile_id.is_not(None), Shop.own_account_id.is_not(None)),
+            or_(
+                Shop.reseller_profile_id.is_not(None),
+                Shop.own_account_id.is_not(None),
+                # Partner bots have neither: they are children of the main shop with an owner.
+                Shop.own_owner_customer_id.is_not(None),
+            ),
             Shop.bot_token_enc.is_not(None),
             Shop.status == ShopStatus.ACTIVE,
         )

@@ -58,7 +58,8 @@ export function Partner() {
 
   const submitApply = async (event: FormEvent) => {
     event.preventDefault();
-    if (guard.current || saving || !form.contact_info.trim()) return;
+    if (guard.current || saving) return;
+    if (!form.contact_info.trim() || !form.channel_or_brand.trim() || !form.expected_monthly_sales.trim()) return;
     guard.current = true;
     setSaving(true);
     setWriteError(null);
@@ -166,6 +167,7 @@ export function Partner() {
               aria-label={t("partner_channel")}
               value={form.channel_or_brand}
               maxLength={160}
+              required
               placeholder={t("partner_channel_hint")}
               onChange={(event) => setForm({ ...form, channel_or_brand: event.target.value })}
             />
@@ -174,6 +176,7 @@ export function Partner() {
               aria-label={t("partner_expected")}
               value={form.expected_monthly_sales}
               maxLength={96}
+              required
               placeholder={t("partner_expected_hint")}
               onChange={(event) => setForm({ ...form, expected_monthly_sales: event.target.value })}
             />
@@ -195,7 +198,12 @@ export function Partner() {
             action={t(saving ? "partner_sending" : "partner_send")}
             submit
             busy={saving}
-            disabled={saving || !form.contact_info.trim()}
+            disabled={
+              saving ||
+              !form.contact_info.trim() ||
+              !form.channel_or_brand.trim() ||
+              !form.expected_monthly_sales.trim()
+            }
           />
         </form>
       </Screen>
@@ -220,11 +228,25 @@ export function Partner() {
   }
 
   if (app.created_shop_id != null) {
+    const botName = app.bot_username ? `@${app.bot_username}` : app.bot_title;
     return (
       <Screen title={t("partner_title")}>
         <div className="app-note" data-tone="ok">
           {t("partner_live")}
         </div>
+        {botName && (
+          <div className="app-card p-4">
+            <p className="app-lbl">{t("partner_bot_title")}</p>
+            <p className="text-sm leading-7" dir="ltr">
+              {botName}
+            </p>
+          </div>
+        )}
+        {app.bot_username && (
+          <Button onClick={() => tg?.openTelegramLink(`https://t.me/${app.bot_username}`)}>
+            {t("partner_open_bot")}
+          </Button>
+        )}
       </Screen>
     );
   }

@@ -32,7 +32,7 @@ const ManualSales = lazy(() => import("./screens/ManualSales").then(m => ({ defa
 const MyBot = lazy(() => import("./screens/MyBot").then((m) => ({ default: m.MyBot })));
 const HelpIndex = lazy(() => import("./screens/Help").then((m) => ({ default: m.HelpIndex })));
 const HelpArticle = lazy(() => import("./screens/Help").then((m) => ({ default: m.HelpArticle })));
-const FoximaPack = lazy(() => import("./screens/FoximaPack").then((m) => ({ default: m.FoximaPack })));
+const Operations = lazy(() => import("./screens/Operations").then((m) => ({ default: m.Operations })));
 
 function Guard({ permission, children }: { permission: string; children: ReactNode }) {
   const { can, t } = useSession();
@@ -91,7 +91,7 @@ function Routed() {
         <Route path="/settings" element={g("settings.read", <Settings />)} />
         <Route path="/texts" element={g("texts.write", <Texts />)} />
         <Route path="/channels" element={g("settings.read", <Channels />)} />
-        <Route path="/foxima-pack" element={g("settings.write", <Suspense fallback={<Loading />}><FoximaPack /></Suspense>)} />
+        <Route path="/operations" element={g("settings.write", <Suspense fallback={<Loading />}><Operations /></Suspense>)} />
         <Route path="/quick-links" element={g("settings.read", <QuickLinks />)} />
         <Route path="/button-looks" element={g("settings.read", <ButtonLooks />)} />
         <Route path="/variables" element={g("settings.read", <Variables />)} />

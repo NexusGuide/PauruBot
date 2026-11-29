@@ -258,7 +258,9 @@ function BotCard({ bot, onChanged, onOpenPartner, onEditFeatures }: { bot: Custo
         </span>
       </div>
 
-      {bot.state !== "stopped" && bot.state !== "blocked" && (
+      {bot.state !== "stopped" &&
+        bot.state !== "blocked" &&
+        ((bot.kind === "own" && ownPath) || (bot.kind === "reseller" && bot.profile_id)) && (
         <WebhookHealth
           compact
           basePath={

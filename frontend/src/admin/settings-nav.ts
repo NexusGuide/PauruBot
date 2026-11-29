@@ -39,7 +39,6 @@ export const SETTINGS_NAV: SettingsNavGroup[] = [
       group("tickets"),
       group("reports"),
       group("business"),
-      group("foxima"),
       { key: "links", to: "/quick-links", permission: "settings.read" },
       { key: "channels", to: "/channels", permission: "settings.read" },
       { key: "variables", to: "/variables", permission: "settings.read" },

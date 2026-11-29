@@ -919,6 +919,7 @@
   "partner_live": "Your partner bot is active. Manage it from its own Mini App.",
   "err_already_partner": "You are already a partner.",
   "err_application_already_open": "You already have an open application.",
+  "err_application_fields_required": "Fill in the contact, channel/brand and monthly sales.",
   "err_application_not_approved": "The application is not approved yet.",
   "err_main_shop_only": "Applications are accepted on the main shop only.",
   "err_bot_token_invalid": "That bot token is not valid.",

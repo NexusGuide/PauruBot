@@ -789,6 +789,8 @@ export interface PartnerApplication {
   expected_monthly_sales: string;
   admin_note: string;
   created_shop_id: number | null;
+  bot_username: string | null;
+  bot_title: string | null;
   created_at: string;
 }
 

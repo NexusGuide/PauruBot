@@ -14,8 +14,8 @@ export interface Feature {
 }
 
 export const FEATURES: Feature[] = [
-  { key: "general", keys: ["bot_enabled", "discounts_enabled", "languages", "support_username", "typed_confirm_enabled", "typed_confirm_refund_min", "audit_retention_days", "light_mode", "cron_overrides", "worker_update_concurrency"] },
-  { key: "signup", keys: ["require_phone", "phone_country_codes", "phone_when", "terms_required", "terms_version", "terms_when"] },
+  { key: "general", keys: ["bot_enabled", "discounts_enabled", "languages", "support_username", "typed_confirm_enabled", "typed_confirm_refund_min", "audit_retention_days", "light_mode", "cron_overrides", "worker_update_concurrency"], groups: ["general"] },
+  { key: "signup", keys: ["require_phone", "phone_country_codes", "phone_when", "terms_required", "terms_version", "terms_when"], groups: ["signup"] },
   {
     key: "buy",
     keys: [
@@ -31,21 +31,24 @@ export const FEATURES: Feature[] = [
     groups: ["guest"],
   },
   { key: "renewal", keys: ["renew_mode", "renew_queue_when_active", "renew_resets_usage", "upgrade_enabled", "move_enabled", "move_price"] },
-  { key: "extras", keys: ["extras_enabled", "extra_packages"], prefixes: ["extra_"] },
+  { key: "extras", keys: ["extras_enabled", "extra_packages"], prefixes: ["extra_"], groups: ["extras"] },
   { key: "custom", groups: ["custom"] },
   { key: "trial", groups: ["trial"] },
   {
     key: "delivery",
     keys: ["info_card_enabled", "info_card_theme", "info_card_qr", "qr_send_enabled", "qr_show_link", "qr_caption", "qr_background_url", "branded_sub_links", "app_links"],
+    groups: ["delivery"],
   },
   {
     key: "notify",
     keys: ["warn_days", "warn_time_percent", "warn_remaining_percent", "warn_remaining_gb", "first_use_nudge_hours", "on_hold_remind_hours", "alerts_quiet_start", "alerts_quiet_end", "ip_notice_enabled"],
+    groups: ["notify"],
   },
   { key: "cleanup", keys: ["delete_expired_after_days", "delete_warn_days", "self_delete_enabled", "self_delete_refund_percent", "self_delete_require_approval", "ban_disables_services", "test_cleanup_days"] },
   {
     key: "sync",
     keys: ["usage_sync_minutes", "capacity_warn_percent", "service_import_enabled", "service_import_auto", "service_import_panel_ids", "remnawave_loyalty_tags", "usage_coefficient"],
+    groups: ["sync"],
   },
   {
     key: "wallet",
@@ -60,19 +63,19 @@ export const FEATURES: Feature[] = [
       "payment_expire_minutes",
       "payment_method_rules",
     ],
+    groups: ["wallet"],
   },
   { key: "card", keys: ["receipt_duplicate_block", "reject_reasons"], prefixes: ["card_"] },
   { key: "gateways", keys: ["gateway_vpn_off_reminder"], groups: ["gateways"], prefixes: ["zarinpal_", "stars_", "nowpayments_", "plisio_"] },
   { key: "crypto", groups: ["crypto"] },
   { key: "referral", prefixes: ["referral_", "start_gift_"] },
-  { key: "games", keys: ["lottery_enabled"], prefixes: ["wheel_"] },
-  { key: "loyalty", keys: ["loyalty_enabled", "loyalty_tiers"] },
+  { key: "games", keys: ["lottery_enabled"], prefixes: ["wheel_"], groups: ["games"] },
+  { key: "loyalty", keys: ["loyalty_enabled", "loyalty_tiers"], groups: ["loyalty"] },
   { key: "discount", prefixes: ["catalog_discount_"] },
   { key: "resellers", groups: ["resellers"] },
   { key: "reports", groups: ["reports"] },
   { key: "business", groups: ["business"], keys: ["auto_replies"] },
   { key: "tickets", groups: ["tickets"] },
-  { key: "foxima", groups: ["foxima"] },
 ];
 
 const NAMED = new Map<string, string>();

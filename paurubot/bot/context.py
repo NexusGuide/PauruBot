@@ -136,11 +136,15 @@ class ContextMiddleware(BaseMiddleware):
             financial_update = flood_exempt(event if isinstance(event, Update) else data.get("event_update"))
             if (
                 shop is not None
-                and (shop.reseller_profile_id is not None or shop.own_account_id is not None)
+                and (
+                    shop.reseller_profile_id is not None
+                    or shop.own_account_id is not None
+                    or shop.own_owner_customer_id is not None
+                )
                 and shop.status != ShopStatus.ACTIVE
                 and not financial_update
             ):
-                return None  # a reseller bot that was switched off
+                return None  # a child bot that was switched off
             if shop is None:
                 await _notify(event, "This bot is not set up yet.")
                 return None
