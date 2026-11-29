@@ -4,7 +4,7 @@
 #   bash <(curl -fsSL https://raw.githubusercontent.com/NexusGuide/PauruBot/main/install.sh)
 #
 # Without arguments it opens a menu. Every action also works non-interactively:
-#   install.sh install --domain bot.example.com --token 123:ABC --owner 123456 [--channel stable|beta|dev] [--version v1.2.3] [--https-port 443]
+#   install.sh install --domain bot.example.com --token 123:ABC --owner 123456 [--channel stable|beta|dev] [--version v1.2.3] [--https-port 443] [--no-agent]
 #   install.sh update [--channel stable|beta|dev] [--version v1.2.3] [--restore-backup FILE]
 #   install.sh rollback | repair | status | logs [service] | restart | backup | restore FILE | setup-link | uninstall
 #   install.sh enable-agent | disable-agent   (let the admin panel request updates and rollbacks)
@@ -344,15 +344,19 @@ pick_base_images() {
 wait_healthy() {
   # Probe the API directly: Docker's own healthcheck runs every 30s, so waiting for its verdict
   # left the install seemingly stuck for up to a minute after every service was already up.
-  local id tries=45
+  local id tries=30 i=0
   id=$(compose ps -q api 2>/dev/null || true)
   [[ -n $id ]] || return 1
   while ((tries-- > 0)); do
-    if docker exec "$id" curl -fsS --max-time 2 -o /dev/null http://127.0.0.1:8080/readyz 2>/dev/null; then
+    if [[ $(docker inspect --format '{{.State.Health.Status}}' "$id" 2>/dev/null) == healthy ]] ||
+      docker exec "$id" curl -fsS --max-time 2 -o /dev/null http://127.0.0.1:8080/readyz 2>/dev/null; then
       return 0
     fi
+    # A silent loop reads as a frozen terminal; show one dot every ten seconds.
+    ((++i % 5)) || printf '.' >&2
     sleep 2
   done
+  printf '\n' >&2
   return 1
 }
 
@@ -360,7 +364,7 @@ wait_healthy() {
 
 cmd_install() {
   need_root
-  local domain="" token="" owner="" channel=stable version="" https_port="" channel_given=0
+  local domain="" token="" owner="" channel=stable version="" https_port="" channel_given=0 enable_agent=1
   while (($#)); do
     case $1 in
       --domain) domain=$2; shift 2 ;;
@@ -369,6 +373,7 @@ cmd_install() {
       --channel) channel=$2; channel_given=1; shift 2 ;;
       --version) version=$2; shift 2 ;;
       --https-port) https_port=$2; shift 2 ;;
+      --no-agent) enable_agent=0; shift ;;
       *) die "unknown option $1" ;;
     esac
   done
@@ -497,20 +502,25 @@ EOF
   env_set PAURUBOT_REF "$TARGET_REF"
   compose up -d --remove-orphans
   link_cli
-  if confirm "Allow updates and rollbacks from the admin panel?" y; then
-    cmd_enable_agent
-  fi
-  if wait_healthy; then
-    ok "PauruBot is running"
-  else
-    warn "the API is not healthy yet; check: pauru logs api"
-  fi
+  # Updating from the panel is on by default; --no-agent keeps the host untouched.
+  ((enable_agent == 0)) || cmd_enable_agent
+  # Everything the owner needs comes before any waiting, so a slow first start cannot look
+  # like a frozen installer: passphrase first, then the setup link, then the health check.
   say ""
   say "${BOLD}Keep this backup passphrase somewhere safe (not on this server):${RESET}"
   say "  $passphrase"
   say "${DIM}Without it no backup can be restored.${RESET}"
   say ""
-  show_setup_link
+  show_setup_link 15
+  say ""
+  if wait_healthy; then
+    ok "PauruBot $installed_ver is running ($channel)"
+  else
+    warn "the API has not answered yet; last log lines:"
+    compose logs api --tail 15 2>/dev/null | tail -n 15 | sed 's/^/  /' || true
+    say "${DIM}When it is ready run: pauru setup-link${RESET}"
+  fi
+  say "${DIM}Panel: $public_url/admin/  ·  manage: pauru${RESET}"
 }
 
 cmd_update() {
@@ -939,11 +949,16 @@ cmd_restore() {
 }
 
 show_setup_link() {
-  local link
-  link=$(compose logs api 2>/dev/null | grep -o 'https\?://[^ ]*/admin/setup?token=[A-Za-z0-9_-]*' | tail -n1 || true)
-  if [[ -z $link ]]; then
-    link=$(compose exec -T api paurubot setup-token 2>/dev/null | tail -n1 || true)
-  fi
+  local tries=${1:-1} link
+  # Right after `compose up` the API may not have logged its first-run token yet, so the install
+  # passes a few tries; a plain `pauru setup-link` stays a single quick check.
+  while ((tries-- > 0)); do
+    link=$(compose logs api 2>/dev/null | grep -o 'https\?://[^ ]*/admin/setup?token=[A-Za-z0-9_-]*' | tail -n1 || true)
+    [[ $link == *token=* ]] && break
+    link=$(compose exec -T api timeout 5 paurubot setup-token 2>/dev/null | tail -n1 || true)
+    [[ $link == *token=* ]] && break
+    sleep 1
+  done
   if [[ $link == *token=* ]]; then
     say "${BOLD}Open this link to finish setup (valid for 24 hours):${RESET}"
     say "  $link"
