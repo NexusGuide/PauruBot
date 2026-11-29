@@ -1073,6 +1073,8 @@
   "hide_button": "پنهان کردن",
   "hide_receipt": "بستن رسید",
   "home_hello": "سلام {name}",
+  "home_acting": "پنل ربات {bot}",
+  "home_acting_hint": "فقط داده‌های همین ربات",
   "hourly_price": "قیمت هر سرویس در ساعت",
   "ids_none_means_all": "هیچ‌کدام انتخاب نشود یعنی همه.",
   "import_all": "وارد کردن همه ({n})",

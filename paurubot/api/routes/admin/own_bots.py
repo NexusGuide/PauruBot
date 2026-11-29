@@ -385,7 +385,11 @@ async def _child_bot(db: DB, ctx: StaffContext, shop_id: int) -> Shop:
     if (
         shop is None
         or shop.parent_id != ctx.shop_id
-        or (shop.reseller_profile_id is None and shop.own_account_id is None)
+        or (
+            shop.reseller_profile_id is None
+            and shop.own_account_id is None
+            and shop.own_owner_customer_id is None
+        )
     ):
         raise HTTPException(status_code=404, detail="not_found")
     return shop

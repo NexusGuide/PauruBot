@@ -100,6 +100,8 @@ class PartnerBotConfig(Base, UpdatedMixin):
     min_unlimited_days_price: Mapped[int] = mapped_column(BigInteger, default=0)
     # Parent payment gateways enabled for this partner bot (e.g. ["tonpay", "zarinpal"])
     allowed_gateways: Mapped[list[str]] = mapped_column(JSON, default=list)
+    # Per-gateway credential overrides for this partner, e.g. {"tonpay": {"tonpay_api_key": "..."}}
+    gateway_overrides: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
     # Anti-bypass & trial-to-paid abuse guards
     allow_trials: Mapped[bool] = mapped_column(Boolean, default=False)
     trial_max_gb: Mapped[int] = mapped_column(Integer, default=1)

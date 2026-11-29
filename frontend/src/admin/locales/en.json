@@ -1073,6 +1073,8 @@
   "hide_button": "Hide",
   "hide_receipt": "Hide receipt",
   "home_hello": "Hello {name}",
+  "home_acting": "{bot} bot panel",
+  "home_acting_hint": "this bot's data only",
   "hourly_price": "Price per service per hour",
   "ids_none_means_all": "None picked means all.",
   "import_all": "Import all ({n})",

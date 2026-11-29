@@ -52,6 +52,7 @@ class CreatePartnerBotBody(BaseModel):
     allow_unlimited_days: bool = False
     min_unlimited_days_price: int = Field(default=0, ge=0)
     allowed_gateways: list[str] = Field(default_factory=list)
+    gateway_overrides: dict[str, dict[str, str]] = Field(default_factory=dict)
     allow_trials: bool = False
     trial_max_gb: int = Field(default=1, ge=1, le=50)
     trial_max_days: int = Field(default=1, ge=1, le=30)
@@ -83,6 +84,7 @@ class UpdatePartnerBotBody(BaseModel):
     allow_unlimited_days: bool | None = None
     min_unlimited_days_price: int | None = Field(default=None, ge=0)
     allowed_gateways: list[str] | None = None
+    gateway_overrides: dict[str, dict[str, str]] | None = None
     allow_trials: bool | None = None
     trial_max_gb: int | None = Field(default=None, ge=1, le=50)
     trial_max_days: int | None = Field(default=None, ge=1, le=30)
@@ -128,6 +130,9 @@ def _serialize_cfg(cfg: PartnerBotConfig) -> dict[str, Any]:
         "allow_unlimited_days": bool(cfg.allow_unlimited_days),
         "min_unlimited_days_price": int(cfg.min_unlimited_days_price),
         "allowed_gateways": list(cfg.allowed_gateways or []),
+        "gateway_overrides": {
+            gateway: dict(values or {}) for gateway, values in (cfg.gateway_overrides or {}).items()
+        },
         "allow_trials": bool(cfg.allow_trials),
         "trial_max_gb": int(cfg.trial_max_gb),
         "trial_max_days": int(cfg.trial_max_days),
@@ -207,7 +212,17 @@ async def parent_options(ctx: Manager, db: DB) -> dict[str, Any]:
     gateways = [
         g for g in await payments.available(db, ctx.shop_id) if g not in pb.FORBIDDEN_PARTNER_GATEWAYS
     ]
-    return {"panels": panel_rows, "gateways": gateways}
+    gateway_fields = [
+        {
+            "gateway": gateway,
+            "fields": [
+                {"key": key, "secret": key not in {"tron_address", "ton_address"}}
+                for key in pb.GATEWAY_CREDENTIALS.get(gateway, ())
+            ],
+        }
+        for gateway in gateways
+    ]
+    return {"panels": panel_rows, "gateways": gateways, "gateway_fields": gateway_fields}
 
 
 @router.get("")
@@ -281,6 +296,7 @@ async def create_partner(body: CreatePartnerBotBody, ctx: Manager, db: DB) -> di
             allow_unlimited_days=body.allow_unlimited_days,
             min_unlimited_days_price=body.min_unlimited_days_price,
             allowed_gateways=body.allowed_gateways,
+            gateway_overrides=body.gateway_overrides,
             allow_trials=body.allow_trials,
             trial_max_gb=body.trial_max_gb,
             trial_max_days=body.trial_max_days,
@@ -446,6 +462,9 @@ async def update_partner(shop_id: int, body: UpdatePartnerBotBody, ctx: Manager,
     updates = body.model_dump(exclude_none=True)
     if "allowed_gateways" in updates:
         updates["allowed_gateways"] = pb.sanitize_allowed_gateways(updates["allowed_gateways"])
+    if "gateway_overrides" in updates:
+        allowed = updates.get("allowed_gateways", cfg.allowed_gateways)
+        updates["gateway_overrides"] = pb.sanitize_gateway_overrides(allowed, updates["gateway_overrides"])
     for key, val in updates.items():
         setattr(cfg, key, val)
     await db.flush()

@@ -577,9 +577,14 @@ export function Home() {
     month: "long",
   }).format(new Date());
   const inbox = can("payments.read") || can("tickets.read") || can("orders.read") || can("services.read");
+  const acting = me?.acting_shop;
+  const actingLabel = acting ? (acting.bot_username ? `@${acting.bot_username}` : acting.title) : "";
   return (
-    <Page title={t("home_hello", { name })} wide>
-      <p className="-mt-4 text-[0.85rem] text-[var(--hint)] md:-mt-5">{today}</p>
+    <Page title={acting ? t("home_acting", { bot: actingLabel }) : t("home_hello", { name })} wide>
+      <p className="-mt-4 text-[0.85rem] text-[var(--hint)] md:-mt-5">
+        {today}
+        {acting ? ` · ${t("home_acting_hint")}` : ""}
+      </p>
       <Async data={data} error={error} reload={reload}>
         {(value) =>
           value.revenue_today === undefined ? (

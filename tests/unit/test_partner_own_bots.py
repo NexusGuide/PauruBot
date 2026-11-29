@@ -58,6 +58,24 @@ def test_gateway_sanitization_blocks_card() -> None:
     assert res == ["tonpay", "zarinpal"]
 
 
+def test_gateway_overrides_keep_only_credentials_of_allowed_gateways() -> None:
+    from paurubot.core.partner_bots import sanitize_gateway_overrides
+
+    clean = sanitize_gateway_overrides(
+        ["tonpay", "zarinpal"],
+        {
+            "tonpay": {"tonpay_api_key": "  secret  ", "bot_enabled": "true"},
+            "zarinpal": {"zarinpal_merchant": "merchant"},
+            "card": {"card_accounts": "[]"},
+            "plisio": {"plisio_api_key": "not-allowed"},
+        },
+    )
+    assert clean == {
+        "tonpay": {"tonpay_api_key": "secret"},
+        "zarinpal": {"zarinpal_merchant": "merchant"},
+    }
+
+
 def test_floor_pricing_default_and_per_panel_override() -> None:
     cfg = _cfg(min_price_per_gb=2000, min_price_per_day=500)
     assert effective_floor_rates(cfg, None) == (2000, 500)

@@ -44,6 +44,44 @@ AUTO_ADMIN_KINDS = frozenset({PanelKind.PASARGUARD, PanelKind.MARZBAN, PanelKind
 # Gateways that MUST NOT be inherited by partner bots (card would allow partner self-approval).
 FORBIDDEN_PARTNER_GATEWAYS = frozenset({"card"})
 
+# Settings a partner may override with its own credential for the gateway it uses. Anything else
+# (toggles, prices, parent-wide infrastructure) stays with the parent.
+GATEWAY_CREDENTIALS: dict[str, tuple[str, ...]] = {
+    "tonpay": ("tonpay_api_key",),
+    "zarinpal": ("zarinpal_merchant",),
+    "nowpayments": ("nowpayments_api_key", "nowpayments_ipn_secret"),
+    "plisio": ("plisio_api_key",),
+    "rialit": ("rialit_api_key",),
+    "tetraminator": ("tetraminator_api_key",),
+    "atlaspay": ("atlaspay_api_key", "atlaspay_webhook_secret"),
+    "crypto": ("trongrid_api_key", "toncenter_api_key", "tron_address", "ton_address"),
+}
+
+
+def sanitize_gateway_overrides(
+    allowed_gateways: list[str] | tuple[str, ...] | None,
+    overrides: dict[str, Any] | None,
+) -> dict[str, dict[str, str]]:
+    """Keep only credential overrides for gateways this partner may use, and only known keys."""
+    allowed = set(sanitize_allowed_gateways(allowed_gateways))
+    if not isinstance(overrides, dict):
+        return {}
+    clean: dict[str, dict[str, str]] = {}
+    for raw_gateway, values in overrides.items():
+        gateway = str(raw_gateway).strip().lower()
+        keys = GATEWAY_CREDENTIALS.get(gateway, ())
+        if gateway not in allowed or not keys or not isinstance(values, dict):
+            continue
+        for raw_key, raw_value in values.items():
+            key = str(raw_key).strip()
+            if key not in keys or not isinstance(raw_value, str):
+                continue
+            text = raw_value.strip()
+            if text:
+                clean.setdefault(gateway, {})[key] = text[:512]
+    return clean
+
+
 PARTNER_STARTING_SETTINGS: dict[str, Any] = {
     "bot_enabled": True,
     "card_enabled": False,
@@ -317,6 +355,12 @@ async def effective_payment_cfg(
     merged = dict(parent_cfg)
     merged["card_enabled"] = False
     merged["card_accounts"] = []
+    for gateway, values in (cfg_row.gateway_overrides or {}).items():
+        if gateway not in allowed or not isinstance(values, dict):
+            continue
+        for key, value in values.items():
+            if key in GATEWAY_CREDENTIALS.get(gateway, ()) and isinstance(value, str) and value.strip():
+                merged[key] = value.strip()
     for k in ("min_topup", "max_topup", "payment_expire_minutes", "payment_bonus_tiers"):
         if k in child_cfg:
             merged[k] = child_cfg[k]
@@ -757,6 +801,7 @@ async def create_partner_bot(
     allow_unlimited_days: bool = False,
     min_unlimited_days_price: int = 0,
     allowed_gateways: list[str] | None = None,
+    gateway_overrides: dict[str, Any] | None = None,
     allow_trials: bool = False,
     trial_max_gb: int = 1,
     trial_max_days: int = 1,
@@ -847,6 +892,7 @@ async def create_partner_bot(
         allow_unlimited_days=bool(allow_unlimited_days),
         min_unlimited_days_price=max(0, int(min_unlimited_days_price)),
         allowed_gateways=sanitize_allowed_gateways(allowed_gateways),
+        gateway_overrides=sanitize_gateway_overrides(allowed_gateways, gateway_overrides),
         allow_trials=bool(allow_trials),
         trial_max_gb=max(1, int(trial_max_gb)),
         trial_max_days=max(1, int(trial_max_days)),

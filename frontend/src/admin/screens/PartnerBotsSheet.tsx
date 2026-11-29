@@ -36,6 +36,16 @@ interface ParentPanelOption {
   roles: { id: number; name: string }[];
 }
 
+interface GatewayField {
+  key: string;
+  secret: boolean;
+}
+
+interface GatewayFields {
+  gateway: string;
+  fields: GatewayField[];
+}
+
 interface PanelDraft {
   parent_panel_id: number;
   role_id: number | null;
@@ -70,6 +80,7 @@ interface PartnerDetail {
     allow_unlimited_days: boolean;
     min_unlimited_days_price: number;
     allowed_gateways: string[];
+    gateway_overrides?: Record<string, Record<string, string>>;
     allow_trials: boolean;
     trial_max_gb: number;
     trial_max_days: number;
@@ -105,7 +116,7 @@ export function PartnerBotSheet({
   onClose: () => void;
   onSaved: () => void;
 }) {
-  const { locale, toast, errorText } = useSession();
+  const { t, locale, toast, errorText } = useSession();
   const isFa = locale === "fa";
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -113,6 +124,8 @@ export function PartnerBotSheet({
 
   const [parentPanels, setParentPanels] = useState<ParentPanelOption[]>([]);
   const [parentGateways, setParentGateways] = useState<string[]>([]);
+  const [parentGatewayFields, setParentGatewayFields] = useState<GatewayFields[]>([]);
+  const [gatewayOverrides, setGatewayOverrides] = useState<Record<string, Record<string, string>>>({});
   const [detail, setDetail] = useState<PartnerDetail | null>(null);
 
   // Create/edit form fields
@@ -154,11 +167,12 @@ export function PartnerBotSheet({
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const opts = await call<{ panels: ParentPanelOption[]; gateways: string[] }>(
+      const opts = await call<{ panels: ParentPanelOption[]; gateways: string[]; gateway_fields?: GatewayFields[] }>(
         "/api/admin/partner-bots/parent-options",
       );
       setParentPanels(opts.panels ?? []);
       setParentGateways(opts.gateways ?? []);
+      setParentGatewayFields(opts.gateway_fields ?? []);
       if (shopId === null) {
         // A new partner bot inherits every enabled parent gateway; the admin can untick.
         setGateways(opts.gateways ?? []);
@@ -175,6 +189,7 @@ export function PartnerBotSheet({
         setAllowUnlimDays(d.config.allow_unlimited_days);
         setMinUnlimDays(d.config.min_unlimited_days_price);
         setGateways(d.config.allowed_gateways ?? []);
+        setGatewayOverrides(d.config.gateway_overrides ?? {});
         setAllowTrials(d.config.allow_trials);
         setTrialMaxGb(d.config.trial_max_gb);
         setTrialMaxDays(d.config.trial_max_days);
@@ -217,6 +232,13 @@ export function PartnerBotSheet({
 
   const toggleGateway = (gw: string) => {
     setGateways((prev) => (prev.includes(gw) ? prev.filter((x) => x !== gw) : [...prev, gw]));
+  };
+
+  const setGatewayField = (gateway: string, key: string, value: string) => {
+    setGatewayOverrides((prev) => ({
+      ...prev,
+      [gateway]: { ...(prev[gateway] ?? {}), [key]: value },
+    }));
   };
 
   const selectedAddPanel = parentPanels.find((p) => p.id === addPanelId) ?? null;
@@ -265,6 +287,7 @@ export function PartnerBotSheet({
           allow_unlimited_days: allowUnlimDays,
           min_unlimited_days_price: minUnlimDays ?? 0,
           allowed_gateways: gateways,
+          gateway_overrides: gatewayOverrides,
           allow_trials: allowTrials,
           trial_max_gb: trialMaxGb ?? 1,
           trial_max_days: trialMaxDays ?? 1,
@@ -341,6 +364,7 @@ export function PartnerBotSheet({
           allow_unlimited_days: allowUnlimDays,
           min_unlimited_days_price: minUnlimDays ?? 0,
           allowed_gateways: gateways,
+          gateway_overrides: gatewayOverrides,
           allow_trials: allowTrials,
           trial_max_gb: trialMaxGb ?? 1,
           trial_max_days: trialMaxDays ?? 1,
@@ -700,6 +724,33 @@ export function PartnerBotSheet({
                     : "No gateway selected; this bot cannot take online payments."}
                 </p>
               )}
+              {gateways.map((gw) => {
+                const spec = parentGatewayFields.find((item) => item.gateway === gw);
+                if (!spec || spec.fields.length === 0) return null;
+                return (
+                  <div key={gw} className="mt-3 rounded-lg border border-[var(--line)] p-3">
+                    <p className="mb-2 text-xs font-semibold">
+                      {gw} — {isFa ? "کلید اختصاصی این نماینده (اختیاری)" : "Partner-specific credentials (optional)"}
+                    </p>
+                    <div className="grid grid-cols-1 gap-2 md:grid-cols-2">
+                      {spec.fields.map((field) => (
+                        <label key={field.key} className="text-xs">
+                          <span className="mb-1 block text-[var(--hint)]">{t(`setting_${field.key}`)}</span>
+                          <input
+                            className="w-full rounded-lg border border-[var(--line)] bg-[var(--bg)] px-3 py-2 text-sm"
+                            dir="ltr"
+                            type={field.secret ? "password" : "text"}
+                            value={gatewayOverrides[gw]?.[field.key] ?? ""}
+                            placeholder={isFa ? "خالی = کلید والد" : "Empty = parent credential"}
+                            onChange={(event) => setGatewayField(gw, field.key, event.target.value)}
+                            autoComplete="off"
+                          />
+                        </label>
+                      ))}
+                    </div>
+                  </div>
+                );
+              })}
             </div>
           </Section>
 
