@@ -293,6 +293,22 @@ async def restore(path: Path, *, passphrase: str | None = None) -> Contents:
             f'ALTER SCHEMA public RENAME TO "{aside}"; CREATE SCHEMA public;',
             env=env,
         )
+
+        # The new schema has none of the old one's default privileges: give the runtime role its
+        # USAGE up front and set the defaults so the tables pg_restore creates are readable.
+        async def grant_runtime() -> None:
+            from sqlalchemy.ext.asyncio import create_async_engine
+
+            from paurubot.db.roles import ensure_runtime_role
+
+            owner_engine = create_async_engine(get_settings().owner_database_url)
+            try:
+                async with owner_engine.begin() as conn:
+                    await ensure_runtime_role(conn, get_settings().database_url)
+            finally:
+                await owner_engine.dispose()
+
+        await grant_runtime()
         try:
             await _run(
                 "pg_restore",
@@ -315,6 +331,9 @@ async def restore(path: Path, *, passphrase: str | None = None) -> Contents:
                 env=env,
             )
             raise
+        # Re-apply the rights now that the restored tables exist (including the read-only
+        # alembic_version rule).
+        await grant_runtime()
         await _run(
             "psql", "--no-psqlrc", "-v", "ON_ERROR_STOP=1", "-c", f'DROP SCHEMA "{aside}" CASCADE;', env=env
         )
