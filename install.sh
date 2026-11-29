@@ -398,7 +398,7 @@ cmd_install() {
     say "Choose a release:"
     say "  1) stable  ${stable_latest:-latest}  (recommended)"
     say "  2) beta    ${beta_ver:-main/edge}  (newest CI-tested code)"
-    say "  3) dev     ${dev_ver:-dev branch}  (newest changes, may be unstable)"
+    say "  3) dev     ${dev_ver:-dev branch}  (the dev branch; can lag behind beta)"
     say "  4) a specific stable version"
     say "  5) a prerelease (testing build, e.g. v0.1.3-dev)"
     read -r -p "Choice [1]: " pick </dev/tty || pick=1
@@ -678,7 +678,7 @@ cmd_channels() {
   say "  current : ${BOLD}$current${RESET}   version $(env_get PAURUBOT_VERSION)   ref $(env_get PAURUBOT_REF)"
   say "  stable  : ${stable:-unknown}   published release (recommended)"
   say "  beta    : ${beta:-unknown}   main / edge (newest CI-tested code)"
-  say "  dev     : ${dev:-unknown}   dev branch (newest changes, may be unstable)"
+  say "  dev     : ${dev:-unknown}   dev branch (can lag behind beta)"
   say ""
   say "  pauru switch stable|beta|dev      change channel (a backup is written first)"
   say "  pauru switch --version vX.Y.Z     pin a published stable release"
