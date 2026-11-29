@@ -19,12 +19,15 @@ def fx_base_price(cfg: dict[str, Any], plan: Any) -> int:
     rule = rules.get(str(panel_id)) if panel_id is not None and isinstance(rules, dict) else None
     if not isinstance(rule, dict) or not rule.get("enabled"):
         return price
-    quote = fx.resolve_fx_price(
-        price,
-        panel_fx_config=rule,
-        usdt_rate_toman=int(cfg.get("usdt_rate") or 0),
-        round_step=int(rule.get("round_step") or 1000),
-    )
+    try:
+        quote = fx.resolve_fx_price(
+            price,
+            panel_fx_config=rule,
+            usdt_rate_toman=int(cfg.get("usdt_rate") or 0),
+            round_step=int(rule.get("round_step") or 1000),
+        )
+    except (ArithmeticError, TypeError, ValueError):
+        return price  # a malformed admin entry must never block the price
     return quote.final_toman
 
 
