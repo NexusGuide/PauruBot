@@ -219,6 +219,7 @@ Every route the server answers, with who may call it. Staff routes accept the ad
 | PUT | `/api/admin/panels/{panel_id}` | `panels.write` | Update panel |
 | GET | `/api/admin/panels` | `panels.read` | List panels |
 | POST | `/api/admin/panels` | `panels.write` | Create panel |
+| GET | `/api/admin/partner-bots/installs/{install_id}` | `resellers.manage` | Live progress of a creation the browser is already waiting for. |
 | POST | `/api/admin/partner-bots/network/applications/{app_id}/approve` | `resellers.manage` | Approve application |
 | POST | `/api/admin/partner-bots/network/applications/{app_id}/reject` | `resellers.manage` | Reject application |
 | GET | `/api/admin/partner-bots/network/applications` | `resellers.manage` | List partner applications |
@@ -478,6 +479,7 @@ Every route the server answers, with who may call it. Staff routes accept the ad
 | POST | `/api/webapp/partner-apply/complete` | Mini App initData | Unlockable ONLY when parent has approved the customer's application (`status == 'approved'`). |
 | GET | `/api/webapp/partner-apply` | Mini App initData | Get partner application |
 | POST | `/api/webapp/partner-apply` | Mini App initData | Submit partner application route |
+| GET | `/api/webapp/partner-install/{install_id}` | Mini App initData | Live progress of the bot this customer is creating; polled while the request runs. |
 | GET | `/api/webapp/payments/{payment_id}/receipt-state` | Mini App initData | State |
 | POST | `/api/webapp/payments/{payment_id}/receipt-upload` | Mini App initData | Upload |
 | POST | `/api/webapp/payments/{payment_id}/receipt` | Mini App initData | Upload receipt |

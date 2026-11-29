@@ -410,7 +410,7 @@ Each shop's settings, changed in the admin panel under Settings (appearance ones
 | `backup_bot_token` | str (secret) | — | Backup bot token |
 | `backup_chat_ids` | list | [] | Backup bot chats |
 
-## Delivery
+## Delivery & files
 
 | Key | Type | Default | Meaning |
 |---|---|---|---|
@@ -432,7 +432,7 @@ Each shop's settings, changed in the admin panel under Settings (appearance ones
 |---|---|---|---|
 | `panel_extra_options` | dict | {} | Extra panel options |
 
-## Card
+## Card to card
 
 | Key | Type | Default | Meaning |
 |---|---|---|---|
@@ -450,14 +450,14 @@ Each shop's settings, changed in the admin panel under Settings (appearance ones
 | `proxy_panel_enabled` | bool | false | Panel proxy |
 | `proxy_panel_url` | str | "" | Panel proxy URL |
 
-## Signup
+## Sign-up
 
 | Key | Type | Default | Meaning |
 |---|---|---|---|
 | `auth_scope` | str | "purchase" | Login scope |
 | `verify_by_user_code` | bool | false | Verify by user code |
 
-## Games
+## Games & wheel
 
 | Key | Type | Default | Meaning |
 |---|---|---|---|
@@ -471,14 +471,14 @@ Each shop's settings, changed in the admin panel under Settings (appearance ones
 |---|---|---|---|
 | `score_system_enabled` | bool | false | Score system |
 
-## Referral
+## Referrals
 
 | Key | Type | Default | Meaning |
 |---|---|---|---|
 | `referral_banner_text` | str | "" | Referral banner text |
 | `referral_menu_keyboard_mode` | str | "inline" | Referral menu keyboard |
 
-## Notify
+## Notifications
 
 | Key | Type | Default | Meaning |
 |---|---|---|---|
