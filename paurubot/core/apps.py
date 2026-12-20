@@ -53,9 +53,16 @@ def validate(value: Any) -> list[dict[str, str]]:
             raise AppError("download_apps_url_invalid")
         if not repo and not store:
             raise AppError("download_apps_invalid")
-        clean.append(
-            {"name": name, "platform": platform, "repo": repo, "pattern": pattern[:64], "store_url": store}
-        )
+        group = str(item.get("group") or "").strip().lower()
+        target = str(item.get("target") or "").strip().lower()
+        if (target and not group) or any(
+            v and not re.fullmatch(r"[a-z0-9-]{1,24}", v) for v in (group, target)
+        ):
+            raise AppError("download_apps_invalid")
+        row = {"name": name, "platform": platform, "repo": repo, "pattern": pattern[:64], "store_url": store}
+        if group:
+            row.update(group=group, target=target)
+        clean.append(row)
     return clean
 
 
@@ -173,3 +180,13 @@ async def refresh(
         await kv.get_redis().set(cache_key(shop_id, app), json.dumps(entry), ex=7 * 86_400)
         updated += 1
     return updated
+
+
+def select_download(items: list[dict[str, str]], key: str) -> list[dict[str, str]]:
+    """Only configured entries are eligible for a public start link."""
+    if not re.fullmatch(r"[a-z0-9-]{1,24}(?:_[a-z0-9-]{1,24})?", key):
+        return []
+    group, _, target = key.partition("_")
+    return [
+        item for item in items if item.get("group") == group and (not target or item.get("target") == target)
+    ]

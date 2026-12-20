@@ -35,6 +35,8 @@ interface HelpItem {
   url: string;
 }
 interface AppItem {
+  group?: string;
+  target?: string;
   name: string;
   platform: string;
   repo: string;
@@ -267,6 +269,12 @@ function AppsEditor({ items, onChange }: { items: AppItem[]; onChange: (items: A
           </Select>
           <Input aria-label={t("app_repo")} placeholder="owner/repo" dir="ltr" value={app.repo} onChange={(e) => update(i, { repo: e.target.value.trim() })} />
           <Input aria-label={t("app_pattern")} placeholder="*universal.apk" dir="ltr" value={app.pattern} onChange={(e) => update(i, { pattern: e.target.value.trim() })} />
+          <Input aria-label={t("app_group")} placeholder={t("app_group")} dir="ltr" maxLength={24} value={app.group ?? ""} onChange={e => update(i, {group:e.target.value.toLowerCase().replace(/[^a-z0-9-]/g,"")})} />
+          <Input aria-label={t("app_target")} placeholder={t("app_target")} dir="ltr" disabled={!app.group} maxLength={24} value={app.target ?? ""} onChange={e => update(i, {target:e.target.value.toLowerCase().replace(/[^a-z0-9-]/g,"")})} />
+          {app.group && <div className="sm:col-span-2 break-all text-sm">
+            {t("app_link_help")} <code dir="ltr">?start=app_{app.group}</code>
+            {app.target && <> · <code dir="ltr">?start=app_{app.group}_{app.target}</code></>}
+          </div>}
           <Input aria-label={t("app_store_url")} placeholder="https://" dir="ltr" className="sm:col-span-2" value={app.store_url} onChange={(e) => update(i, { store_url: e.target.value.trim() })} />
           <Button small tone="ghost" icon="close" className="justify-self-start" onClick={() => onChange(items.filter((_, j) => j !== i))}>
             {t("remove")}
@@ -347,7 +355,7 @@ export function BotMenu() {
               menu_layout: layout,
               button_styles: styles,
               help_items: help.filter((h) => h.title.trim()),
-              download_apps: apps.filter((a) => a.name.trim()),
+              download_apps: apps.filter((a) => a.name.trim()).map(a => a.group ? a : {...a, target: ""}),
               connection_guides: guides
                 .filter((g) => g.title.trim() && g.text.trim())
                 .map((g) => ({ ...g, media_url: g.media_url || undefined, link: g.link || undefined })),

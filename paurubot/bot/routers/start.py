@@ -291,6 +291,13 @@ async def start(
     await home(message, t, cfg, staff, trial_used=bool(data.get("trial_used")))
     if welcome_gift:
         await message.answer(t("start_gift", amount=money(welcome_gift)))
+    if arg.startswith("app_") and message.from_user and message.chat.type == "private":
+        from paurubot.core.apps import select_download
+
+        await deliver_apps(
+            message, shop, t, message.from_user.id, select_download(cfg.get("download_apps") or [], arg[4:])
+        )
+        return
     if arg.startswith("go_") and message.from_user is not None and menu_mode(cfg) != "miniapp":
         # A quick link from the panel (t.me/<bot>?start=go_<item>): straight into that section.
         await open_item(
@@ -493,12 +500,24 @@ async def app_list(message: Message, shop: Shop, t: Texts, cfg: dict[str, Any]) 
         await message.answer(t("apps_none"))
         return
     kb = InlineKeyboardBuilder()
+    groups = set()
     for index, app in enumerate(items):
         entry = await apps.cached(shop.id, app) if app.get("repo") else None
         label = t("app_button", name=app["name"], platform=t(f"platform_{app['platform']}"))
         if entry and entry.get("version"):
             label = f"{label} · {entry['version']}"
-        kb.button(text=label, callback_data=Nav(to="app", arg=index))
+        group = app.get("group")
+        if group:
+            if group not in groups:
+                groups.add(group)
+                kb.button(text=t("app_group_all", name=app["name"]), callback_data="apps:" + group)
+            if app.get("target"):
+                key = group + "_" + app["target"]
+                if key not in groups:
+                    groups.add(key)
+                    kb.button(text=label + " · " + app["target"], callback_data="apps:" + key)
+        else:
+            kb.button(text=label, callback_data=Nav(to="app", arg=index))
     kb.adjust(1)
     await message.answer(t("apps_intro"), reply_markup=kb.as_markup())
 
@@ -507,30 +526,87 @@ async def app_list(message: Message, shop: Shop, t: Texts, cfg: dict[str, Any]) 
 async def app_download(
     call: CallbackQuery, callback_data: Nav, shop: Shop, t: Texts, cfg: dict[str, Any]
 ) -> None:
-    from paurubot.core import apps
-
     items = cfg.get("download_apps") or []
-    if not 0 <= callback_data.arg < len(items) or not isinstance(call.message, Message):
+    if not isinstance(call.message, Message) or not 0 <= callback_data.arg < len(items):
+        await call.answer(t("apps_none"))
+        return
+    await deliver_apps(call.message, shop, t, call.from_user.id, [items[callback_data.arg]], call)
+
+
+@router.callback_query(F.data.startswith("apps:"))
+async def grouped_download(call: CallbackQuery, shop: Shop, t: Texts, cfg: dict[str, Any]) -> None:
+    from paurubot.core.apps import select_download
+
+    if not isinstance(call.message, Message):
         await call.answer()
         return
-    app = items[callback_data.arg]
+    selected = select_download(cfg.get("download_apps") or [], (call.data or "")[5:])
+    await deliver_apps(call.message, shop, t, call.from_user.id, selected, call)
+
+
+async def deliver_apps(
+    message: Message,
+    shop: Shop,
+    t: Texts,
+    user_id: int,
+    items: list[dict[str, str]],
+    call: CallbackQuery | None = None,
+) -> None:
+    import hashlib
+    import json
+
+    from paurubot import kv
+
+    async def notice(text: str) -> None:
+        if call:
+            await call.answer(text)
+        else:
+            await message.answer(text)
+
+    if not items:
+        await notice(t("apps_none"))
+        return
+    identity = hashlib.sha256(json.dumps(items, sort_keys=True).encode()).hexdigest()
+    key = f"downloads:{shop.id}:{user_id}:{identity}"
+    try:
+        async with kv.lock(key, ttl=60):
+            if await kv.marked([key]):
+                await notice(t("app_processing"))
+                return
+            if call:
+                await call.answer()
+            try:
+                for app in items:
+                    await send_app(message, shop, t, app)
+            finally:
+                await kv.mark(key, 1)
+    except kv.LockLost:
+        raise
+    except kv.LockNotAcquired:
+        await notice(t("app_processing"))
+
+
+async def send_app(message: Message, shop: Shop, t: Texts, app: dict[str, str]) -> None:
+    from paurubot.core import apps
+
     entry = await apps.cached(shop.id, app) if app.get("repo") else None
-    await call.answer()
     kb = InlineKeyboardBuilder()
     if entry and entry.get("url"):
         kb.row(InlineKeyboardButton(text=t("btn_download_github"), url=entry["url"]))
     if app.get("store_url"):
         kb.row(InlineKeyboardButton(text=t("btn_open_store"), url=app["store_url"]))
     caption = t("app_caption", name=esc(app["name"]), version=esc((entry or {}).get("version") or "-"))
+    if app.get("target"):
+        caption += " · " + esc(app["target"])
     from aiogram.exceptions import TelegramBadRequest
 
     if entry and entry.get("file_id"):
         try:
-            await call.message.answer_document(entry["file_id"], caption=caption, reply_markup=kb.as_markup())
+            await message.answer_document(entry["file_id"], caption=caption, reply_markup=kb.as_markup())
             return
         except TelegramBadRequest:
             pass
-    await call.message.answer(caption, reply_markup=kb.as_markup(), disable_web_page_preview=True)
+    await message.answer(caption, reply_markup=kb.as_markup(), disable_web_page_preview=True)
 
 
 @router.message(Btn("btn_language"))

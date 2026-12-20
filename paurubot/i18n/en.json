@@ -448,6 +448,8 @@
   "btn_apps": "📲 Get the app",
   "btn_open_link": "🔗 Open",
   "apps_none": "No apps have been added yet.",
+  "app_group_all": "All files for {name}",
+  "app_processing": "Download in progress.",
   "apps_intro": "Pick the app for your device:",
   "app_button": "{name} ({platform})",
   "platform_android": "Android",
