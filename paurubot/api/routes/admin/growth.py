@@ -397,6 +397,66 @@ async def _check_audience(db: DB, shop_id: int, body: BroadcastBody) -> dict[str
     return {}
 
 
+class ButtonSetBody(BaseModel):
+    name: str = Field(min_length=1, max_length=64)
+    buttons: list[dict[str, str]] = Field(min_length=1, max_length=6)
+
+
+Sender = Annotated[StaffContext, Depends(require("broadcast.send"))]
+
+
+async def _button_sets(db: DB, shop_id: int, *, write: bool = False) -> list[dict[str, Any]]:
+    from paurubot.db.models import Shop, ShopSetting
+
+    if write:
+        await db.scalar(select(Shop.id).where(Shop.id == shop_id).with_for_update())
+    value = await db.scalar(
+        select(ShopSetting.value).where(
+            ShopSetting.shop_id == shop_id, ShopSetting.key == "broadcast_button_sets"
+        )
+    )
+    return list(value or [])
+
+
+async def _save_sets(db: DB, shop_id: int, items: list[dict[str, Any]]) -> None:
+    from sqlalchemy.dialects.postgresql import insert
+
+    from paurubot.db.models import ShopSetting
+
+    stmt = insert(ShopSetting).values(shop_id=shop_id, key="broadcast_button_sets", value=items)
+    await db.execute(stmt.on_conflict_do_update(index_elements=["shop_id", "key"], set_={"value": items}))
+
+
+@router.get("/broadcast-button-sets")
+async def button_sets(ctx: Sender, db: DB) -> list[dict[str, Any]]:
+    return await _button_sets(db, ctx.shop_id)
+
+
+@router.post("/broadcast-button-sets")
+async def add_button_set(body: ButtonSetBody, ctx: Sender, db: DB) -> dict[str, Any]:
+    from paurubot.core.broadcasts import valid_button
+
+    if not body.name.strip() or not all(valid_button(b) for b in body.buttons):
+        raise HTTPException(status_code=422, detail="bad_button")
+    items = await _button_sets(db, ctx.shop_id, write=True)
+    name = body.name.strip()
+    if len(items) >= 100 or any(item["name"].casefold() == name.casefold() for item in items):
+        raise HTTPException(status_code=409, detail="button_set_conflict")
+    item = {"id": secrets.token_hex(12), "name": name, "buttons": body.buttons}
+    await _save_sets(db, ctx.shop_id, [*items, item])
+    return item
+
+
+@router.delete("/broadcast-button-sets/{set_id}")
+async def remove_button_set(set_id: str, ctx: Sender, db: DB) -> dict[str, bool]:
+    items = await _button_sets(db, ctx.shop_id, write=True)
+    kept = [entry for entry in items if entry["id"] != set_id]
+    if len(items) == len(kept):
+        raise HTTPException(status_code=404, detail="not_found")
+    await _save_sets(db, ctx.shop_id, kept)
+    return {"ok": True}
+
+
 @router.get("/broadcasts")
 async def list_broadcasts(
     ctx: Annotated[StaffContext, Depends(require("broadcast.send"))],
@@ -480,7 +540,7 @@ async def send_test_broadcast(
     if bot is None:
         raise HTTPException(status_code=502, detail="telegram_unavailable")
     try:
-        await telegram.deliver(handlers.broadcast_copier(bot, draft)(int(chat_id)))
+        await telegram.deliver((await handlers.prepared_copier(db, bot, draft))(int(chat_id)))
     except telegram.Undeliverable as exc:
         raise HTTPException(status_code=422, detail="no_telegram") from exc
     except Exception as exc:

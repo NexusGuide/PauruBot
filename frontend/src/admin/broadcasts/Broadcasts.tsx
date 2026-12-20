@@ -110,6 +110,56 @@ function Recovery({ t, onChecked }: {
     </>}
   </section>;
 }
+type SavedButtons = { id: string; name: string; buttons: Body["buttons"] };
+const setsPath = "/api/admin/broadcast-button-sets";
+function parseSets(value: unknown): SavedButtons[] {
+    if (!Array.isArray(value) || value.some(v => !v || typeof v.id !== "string" ||
+        typeof v.name !== "string" || !Array.isArray(v.buttons))) throw new Error("sets");
+    return value;
+}
+function ButtonSets({ t, draft, change }: { t: T; draft: Draft; change: (next: Draft) => void }) {
+    const { errorText } = useSession();
+    const sets = useRead(setsPath, parseSets);
+    const [name, setName] = useState(""), [pending, setPending] = useState("");
+    const [working, setWorking] = useState(false), [error, setError] = useState("");
+    const act = async (id?: string) => {
+        if (working) return;
+        setWorking(true);
+        setError("");
+        try {
+            if (id) await call(setsPath + "/" + encodeURIComponent(id), { method: "DELETE" });
+            else {
+                const { buttons } = buildBody({ ...emptyDraft(), text: "buttons", buttons: draft.buttons });
+                await call(setsPath, { method: "POST", body: { name: name.trim(), buttons } });
+                setName("");
+            }
+            setPending("");
+            await sets.reload();
+        } catch (e) {
+            setError(e instanceof Error && e.message === "buttons" ? t("buttonsError") : errorText(e));
+        } finally { setWorking(false); }
+    };
+    return <fieldset disabled={working || sets.loading}>
+      <legend>{t("savedSets")}</legend>
+      <label htmlFor="bc-set-name">{t("setName")}</label>
+      <input id="bc-set-name" value={name} maxLength={64} onChange={e => setName(e.target.value)}/>
+      <button type="button" disabled={!name.trim() || !draft.buttons.length} onClick={() => void act()}>{t("saveSet")}</button>
+      {sets.error && <button type="button" onClick={() => void sets.reload()}>{t("retrySets")}</button>}
+      {error && <p role="alert">{error}</p>}
+      {sets.data?.map(item => <div key={item.id} className="bc-note">
+        <bdi>{item.name}</bdi> ({item.buttons.length})
+        <button type="button" onClick={() => {
+          change({ ...draft, buttons: item.buttons.map(b => "action" in b ? { ...b, url: "" } : { ...b }) });
+          setPending("");
+        }}>{t("loadSet")}</button>
+        {pending === item.id ? <>
+          <button type="button" onClick={() => void act(item.id)}>{t("confirmSetDelete")}</button>
+          <button type="button" onClick={() => setPending("")}>{t("keepSet")}</button>
+        </> : <button type="button" onClick={() => setPending(item.id)}>{t("remove")}</button>}
+      </div>)}
+    </fieldset>;
+}
+
 function Composer({ t, locale, onClose, onSaved }: {
     t: T;
     locale: string;
@@ -226,6 +276,8 @@ function Composer({ t, locale, onClose, onSaved }: {
       {draft.pin && <><label htmlFor="bc-pin">{t("pinFor")}</label><select id="bc-pin" value={draft.pinHours ?? 0} onChange={e => change({ ...draft, pinHours: Number(e.target.value) })}>{PIN_HOURS.map(h => <option key={h} value={h}>{h ? `${h} ${t("hours")}` : t("pinForever")}</option>)}</select></>}
       <label htmlFor="bc-language">{t("language")}</label><select id="bc-language" value={draft.locale} onChange={e => change({ ...draft, locale: e.target.value as Draft["locale"] })}><option value="">{t("anyLanguage")}</option><option value="fa">فارسی</option><option value="en">English</option></select><p className="bc-muted">{t("languageHint")}</p>
       <section className="bc-note" aria-live="polite"><p>{t("selectedEstimate")}: {preview.loading ? t("loading") : canQueue ? new Intl.NumberFormat(locale).format(preview.data!) : t("unknown")}</p><p className="bc-muted">{t("previewHint")}</p><button disabled={preview.loading} onClick={() => void preview.reload()}>{t("refresh")}</button></section>
+      <details><summary>{t("savedSets")}</summary><ButtonSets t={t} draft={draft} change={change}/></details>
+      <p className="bc-muted">{t("autoButton")}</p>
       <fieldset><legend>{t("buttons")}</legend>{draft.buttons.map((b, i) => <div className="bc-link" key={i}>
         <label htmlFor={`bc-label-${i}`}>{t("label")} {i + 1}</label><input id={`bc-label-${i}`} value={b.text} onChange={e => change({ ...draft, buttons: draft.buttons.map((v, j) => j === i ? { ...v, text: e.target.value } : v) })}/>
         {b.action
@@ -234,7 +286,7 @@ function Composer({ t, locale, onClose, onSaved }: {
         <button onClick={() => change({ ...draft, buttons: draft.buttons.filter((_, j) => j !== i) })} aria-label={`${t("remove")} ${i + 1}`}>{t("remove")}</button>
       </div>)}<button disabled={busy || draft.buttons.length >= 6} onClick={() => change({ ...draft, buttons: [...draft.buttons, { text: "", url: "" }] })}>{t("add")}</button>
         <button disabled={busy || draft.buttons.length >= 6} onClick={() => change({ ...draft, buttons: [...draft.buttons, { text: t("act_buy"), url: "", action: "buy" }] })}>{t("addAction")}</button></fieldset>
-      <p className="bc-label">{t("previewTitle")}</p><div className="bc-chat" aria-hidden="true"><div className="bc-bubble" dir="auto">{draft.text || <span className="bc-muted">{t("text")}</span>}</div>{draft.buttons.filter(b => b.text.trim()).map((b, i) => <div key={i} className="bc-kb">{b.text}</div>)}</div>
+      <p className="bc-label">{t("previewTitle")}</p><div className="bc-chat" aria-hidden="true"><div className="bc-bubble" dir="auto">{draft.text || <span className="bc-muted">{t("text")}</span>}</div>{draft.buttons.filter(b => b.text.trim() || b.action).map((b, i) => <div key={i} className="bc-kb">{b.text.trim() || (b.action && t(`act_${b.action}`))}</div>)}</div>
       <label htmlFor="bc-schedule">{t("schedule")}</label><input id="bc-schedule" type="datetime-local" value={draft.schedule} onChange={e => change({ ...draft, schedule: e.target.value })}/><p className="bc-muted"><bdi>{zone}</bdi> · {t("scheduleHint")}</p>
       {testOK && <p className="bc-note">{t("testOK")}</p>}
       <div className="bc-actions"><button disabled={busy || blocked} onClick={() => prepare("test")}>{t("test")}</button><button className="bc-primary" disabled={busy || blocked || !canQueue} onClick={() => prepare("create")}>{t("review")}</button></div>

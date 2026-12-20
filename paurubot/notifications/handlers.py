@@ -1997,11 +1997,27 @@ async def run_unpin(session: AsyncSession, job: queue.Claimed) -> None:
         await session.commit()
 
 
-def broadcast_copier(bot: Any, row: Broadcast) -> Callable[[int], Callable[[], Awaitable[Any]]]:
+async def prepared_copier(
+    session: AsyncSession, bot: Any, row: Broadcast
+) -> Callable[[int], Callable[[], Awaitable[Any]]]:
+    if not any(b.get("action") and not b.get("text", "").strip() for b in row.buttons or []):
+        return broadcast_copier(bot, row)
+    shop = await session.get(Shop, row.shop_id)
+    locale = (row.audience or {}).get("locale") or (shop.default_locale if shop else "fa")
+    t = await texts_for(session, row.shop_id, locale)
+    cfg = await shop_settings.load(session, row.shop_id, fresh=True)
+    return broadcast_copier(bot, row, texts=t, styles=cfg.get("button_styles"))
+
+
+def broadcast_copier(
+    bot: Any, row: Broadcast, *, texts: Texts | None = None, styles: dict[str, Any] | None = None
+) -> Callable[[int], Callable[[], Awaitable[Any]]]:
     """How one broadcast reaches one chat; also used for the staff test send (F-16)."""
     from paurubot.core import broadcasts
 
-    markup = broadcasts.markup(row.buttons)  # link buttons, and section buttons (Foxima parity)
+    markup = broadcasts.markup(
+        row.buttons, texts=texts, styles=styles
+    )  # link buttons, and section buttons (Foxima parity)
     forward = bool((row.audience or {}).get("forward"))
     if row.source_chat_id is not None and row.source_message_id is not None:
         source_chat, source_message = int(row.source_chat_id), int(row.source_message_id)
@@ -2030,7 +2046,7 @@ async def run_broadcast(session: AsyncSession, job: queue.Claimed) -> None:
     bot = await telegram.bot_for(row.shop_id)
     if bot is None:
         raise Permanent("this shop's bot is stopped")
-    copier = broadcast_copier(bot, row)
+    copier = await prepared_copier(session, bot, row)
     pin = bool((row.audience or {}).get("pin"))
     pin_hours = int((row.audience or {}).get("pin_hours") or 0)
     row.status = JobStatus.RUNNING

@@ -743,6 +743,7 @@
   "err_backup_root_only": "The backup schedule is set from the main shop only.",
   "err_backup_settings_elsewhere": "The backup schedule is set on the Backups page.",
   "err_backup_verify_failed": "This backup did not open or is incomplete.",
+  "err_button_set_conflict": "This name is taken or there are already 100 saved sets.",
   "err_bad_button": "Buttons need text and an https link.",
   "err_bad_origin": "Request came from an unknown origin.",
   "err_bad_range": "The date range is not valid.",
