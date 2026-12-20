@@ -54,6 +54,9 @@ class Advanced(StatesGroup):
 
 def advanced_keyboard(t: Texts, customer: Customer) -> InlineKeyboardMarkup:
     kb = InlineKeyboardBuilder()
+    from paurubot.bot.callbacks import Svc
+
+    kb.button(text=t("layout_title"), callback_data=Svc(action="layout"))
     kb.button(text=t("qr_create_text"), callback_data="advanced:qr")
     kb.attach(InlineKeyboardBuilder.from_markup(marketing_keyboard(t, customer.marketing_opt_out)))
     kb.button(text=t("btn_back"), callback_data=Nav(to="home"))

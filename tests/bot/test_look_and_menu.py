@@ -54,6 +54,40 @@ async def env(session):  # type: ignore[no-untyped-def]
     premium_emoji.forget()
 
 
+async def test_personal_layout(session, env) -> None:  # type: ignore[no-untyped-def]
+    from aiogram.methods import EditMessageText
+
+    from paurubot.bot.callbacks import Svc
+    from paurubot.bot.service_layout import layout
+
+    send, shop, panel = env["send"], env["shop"], env["panel"]
+    await send(message_update(UID, "/start"))
+    person = await _customer(session, shop.id, UID)
+    assert person
+    action = Svc(action="layout_columns", value=2).pack()
+    await send(callback_update(UID, action))
+    assert (await layout(person))["columns"] == 1
+    for name in ("left", "right"):
+        session.add(
+            Service(
+                shop_id=shop.id,
+                customer_id=person.id,
+                panel_id=panel.id,
+                panel_username=name,
+                status=ServiceStatus.ACTIVE,
+            )
+        )
+    await session.commit()
+    await send(callback_update(UID, action))
+    assert (await layout(person))["columns"] == 2
+    await send(callback_update(UID, Svc(action="list").pack()))
+    kb = env["fake"].last(EditMessageText).reply_markup
+    assert any(
+        "left" in row[1].text and "right" in row[0].text for row in kb.inline_keyboard if len(row) == 2
+    )
+    assert (await layout(await factories.customer(session, shop)))["columns"] == 1
+
+
 async def test_private_qr(env) -> None:  # type: ignore[no-untyped-def]
     send, fake = env["send"], env["fake"]
     await send(message_update(UID, "/start"))

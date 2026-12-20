@@ -29,7 +29,6 @@ from paurubot.provisioning.subscription import customer_link
 
 log = logging.getLogger(__name__)
 router = Router(name="services")
-PAGE = 8
 
 
 async def owned(session: AsyncSession, customer: Customer, service_id: int) -> Service | None:
@@ -73,6 +72,7 @@ def _service_markup(t: Texts, service: Service, cfg: dict[str, Any]):  # type: i
 async def list_services(
     event: Message | CallbackQuery, session: AsyncSession, customer: Customer, t: Texts, page: int = 0
 ) -> None:
+    from paurubot.bot.service_layout import layout
     from paurubot.core import stock
 
     base = select(Service).where(Service.customer_id == customer.id, Service.status != ServiceStatus.DELETED)
@@ -86,7 +86,12 @@ async def list_services(
             event, t("no_services"), keyboards.services_kb(t, [], 0, False, claim=claim, guides=guides)
         )
         return
-    rows = list(await session.scalars(base.order_by(Service.id.desc()).offset(page * PAGE).limit(PAGE)))
+    prefs = await layout(customer)
+    # Reserve room for navigation and actions within Telegram's 100-button limit.
+    width = prefs["columns"]
+    limit = width * min(prefs["rows"], 90 // width)
+    page = min(max(0, page), max(0, total - 1) // limit)
+    rows = list(await session.scalars(base.order_by(Service.id.desc()).offset(page * limit).limit(limit)))
     await show(
         event,
         t("services_header", count=total),
@@ -94,7 +99,8 @@ async def list_services(
             t,
             rows,
             page,
-            (page + 1) * PAGE < total,
+            (page + 1) * limit < total,
+            prefs=prefs,
             stock=has_stock,
             muted=customer.alerts_muted,
             all_links=total > 1,
@@ -895,3 +901,23 @@ async def auto_set(
         note = "auto_renew_disabled"
     await call.answer(t(note))
     await _auto_menu(call, session, customer, t, cfg, service)
+
+
+@router.callback_query(Svc.filter(F.action.startswith("layout")), F.message.chat.type == "private")
+async def layout_settings(
+    call: CallbackQuery, callback_data: Svc, session: AsyncSession, customer: Customer, t: Texts
+) -> None:
+    from paurubot.bot.service_layout import controls, layout
+
+    active = bool(
+        await session.scalar(
+            select(Service.id)
+            .where(Service.customer_id == customer.id, Service.status == ServiceStatus.ACTIVE)
+            .limit(1)
+        )
+    )
+    prefs = await layout(
+        customer, callback_data.action.removeprefix("layout_"), callback_data.value, active=active
+    )
+    await call.answer()
+    await show(call, t("layout_title") if active else t("layout_inactive"), controls(t, prefs, active))
