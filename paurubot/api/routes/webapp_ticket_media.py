@@ -117,6 +117,10 @@ async def upload(
         return {"ticket": _ticket_view(ticket), "message_id": previous.id}
     if ticket.status == TicketStatus.CLOSED:
         raise HTTPException(status_code=409, detail="ticket_closed")
+    try:
+        await tickets.check_submission(ctx.session, ctx.customer, ctx.cfg, size=len(data))
+    except tickets.TicketError as exc:
+        raise HTTPException(status_code=400, detail=exc.key) from exc
     clean, mime, name = ticket_media.validate(bytes(data), mime)
     await ticket_media.quota(ctx.session, ticket, len(clean))
     message = await tickets.add_message(

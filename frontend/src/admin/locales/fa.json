@@ -1,4 +1,12 @@
 {
+  "setting_ticket_intake": "پذیرش تیکت جدید",
+  "setting_ticket_open_limit": "سقف تیکت باز هر مشتری (۱ تا ۵۰)",
+  "setting_ticket_body_max": "سقف حروف پیام تیکت (۱۰۰ تا ۴۰۰۰)",
+  "setting_ticket_message_limit": "سقف پیام هر مشتری در بازه (۰ خاموش، تا ۱۰۰)",
+  "setting_ticket_window_minutes": "بازه شمارش پیام به دقیقه (۱ تا ۱۴۴۰)",
+  "setting_ticket_files_enabled": "اجازه پیوست برای مشتری",
+  "setting_ticket_file_mb": "حداکثر حجم پیوست مشتری (۱ تا ۴ مگابایت)",
+  "err_ticket_rule_invalid": "مقدار خارج از محدوده مجاز تیکت است.",
   "account": "حساب من",
   "account_audience_hint": "چه کسانی این پلن را ببینند و بخرند. «اکانت ادمین فقط برای نماینده‌ها» در تنظیمات همچنان برای همه‌ی پلن‌ها اعمال می‌شود.",
   "account_bulk_done": "انجام شد: {done} — ناموفق: {failed}",

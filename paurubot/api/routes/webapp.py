@@ -1418,6 +1418,8 @@ async def my_tickets(
         .order_by(TicketDepartment.sort, TicketDepartment.id)
     )
     return {
+        "intake": ctx.cfg.get("ticket_intake", True),
+        "body_max": ctx.cfg.get("ticket_body_max", 4000),
         "items": [_ticket_view(row) for row in page],
         "next_before": page[-1].id if len(rows) > 20 else None,
         # New-ticket choices stay active-only. History can include a closed desk,
@@ -1458,8 +1460,14 @@ async def new_ticket(body: TicketBody, ctx: WebApp) -> dict[str, Any]:
     if service is not None and service.shop_id != ctx.shop.id:
         raise HTTPException(status_code=404, detail="service_not_found")
     try:
+        await tickets.check_submission(ctx.session, ctx.customer, ctx.cfg, opening=True, text=body.text)
         ticket = await tickets.open_ticket(
-            ctx.session, ctx.customer, body.subject, source="webapp", department_id=body.department_id
+            ctx.session,
+            ctx.customer,
+            body.subject,
+            source="webapp",
+            department_id=body.department_id,
+            open_limit=ctx.cfg.get("ticket_open_limit", 3),
         )
         ticket.request_key, ticket.request_hash = body.request_key, fingerprint
         if service is not None:
@@ -1495,6 +1503,8 @@ async def ticket_thread(
     return {
         "ticket": _ticket_view(ticket),
         "next_before": page[-1].id if len(rows) > 100 else None,
+        "files_enabled": ctx.cfg.get("ticket_files_enabled", True),
+        "body_max": ctx.cfg.get("ticket_body_max", 4000),
         "messages": [
             {
                 "id": row.id,
@@ -1520,11 +1530,13 @@ class TicketReplyBody(BaseModel):
 async def ticket_answer(ticket_id: int, body: TicketReplyBody, ctx: WebApp) -> dict[str, Any]:
     from paurubot.core import ticket_media
 
+    await ctx.session.refresh(ctx.customer, ["id"], with_for_update=True)
     ticket = await _own_ticket(ctx, ticket_id, lock=True)
     fingerprint = ticket_media.fingerprint({"text": body.text})
     if await ticket_media.replayed(ctx.session, ticket, ctx.customer.id, body.request_key, fingerprint):
         return {"ticket": _ticket_view(ticket)}
     try:
+        await tickets.check_submission(ctx.session, ctx.customer, ctx.cfg, text=body.text)
         message = await tickets.add_message(
             ctx.session, ticket, author_type="customer", author_id=ctx.customer.id, text=body.text
         )

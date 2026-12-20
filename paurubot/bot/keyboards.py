@@ -509,6 +509,7 @@ def tickets_kb(
     items: Sequence[Any],
     *,
     has_faq: bool = False,
+    intake: bool = True,
     miniapp_url: str | None = None,
 ) -> InlineKeyboardMarkup:
     kb = InlineKeyboardBuilder()
@@ -527,6 +528,8 @@ def tickets_kb(
             )
     if has_faq:
         kb.row(InlineKeyboardButton(text=t("btn_support_faq"), callback_data=Ticket(action="faq").pack()))
+    if not intake and not miniapp_url:
+        return kb.as_markup()
     kb.row(
         _ticket_open_button(
             t,

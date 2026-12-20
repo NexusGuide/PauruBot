@@ -1,4 +1,9 @@
 {
+  "ticket_intake_paused": "فعلاً فقط تیکت‌های قبلی را ادامه دهید.",
+  "ticket_body_long": "پیام بیش از حد بلند است.",
+  "ticket_files_disabled": "پیوست برای این فروشگاه غیرفعال است.",
+  "ticket_rate_limited": "تعداد پیام‌ها زیاد است. کمی بعد تلاش کنید.",
+  "ticket_file_too_large": "فایل بیش از حد بزرگ است.",
   "adm_adjust_ask": "مقدار تغییر موجودی رو به تومان بفرست (منفی برای کسر، مثلاً -50000):",
   "adm_adjust_too_much": "موجودی کاربر برای این کسر کافی نیست.",
   "adm_application": "🧑‍💼 <b>درخواست نمایندگی #{id}</b>\n👤 {customer}\n\n{text}",

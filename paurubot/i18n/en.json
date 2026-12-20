@@ -1,4 +1,9 @@
 {
+  "ticket_intake_paused": "New tickets are paused. You can reply to existing tickets.",
+  "ticket_body_long": "Please shorten your message.",
+  "ticket_files_disabled": "Attachments are disabled in this shop.",
+  "ticket_rate_limited": "Message limit reached. Please try again later.",
+  "ticket_file_too_large": "The file is too large.",
   "adm_adjust_ask": "Send the balance change in Toman (negative to deduct, e.g. -50000):",
   "adm_adjust_too_much": "The user's balance is too low for this deduction.",
   "adm_application": "🧑‍💼 <b>Reseller application #{id}</b>\n👤 {customer}\n\n{text}",

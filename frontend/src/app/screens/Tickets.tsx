@@ -110,7 +110,7 @@ export function Tickets() {
       }
     >
       <div className="app-card">
-        <Item icon={<Icon name="plus" />} tone="green" title={t("tickets_new")} sub={t("tickets_new_sub")} to="/tickets/new" />
+        {data?.intake === false ? <p className="app-note">{t("err_ticket_intake_paused")}</p> : <Item icon={<Icon name="plus" />} tone="green" title={t("tickets_new")} sub={t("tickets_new_sub")} to="/tickets/new" />}
         {me?.shop.support && (
           <Item
             icon={<Icon name="headset" />}
@@ -198,7 +198,7 @@ function NewTicketForm({ serviceId }: { serviceId: number | null }) {
   const [writeError, setWriteError] = useState<string | null>(null);
   const guard = useRef(false);
   const live = useLive();
-  const blocked = saving || busy || !data || !subject.trim() || !text.trim() || (serviceId !== null && (linked.busy || !!linked.error || !linked.data));
+  const blocked = saving || busy || data?.intake === false || !data || !subject.trim() || !text.trim() || (serviceId !== null && (linked.busy || !!linked.error || !linked.data));
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     if (guard.current || blocked) return;
@@ -216,6 +216,7 @@ function NewTicketForm({ serviceId }: { serviceId: number | null }) {
   };
   return (
     <Screen title={t("tickets_new")}>
+      {data?.intake === false && <p role="alert">{t("err_ticket_intake_paused")}</p>}
       <div className="app-note">
         <Icon name="help" size={20} />
         <span>{t("tickets_media_hint")}</span>
@@ -242,7 +243,7 @@ function NewTicketForm({ serviceId }: { serviceId: number | null }) {
           <input aria-label={t("tickets_subject")} value={subject} maxLength={128} required
             placeholder={t("tickets_subject_placeholder")} onChange={(event) => setSubject(event.target.value)} />
           <p className="app-lbl mt-4">{t("tickets_message")}</p>
-          <textarea aria-label={t("tickets_message")} value={text} rows={8} maxLength={4000} required
+          <textarea aria-label={t("tickets_message")} value={text} rows={8} maxLength={data?.body_max ?? 4000} required
             placeholder={t("tickets_message_placeholder")} onChange={(event) => setText(event.target.value)} />
           <p className="app-hint mt-2 px-1 text-xs">{t("tickets_characters", { count: text.length, max: 4000 })}</p>
         </fieldset>
@@ -397,7 +398,7 @@ function Thread({ id, backTo }: { id: number; backTo: string }) {
             value={text}
             disabled={unavailable || confirmClose}
             rows={2}
-            maxLength={4000}
+            maxLength={data?.body_max ?? 4000}
             required
             placeholder={t("tickets_reply_placeholder")}
             onChange={(event) => setText(event.target.value)}
@@ -412,7 +413,7 @@ function Thread({ id, backTo }: { id: number; backTo: string }) {
           </button>
         </form>
       )}
-      {data && ticket?.status !== "closed" && <TicketUpload key={id} id={id} disabled={saving || busy || confirmClose} onBusy={setMediaBusy} onSaved={() => { setOlder([]); setCursor(undefined); void reload(); }} />}
+      {data && data.files_enabled !== false && ticket?.status !== "closed" && <TicketUpload key={id} id={id} disabled={saving || busy || confirmClose} onBusy={setMediaBusy} onSaved={() => { setOlder([]); setCursor(undefined); void reload(); }} />}
       {saving && <p role="status" className="sr-only">{t("tickets_loading")}</p>}
     </Screen>
   );

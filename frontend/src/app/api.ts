@@ -122,12 +122,16 @@ export interface TicketMessage {
   reaction?: "up" | "down" | null;
 }
 export interface TicketList {
+  intake?: boolean;
+  body_max?: number;
   items: Ticket[];
   departments: { id: number; title: string }[];
   filter_departments?: { id: number; title: string }[];
   next_before: number | null;
 }
 export interface TicketThreadData {
+  files_enabled?: boolean;
+  body_max?: number;
   ticket: Ticket;
   messages: TicketMessage[];
   next_before: number | null;

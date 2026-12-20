@@ -293,7 +293,17 @@ async def show_tickets(
     header = t("tickets_miniapp_header") if miniapp_url else t("tickets_header")
     text = header + (("\n" + t("support_contact", support=support)) if support else "")
     faq = (cfg or {}).get("support_faq") or []
-    await show(event, text, keyboards.tickets_kb(t, items, has_faq=bool(faq), miniapp_url=miniapp_url))
+    await show(
+        event,
+        text,
+        keyboards.tickets_kb(
+            t,
+            items,
+            has_faq=bool(faq),
+            miniapp_url=miniapp_url,
+            intake=(cfg or {}).get("ticket_intake", True),
+        ),
+    )
 
 
 @router.message(Btn("btn_tickets"))
@@ -472,6 +482,19 @@ async def ticket_message(
         return
     data = await state.get_data()
     try:
+        await session.refresh(customer, ["id"], with_for_update=True)
+        media = message.photo[-1] if message.photo else message.document
+        size = media.file_size if media else None
+        if media and size is None:
+            raise tickets.TicketError("ticket_file_too_large")
+        await tickets.check_submission(
+            session,
+            customer,
+            cfg,
+            opening=not data.get("ticket_id"),
+            text=text,
+            size=size,
+        )
         if data.get("ticket_id"):
             ticket = await _own_ticket(session, customer, int(data["ticket_id"]))
             if ticket is None:
@@ -481,6 +504,7 @@ async def ticket_message(
                 session,
                 customer,
                 data.get("subject") or "-",
+                open_limit=cfg.get("ticket_open_limit", 3),
                 department_id=int(data["department_id"]) if data.get("department_id") else None,
             )
         await tickets.add_message(
