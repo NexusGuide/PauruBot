@@ -606,10 +606,10 @@ def _check(key: str, value: Any) -> None:
         url = str(value).strip()
         if len(url) > 500 or not url.startswith("https://"):
             raise SettingError("qr_background_url_invalid")
-    if key == "auto_renew_lead_hours" and not 0 <= value <= 72:
-        raise SettingError("auto_renew_lead_invalid")
     if key == "ticket_auto_close_days" and not 0 <= value <= 365:
         raise SettingError("ticket_auto_close_days_invalid")
+    if key == "auto_renew_lead_hours" and not 0 <= value <= 72:
+        raise SettingError("auto_renew_lead_invalid")
     if key == "catalog_discount_percent" and not 0 <= value <= 90:
         raise SettingError("catalog_discount_percent_invalid")
     if key == "catalog_discount_until" and value:
