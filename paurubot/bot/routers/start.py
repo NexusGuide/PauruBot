@@ -134,25 +134,29 @@ async def replace_home(chat_id: int, sent: Message) -> None:
             pass
 
 
-async def send_start_media(message: Message, cfg: dict[str, Any]) -> None:
+async def send_start_media(message: Message, cfg: dict[str, Any]) -> bool:
     """A sticker, GIF or picture before the welcome text (BOT-11)."""
     media = cfg.get("start_media") or {}
     file_id = str(media.get("file_id") or "")
     try:
         if media.get("type") in ("emoji", "custom_emoji"):
             from paurubot.bot.welcome import send_emoji
+
             await send_emoji(message, media)
-            return
+            return True
         if not file_id:
-            return
+            return False
         if media.get("type") == "sticker":
             await message.answer_sticker(file_id)
         elif media.get("type") == "animation":
             await message.answer_animation(file_id)
         elif media.get("type") == "photo":
             await message.answer_photo(file_id)
+        else:
+            return False
+        return True
     except Exception:  # an expired file id must never block /start
-        pass
+        return False
 
 
 @router.callback_query(Menu.filter())
@@ -299,6 +303,7 @@ async def start(
         await home(message, t, cfg, staff, "payment_return_failed")
         return
     from paurubot.bot.welcome import EFFECTS, react
+
     await react(message, cfg.get("start_reaction", ""))
     await send_start_media(message, cfg)
     effect = EFFECTS.get(cfg.get("start_effect", "")) if message.chat.type == "private" else None

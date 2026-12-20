@@ -419,3 +419,26 @@ async def test_start_effect_reaction_and_emoji(session, env) -> None:  # type: i
 def test_invalid_start_effect() -> None:
     with pytest.raises(shop_settings.SettingError):
         shop_settings._check("start_effect", "unknown")
+
+
+async def test_media_confirm(session, env) -> None:  # type: ignore[no-untyped-def]
+    from aiogram.methods import EditMessageText
+
+    send, fake, shop = env["send"], env["fake"], env["shop"]
+    await send(message_update(OWNER, "/start"))
+    await shop_settings.set_many(session, shop.id, {"buy_banner_file_id": "abc"})
+
+    async def press(action: str) -> None:
+        await send(callback_update(OWNER, Admin(section="look", action=action).pack()))
+
+    await press("banner_preview")
+    assert fake.last(SendPhoto).photo == "abc"
+    await press("banner_clear")
+    confirm = next(d for _, d in fake.buttons(fake.last(EditMessageText)) if d and "banner_clear_ok" in d)
+    await press("cancel_delete")
+    await send(callback_update(OWNER, confirm))
+    assert (await shop_settings.load(session, shop.id, fresh=True))["buy_banner_file_id"] == "abc"
+    await press("banner_clear")
+    confirm = next(d for _, d in fake.buttons(fake.last(EditMessageText)) if d and "banner_clear_ok" in d)
+    await send(callback_update(OWNER, confirm))
+    assert not (await shop_settings.load(session, shop.id, fresh=True))["buy_banner_file_id"]

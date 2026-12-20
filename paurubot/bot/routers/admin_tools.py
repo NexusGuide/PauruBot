@@ -1996,6 +1996,11 @@ def _look_kb(t: Texts, cfg: dict[str, Any]) -> InlineKeyboardMarkup:
     kb.button(text=t("adm_look_start_clear"), callback_data=Admin(section="look", action="start_clear"))
     kb.button(text=t("adm_look_banner_set"), callback_data=Admin(section="look", action="banner_set"))
     kb.button(text=t("adm_look_banner_clear"), callback_data=Admin(section="look", action="banner_clear"))
+    for target in ("start", "banner"):
+        if cfg.get("start_media" if target == "start" else "buy_banner_file_id"):
+            kb.button(
+                text=t(f"preview_{target}"), callback_data=Admin(section="look", action=f"{target}_preview")
+            )
     kb.button(text=t("adm_look_menu"), callback_data=Admin(section="look", action="menu"))
     kb.button(text=t("btn_back"), callback_data=Admin(section="home"))
     kb.adjust(1, 2, 2, 2, 1, 1)
@@ -2033,6 +2038,45 @@ async def look(
 ) -> None:
     cfg = await shop_settings.load(session, shop.id, fresh=True)
     action = callback_data.action
+    if action in ("start_preview", "banner_preview") and isinstance(call.message, Message):
+        from paurubot.bot.routers.start import send_start_media
+
+        await call.answer()
+        preview = (
+            cfg
+            if action == "start_preview"
+            else {"start_media": {"type": "photo", "file_id": cfg.get("buy_banner_file_id")}}
+        )
+        if not await send_start_media(call.message, preview):
+            await call.message.answer(t("preview_failed"))
+        return
+    if action in ("start_clear", "banner_clear"):
+        import secrets
+
+        token = secrets.randbits(31) + 1
+        await state.clear()
+        await state.update_data(
+            clear_media=[
+                action,
+                token,
+                cfg.get("start_media" if action == "start_clear" else "buy_banner_file_id"),
+            ]
+        )
+        kb = InlineKeyboardBuilder()
+        kb.button(text=t("btn_confirm"), callback_data=Admin(section="look", action=action + "_ok", id=token))
+        kb.button(text=t("btn_back"), callback_data=Admin(section="look", action="cancel_delete"))
+        await call.answer()
+        await show(call, t(f"confirm_{action}"), kb.as_markup())
+        return
+    if action == "cancel_delete":
+        await state.clear()
+    if action in ("start_clear_ok", "banner_clear_ok"):
+        action = action.removesuffix("_ok")
+        current = cfg.get("start_media" if action == "start_clear" else "buy_banner_file_id")
+        if (await state.get_data()).get("clear_media") != [action, callback_data.id, current]:
+            await call.answer(t("preview_stale"), show_alert=True)
+            return
+        await state.clear()
     asks = {
         "emoji_add": AdminStates.premium_emoji,
         "start_set": AdminStates.start_media,
@@ -2106,6 +2150,7 @@ async def start_media_set(
     state: FSMContext,
 ) -> None:
     from paurubot.bot.welcome import emoji_media
+
     media = emoji_media(message)
     if message.sticker and media is None:
         media = {"type": "sticker", "file_id": message.sticker.file_id}
