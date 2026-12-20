@@ -155,9 +155,11 @@ function WheelPrizes({ value, onChange }: { value: Prize[]; onChange: (value: Pr
   const { t } = useSession();
   const total = value.reduce((sum, p) => sum + (p.weight || 0), 0);
   const swap = (source: number, target: number) => {
-    if (source === target || !value[target]) return;
+    const from = value[source], to = value[target];
+    if (source === target || !from || !to) return;
     const reordered = [...value];
-    [reordered[source], reordered[target]] = [reordered[target], reordered[source]];
+    reordered[source] = to;
+    reordered[target] = from;
     onChange(reordered);
   };
   const update = (index: number, patch: Partial<Prize>) => onChange(value.map((r, i) => (i === index ? { ...r, ...patch } : r)));
