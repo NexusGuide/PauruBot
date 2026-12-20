@@ -271,6 +271,9 @@ async def run_service(session: AsyncSession, service_id: int, now: datetime | No
         if plan is None or not plan.is_active:
             return await _stop(session, service, "plan_unavailable")
     panel = await session.get(Panel, service.panel_id)
+    if panel is not None and panel.national_mode:
+        if found["mode"] != "renew" or plan is None or not plan.national_stock_plan_id:
+            return "national_mode"
     # Preserve the independent low-data trigger. Only the time lead must be lossless.
     if (
         plan is not None
@@ -278,9 +281,6 @@ async def run_service(session: AsyncSession, service_id: int, now: datetime | No
         and renew_mode(plan, panel, cfg) != "extend_carry"
     ):
         return "idle"
-    if panel is not None and panel.national_mode:
-        if found["mode"] != "renew" or plan is None or not plan.national_stock_plan_id:
-            return "national_mode"
     placed: list[int] = []
     for kind, extra in wants:
         try:
