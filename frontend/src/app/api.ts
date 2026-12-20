@@ -812,6 +812,7 @@ export interface WheelPrize {
 }
 
 export interface WheelInfo {
+  min_balance?: number;
   enabled: boolean;
   style: "wheel" | "dice" | "slot" | string;
   buyers_only: boolean;

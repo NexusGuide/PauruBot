@@ -154,11 +154,23 @@ interface Prize {
 function WheelPrizes({ value, onChange }: { value: Prize[]; onChange: (value: Prize[]) => void }) {
   const { t } = useSession();
   const total = value.reduce((sum, p) => sum + (p.weight || 0), 0);
+  const swap = (source: number, target: number) => {
+    if (source === target || !value[target]) return;
+    const reordered = [...value];
+    [reordered[source], reordered[target]] = [reordered[target], reordered[source]];
+    onChange(reordered);
+  };
   const update = (index: number, patch: Partial<Prize>) => onChange(value.map((r, i) => (i === index ? { ...r, ...patch } : r)));
   return (
     <div className="flex flex-col gap-3">
       {value.map((prize, index) => (
         <div key={index} className="grid grid-cols-1 gap-2 rounded-xl bg-[var(--bg)] p-3 sm:grid-cols-[1.2fr_1fr_1fr_0.7fr_auto]">
+          <label className="flex items-center gap-2 sm:col-span-5">
+            {t("prize_position")}
+            <Select value={String(index)} onChange={e => swap(index, Number(e.target.value))}>
+              {value.map((_, pos) => <option key={pos} value={pos}>{pos + 1}</option>)}
+            </Select>
+          </label>
           <Input aria-label={t("prize_label")} placeholder={t("prize_label")} maxLength={64} value={prize.label}
             onChange={(e) => update(index, { label: e.target.value })} />
           <Select aria-label={t("prize_kind")} value={prize.kind} onChange={(e) => update(index, { kind: e.target.value as Prize["kind"] })}>

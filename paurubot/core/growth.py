@@ -177,6 +177,12 @@ async def _check_spin(
                 raise GrowthError("wheel_buyers_only")
     if lock:
         await session.execute(select(Customer.id).where(Customer.id == customer.id).with_for_update())
+    minimum = int(cfg.get("wheel_min_balance") or 0)
+    if minimum:
+        from paurubot.ledger.accounts import wallet_balance
+
+        if await wallet_balance(session, customer.shop_id, customer.id) < minimum:
+            raise GrowthError("wheel_balance_low", minimum=minimum)
     when = await next_spin_at(session, customer, cfg)
     if when is not None and when > utcnow():
         raise GrowthError("wheel_wait", at=when)

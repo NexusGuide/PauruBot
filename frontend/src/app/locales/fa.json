@@ -868,6 +868,8 @@
   "err_trial_panel_unavailable": "این سرور در حال حاضر برای تست در دسترس نیست.",
   "wheel_title": "گردونه شانس",
   "wheel_ready": "آماده چرخش! همین حالا شانست را امتحان کن.",
+  "wheel_balance_low": "حداقل موجودی کیف پول {amount} تومان است.",
+  "err_wheel_balance_low": "موجودی برای بازی کافی نیست.",
   "wheel_buyers_only": "پس از اولین خرید فعال می‌شود.",
   "wheel_cooldown": "اخیراً چرخانده‌ای. بعداً دوباره سر بزن!",
   "wheel_next_at": "چرخش بعدی: {time}",

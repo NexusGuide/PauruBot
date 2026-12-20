@@ -38,7 +38,7 @@ router.callback_query.filter(StaffOnly())
 SECTION = "grw"
 PERMISSION = "settings.write"
 TOGGLES = ("wheel_enabled", "wheel_buyers_only", "lottery_enabled")
-ASKS = ("wheel_every_hours", "trust_channel_id")
+ASKS = ("wheel_every_hours", "trust_channel_id", "wheel_min_balance")
 MAX_PRIZES = 12
 MIN_PRIZES = 2
 LOT_PAGE = 10
@@ -65,6 +65,8 @@ def parse_ask(key: str, raw: str) -> tuple[Any, bool]:
     if raw == "-":
         return shop_settings.SPECS[key].default, True
     number = parse_int(raw)
+    if key == "wheel_min_balance":
+        return (number, True) if number is not None and 0 <= number <= 10**12 else (None, False)
     if number is None or not 1 <= number <= 24 * 30:
         return None, False
     return number, True
@@ -202,7 +204,10 @@ def prizes_view(t: Texts, cfg: dict[str, Any]) -> tuple[str, InlineKeyboardMarku
         chance = round(prize["weight"] * 100 / total, 1)
         lines.append(f"{index + 1}. {prize_line(t, prize)} ({chance}%)")
         target = Admin(section=SECTION, action="pdel", id=index)
-        kb.row(_btn(t("adm_grw_prize_del", n=index + 1), target))
+        kb.row(
+            _btn(t("adm_grw_position", n=index + 1), Admin(section=SECTION, action="position", id=index)),
+            _btn(t("adm_grw_prize_del", n=index + 1), target),
+        )
     if len(prizes) < MAX_PRIZES:
         kb.row(_btn(t("adm_grw_prize_add"), Admin(section=SECTION, action="padd")))
     kb.row(_btn(t("adm_grw_prize_reset"), Admin(section=SECTION, action="preset")))
@@ -424,6 +429,36 @@ async def growth_admin(
         await call.answer()
         text, kb = prizes_view(t, cfg)
         await show(call, text, kb)
+        return
+    if action in ("position", "swap"):
+        prizes = current_prizes(cfg)
+        source, target = callback_data.id, callback_data.page
+        if not (0 <= source < len(prizes) and 0 <= target < len(prizes)):
+            await call.answer(t("button_expired"), show_alert=True)
+            return
+        if action == "position":
+            await state.update_data(position_prizes=prizes, position_source=source)
+            kb = InlineKeyboardBuilder()
+            for index in range(len(prizes)):
+                kb.button(
+                    text=str(index + 1),
+                    callback_data=Admin(section=SECTION, action="swap", id=source, page=index),
+                )
+            kb.adjust(4)
+            kb.row(_back(t, Admin(section=SECTION, action="prizes")))
+            await call.answer()
+            await show(call, t("adm_grw_swap", label=esc(prizes[source]["label"])), kb.as_markup())
+            return
+        data = await state.get_data()
+        if data.get("position_prizes") != prizes or data.get("position_source") != source:
+            await call.answer(t("button_expired"), show_alert=True)
+            return
+        await state.clear()
+        if source != target:
+            prizes[source], prizes[target] = prizes[target], prizes[source]
+            await save(session, shop, staff, "wheel_prizes", prizes)
+        await call.answer(t("adm_saved"))
+        await show(call, *prizes_view(t, await shop_settings.load(session, shop.id, fresh=True)))
         return
     if action == "pdel":
         prizes = current_prizes(cfg)
