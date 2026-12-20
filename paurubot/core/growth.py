@@ -149,11 +149,27 @@ class Spin:
 # Telegram's own dice (Foxima parity): the values that win. A slot machine shows 1-64; these four
 # are its jackpots (three bars, three grapes, three lemons, 777).
 DICE_EMOJI = {"dice": "\U0001f3b2", "slot": "\U0001f3b0"}
+GAME_EMOJI = {"dice": "🎲", "darts": "🎯", "basketball": "🏀", "football": "⚽", "bowling": "🎳", "rps": "✂️"}
 SLOT_JACKPOTS = frozenset({1, 22, 43, 64})
 
 
 def dice_wins(style: str, value: int) -> bool:
-    return value == 6 if style == "dice" else value in SLOT_JACKPOTS
+    if style in {"dice", "darts", "bowling"}:
+        return value == 6
+    if style == "basketball":
+        return value in (4, 5)
+    if style == "football":
+        return value in (3, 4, 5)
+    if style == "rps":
+        return value == 1
+    return style == "slot" and value in SLOT_JACKPOTS
+
+
+def hand_result(player: int, bot: int) -> int:
+    """Rock, paper, scissors are 0, 1, 2. Result is draw, win, loss respectively."""
+    if player not in range(3) or bot not in range(3):
+        raise GrowthError("wheel_off")
+    return (player - bot) % 3
 
 
 async def _check_spin(
@@ -182,16 +198,20 @@ async def _check_spin(
         raise GrowthError("wheel_wait", at=when)
 
 
-async def dice_spin(session: AsyncSession, customer: Customer, cfg: dict[str, Any], *, roll: Any) -> Spin:
+async def dice_spin(
+    session: AsyncSession, customer: Customer, cfg: dict[str, Any], *, roll: Any, game: str | None = None
+) -> Spin:
     """One throw of Telegram's dice or slot machine instead of the wheel (Foxima parity): the same
     eligibility and waiting time; `roll` throws it in the chat and returns Telegram's value."""
     from paurubot import kv
 
     if not cfg.get("wheel_enabled"):
         raise GrowthError("wheel_off")
+    if game is not None and (not cfg.get("wheel_games_enabled") or game not in GAME_EMOJI):
+        raise GrowthError("wheel_off")
     # Check eligibility without holding a DB row lock across the external Telegram API call.
     await _check_spin(session, customer, cfg, lock=False)
-    style = str(cfg.get("wheel_style") or "dice")
+    style = game or str(cfg.get("wheel_style") or "dice")
     try:
         async with kv.lease(f"wheel-dice:{customer.shop_id}:{customer.id}", ttl=15):
             value = int(await roll())
@@ -200,9 +220,10 @@ async def dice_spin(session: AsyncSession, customer: Customer, cfg: dict[str, An
         when = await next_spin_at(session, customer, cfg) or (utcnow() + timedelta(seconds=15))
         raise GrowthError("wheel_wait", at=when) from None
     win = dice_wins(style, value)
-    amount = int(cfg.get("wheel_dice_prize") or 0) if win else 0
+    amount = int(cfg.get("wheel_games_prize" if game else "wheel_dice_prize") or 0) if win else 0
+    symbol = (GAME_EMOJI if game else DICE_EMOJI).get(style, "")
     prize: dict[str, Any] = {
-        "label": f"{DICE_EMOJI.get(style, '')} {value}",
+        "label": f"{symbol} {value}",
         "kind": "wallet" if amount > 0 else "nothing",
         "value": amount,
         "weight": 1,

@@ -106,6 +106,8 @@ SPECS: dict[str, Spec] = {
     # Foxima parity: the wheel can instead be Telegram's own dice ("dice": a six wins) or slot
     # machine ("slot": a jackpot wins), for a set wallet prize. "wheel" is ours, as before.
     "wheel_style": Spec(str, "wheel", "growth"),
+    "wheel_games_enabled": Spec(bool, False, "growth"),
+    "wheel_games_prize": Spec(int, 0, "growth"),
     "wheel_dice_prize": Spec(int, 10_000, "growth"),
     "wheel_prizes": Spec(
         list,
@@ -648,7 +650,7 @@ def _check(key: str, value: Any) -> None:
         _check_auto_replies(value)
     if key == "wheel_style" and value not in {"wheel", "dice", "slot"}:
         raise SettingError("wheel_style_invalid")
-    if key == "wheel_dice_prize" and not 0 <= value <= 10**9:
+    if key in {"wheel_dice_prize", "wheel_games_prize"} and not 0 <= value <= 10**9:
         raise SettingError("wheel_dice_prize_invalid")
     if key in {"terms_when", "phone_when"} and value not in {"entry", "purchase"}:
         raise SettingError(f"{key}_invalid")
