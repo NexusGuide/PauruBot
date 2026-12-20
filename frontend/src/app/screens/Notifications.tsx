@@ -45,13 +45,13 @@ function NotificationFeed() {
 
   const markAll = () => {
     markAlertsRead(owner, alerts.map((alert) => alert.id));
-    setRead(readAlertIds(owner));
+    setRead(new Set([...read, ...alerts.map(alert => alert.id)]));
     haptic("success");
     toast(t("notif_marked"));
   };
   const open = (id: string, href: string | null) => {
     markAlertsRead(owner, [id]);
-    setRead(readAlertIds(owner));
+    setRead(new Set([...read, id]));
     if (href) navigate(href);
   };
 

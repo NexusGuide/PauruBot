@@ -71,6 +71,7 @@ export interface Paged<T> {
 }
 
 export interface Me {
+  timezone?: string;
   id: number;
   shop_id: number;
   username: string;

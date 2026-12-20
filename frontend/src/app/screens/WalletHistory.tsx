@@ -1,5 +1,6 @@
 import { dateTime, money } from "@shared/format";
-import { api } from "../api";
+import { useRef, useState } from "react";
+import { api, type HistoryItem } from "../api";
 import { Icon } from "../icons";
 import { useApp } from "../state";
 import { ReadFailure } from "../ui";
@@ -9,6 +10,28 @@ import { useResource } from "../useResource";
 export function WalletHistory() {
   const { t, locale } = useApp();
   const { data, error, loading, retry } = useResource(api.history);
+  const [older, setOlder] = useState<HistoryItem[]>([]);
+  const [done, setDone] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [failure, setFailure] = useState<unknown>(null);
+  const guard = useRef(false);
+  const items = [...(data?.items ?? []), ...older];
+  async function more() {
+    if (guard.current || done || !items.length) return;
+    guard.current = true;
+    setBusy(true);
+    setFailure(null);
+    try {
+      const page = await api.history(items[items.length - 1].id);
+      setOlder(previous => [...previous, ...page.items]);
+      setDone(page.items.length < 20);
+    } catch (reason) {
+      setFailure(reason);
+    } finally {
+      guard.current = false;
+      setBusy(false);
+    }
+  }
   return (
     <section className="app-card" aria-label={t("transactions")} aria-busy={loading}>
       {loading ? <div className="app-empty" role="status">{t("ui_loading")}</div> : error ? (
@@ -16,7 +39,7 @@ export function WalletHistory() {
       ) : !data?.items.length ? (
         <div className="app-empty">{t("no_transactions")}</div>
       ) : (
-        data.items.map((item) => (
+        items.map((item) => (
           <div key={item.id} className="app-row flex items-center gap-3 px-4">
             <span className="app-ico" data-tone={item.amount > 0 ? "green" : undefined}>
               <Icon name={item.amount > 0 ? "coin" : "wallet"} size={21} />
@@ -32,6 +55,11 @@ export function WalletHistory() {
             </b>
           </div>
         ))
+      )}
+      {failure ? <ReadFailure error={failure} retry={more} /> : !done && items.length >= 20 && (
+        <button type="button" className="app-chip" disabled={busy} onClick={more}>
+          {t(busy ? "ui_loading" : "older_transactions")}
+        </button>
       )}
     </section>
   );

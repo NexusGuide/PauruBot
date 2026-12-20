@@ -1071,7 +1071,7 @@ async def history(ctx: WebApp, before: int | None = None) -> dict[str, Any]:
                 "id": e.id,
                 "amount": e.amount,
                 "balance_after": e.balance_after,
-                "kind": j.kind.split(":")[-1],
+                "kind": "reversal" if j.kind.startswith("reversal:") else j.kind.split(":")[-1],
                 "created_at": _iso(e.created_at),
             }
             for e, j in rows

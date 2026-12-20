@@ -115,3 +115,16 @@ test("warn_time_percent triggers expiring warning when warn_days is 0 and fails 
   assert.deepEqual(ids(build([sWarn], p)), ["s7-expiring"]);
   assert.deepEqual(build([sOk], p), []);
 });
+
+test("expiry at exactly 48 hours says two days", () => {
+  const [alert] = build([service({expire_at:new Date(NOW+2*86400000).toISOString()})], policy());
+  assert.match(alert.body, /"days":"2"/);
+});
+test("a reversed top-up cannot announce a credit and transfers show direction", () => {
+  const items = build([], policy(), [
+    {id:1,kind:"reversal",amount:-500}, {id:2,kind:"transfer",amount:-5}, {id:3,kind:"transfer",amount:5},
+  ]);
+  assert.match(items[0].body, /−500/);
+  assert.match(items[1].body, /−5/);
+  assert.match(items[2].body, /\+5/);
+});

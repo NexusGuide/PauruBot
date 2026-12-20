@@ -68,6 +68,7 @@ def _me(ctx_staff, permissions: list[str], csrf: str) -> dict:  # type: ignore[n
         "display_name": ctx_staff.display_name,
         "role": ctx_staff.role.value,
         "permissions": permissions,
+        "timezone": get_settings().timezone,
         "csrf_token": csrf,
     }
 

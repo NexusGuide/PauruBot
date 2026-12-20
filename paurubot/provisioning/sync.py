@@ -9,6 +9,8 @@ deleted while it has an open order.
 
 from __future__ import annotations
 
+import math
+
 import asyncio
 import logging
 import math
@@ -95,7 +97,7 @@ async def evaluate_alerts(
                 total_seconds=alert_policy.service_period_seconds(service),
                 warn_time_pct=alert_policy.warn_time_percent(cfg),
             ):
-                once("expiring", period, {"days": max(1, int(seconds // 86400) + 1)})
+                once("expiring", period, {"days": max(1, math.ceil(seconds / 86400))})
         nudge = int(cfg.get("first_use_nudge_hours") or 0)
         created = getattr(service, "created_at", None)
         if nudge > 0 and not service.used_bytes and created is not None:

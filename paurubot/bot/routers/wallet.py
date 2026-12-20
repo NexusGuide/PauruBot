@@ -242,7 +242,7 @@ async def history(
     lines = [t("history_header")]
     for entry, journal in rows:
         sign = "+" if entry.amount > 0 else "−"
-        kind = journal.kind.split(":")[-1]
+        kind = "reversal" if journal.kind.startswith("reversal:") else journal.kind.split(":")[-1]
         lines.append(
             t(
                 "history_line",
