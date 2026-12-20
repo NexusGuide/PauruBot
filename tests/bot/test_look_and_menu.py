@@ -442,3 +442,14 @@ async def test_media_confirm(session, env) -> None:  # type: ignore[no-untyped-d
     confirm = next(d for _, d in fake.buttons(fake.last(EditMessageText)) if d and "banner_clear_ok" in d)
     await send(callback_update(OWNER, confirm))
     assert not (await shop_settings.load(session, shop.id, fresh=True))["buy_banner_file_id"]
+
+
+def test_restart_is_opt_in() -> None:
+    from aiogram.types import ReplyKeyboardMarkup
+
+    from paurubot.bot.menu import main_menu
+
+    for enabled in (False, True):
+        kb = main_menu(FA, {"keyboard_restart": enabled}, is_staff=False)
+        assert isinstance(kb, ReplyKeyboardMarkup)
+        assert (kb.keyboard[-1][0].text == "/start") == enabled

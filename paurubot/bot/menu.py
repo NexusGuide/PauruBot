@@ -263,8 +263,8 @@ def main_menu(
         rows.append([styled(t("btn_admin"), styles.get("admin"))])
     if not rows:
         return ReplyKeyboardRemove()
-    # Not persistent: the phone's back button and the keyboard icon must be able to fold it away,
-    # or it covers half the chat on small screens and nothing can close it.
+    if cfg.get("keyboard_restart"):
+        rows.append([KeyboardButton(text="/start")])
     return ReplyKeyboardMarkup(keyboard=rows, resize_keyboard=True, is_persistent=bool(cfg.get("keyboard_persistent")))
 
 

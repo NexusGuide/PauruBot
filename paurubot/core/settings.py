@@ -347,6 +347,7 @@ SPECS: dict[str, Spec] = {
     # Keep one home menu per chat: a new one deletes the previous (P3, after PGClockBot).
     "start_reaction": Spec(str, "", "appearance"),
     "start_effect": Spec(str, "", "appearance"),
+    "keyboard_restart": Spec(bool, False, "appearance"),
     "keyboard_persistent": Spec(bool, False, "appearance"),
     "menu_cleanup": Spec(bool, True, "appearance"),
     # Connection guides per device with a picture or video (ClockBot parity):

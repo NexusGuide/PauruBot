@@ -1254,6 +1254,7 @@
   "menu_layout": "Main menu layout",
   "setting_start_reaction": "Start reaction",
   "setting_start_effect": "Welcome effect",
+  "setting_keyboard_restart": "Show a restart row on the reply keyboard",
   "setting_keyboard_persistent": "Keep keyboard open",
   "welcome_off": "Off",
   "menu_mode": "How customers see the menu",

@@ -293,6 +293,7 @@ export function BotMenu() {
   const [cacheChat, setCacheChat] = useState<number | null>(null);
   const [reaction, setReaction] = useState("");
   const [effect, setEffect] = useState("");
+  const [restartRow, setRestartRow] = useState(false);
   const [persistent, setPersistent] = useState(false);
   const [menuMode, setMenuMode] = useState("reply");
   const [busy, run] = useAction();
@@ -309,6 +310,7 @@ export function BotMenu() {
     setGuides((values.connection_guides as Guide[]) ?? []);
     setReaction(String(values.start_reaction ?? ""));
     setEffect(String(values.start_effect ?? ""));
+    setRestartRow(Boolean(values.keyboard_restart));
     setPersistent(Boolean(values.keyboard_persistent));
     setMenuMode((values.menu_mode as string) || "reply");
   }, [data, values]);
@@ -316,6 +318,7 @@ export function BotMenu() {
   const dirty = useMemo(() => {
     if (!data) return false;
     if (reaction !== (values.start_reaction ?? "") || effect !== (values.start_effect ?? "") ||
+      restartRow !== Boolean(values.keyboard_restart) ||
       persistent !== Boolean(values.keyboard_persistent)) return true;
     const savedLayout = (values.menu_layout as Layout | undefined);
     const baseLayout = savedLayout && savedLayout.length ? savedLayout : DEFAULT_LAYOUT;
@@ -333,7 +336,7 @@ export function BotMenu() {
         menuMode: (values.menu_mode as string) || "reply",
       })
     );
-  }, [data, values, layout, styles, help, apps, cacheChat, guides, menuMode, reaction, effect, persistent]);
+  }, [data, values, layout, styles, help, apps, cacheChat, guides, menuMode, reaction, effect, restartRow, persistent]);
 
   useEffect(() => {
     if (!dirty) return;
@@ -363,6 +366,7 @@ export function BotMenu() {
               menu_mode: menuMode,
               start_reaction: reaction,
               start_effect: effect,
+              keyboard_restart: restartRow,
               keyboard_persistent: persistent,
             },
           },
@@ -421,6 +425,8 @@ export function BotMenu() {
                     </Select>}
                   </Field>
                 ))}
+                <label><input type="checkbox" checked={restartRow} disabled={!writable}
+                  onChange={e => setRestartRow(e.target.checked)} /> {t("setting_keyboard_restart")}</label>
                 <label><input type="checkbox" checked={persistent} disabled={!writable}
                   onChange={e => setPersistent(e.target.checked)} /> {t("setting_keyboard_persistent")}</label>
               </div>
