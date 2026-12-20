@@ -16,6 +16,14 @@ const policy = (percent=10, days=2) => ({warn_remaining_percent:percent,warn_day
 const build = (items, p, history=[]) => alerts.buildAlerts(items, history, t, "en", p);
 // Alert ids carry their service period after "@" (SEC-F28); these cases compare the kind.
 const ids = items => items.map(x => x.id.split("@")[0]);
+test("per-service mute leaves other services and expiry warnings alone", () => {
+ const muted = service({volume_muted:true, used_bytes:99});
+ assert.equal(alerts.lowVolumeWarning(muted, policy()), false);
+ assert.equal(alerts.lowVolumeWarning(service({used_bytes:99}), policy()), true);
+ assert.deepEqual(ids(build([muted], policy())), []);
+ assert.equal(build([muted], policy(10,4)).length, 1);
+});
+
 const cases = JSON.parse(readFileSync(new URL("../../tests/fixtures/alert_policy_cases.json", import.meta.url), "utf8"));
 for (const item of cases) test(`shared threshold case: ${item.name}`, () => {
  assert.equal(typeof alerts.lowVolumeWarning, "function", "shared policy helper is implemented");
@@ -114,12 +122,4 @@ test("warn_time_percent triggers expiring warning when warn_days is 0 and fails 
   const sOk = service({used_bytes: 0, plan_days: 30, expire_at: new Date(NOW + 10 * 86400000).toISOString()});
   assert.deepEqual(ids(build([sWarn], p)), ["s7-expiring"]);
   assert.deepEqual(build([sOk], p), []);
-});
-
-test("per-service mute leaves other services and expiry warnings alone", () => {
- const muted = service({volume_muted:true, used_bytes:99});
- assert.equal(alerts.lowVolumeWarning(muted, policy()), false);
- assert.equal(alerts.lowVolumeWarning(service({used_bytes:99}), policy()), true);
- assert.deepEqual(ids(build([muted], policy())), []);
- assert.equal(build([muted], policy(10,4)).length, 1);
 });
