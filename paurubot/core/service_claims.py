@@ -71,9 +71,33 @@ async def _panels(session: AsyncSession, shop_id: int) -> list[Panel]:
     return list(await session.scalars(stmt.order_by(Panel.id).limit(MAX_PANELS)))
 
 
+def allowed_owner(cfg: dict[str, Any], user: PanelUser) -> bool:
+    owners = {v.strip() for v in cfg.get("service_import_owners", "").split(",") if v.strip()}
+    return not owners or user.owner in owners
+
+
+def allowed_names(cfg: dict[str, Any], text: str) -> list[str]:
+    paths = {v.strip().rstrip("/") for v in cfg.get("service_import_paths", "").split(",") if v.strip()}
+    try:
+        if not paths or "://" not in text:
+            return candidates(text)
+        link = urlparse(text.strip())
+        if link.scheme not in ("http", "https") or not link.hostname:
+            return []
+        for path in paths:
+            if link.path.startswith(path + "/"):
+                suffix = link.path[len(path) + 1 :].rstrip("/")
+                if _NAME.fullmatch(suffix):
+                    return [suffix]
+    except ValueError:
+        return []
+    return []
+
+
 async def find(session: AsyncSession, shop_id: int, text: str) -> tuple[Panel, PanelUser] | None:
     """The first panel user of this shop that the text names."""
-    names = candidates(text)
+    cfg = await shop_settings.load(session, shop_id)
+    names = allowed_names(cfg, text)
     if not names:
         return None
     for panel in await _panels(session, shop_id):
@@ -87,7 +111,7 @@ async def find(session: AsyncSession, shop_id: int, text: str) -> tuple[Panel, P
             except PanelError:
                 log.info("panel %s could not look up a claimed user", panel.id)
                 break
-            if user is not None:
+            if user is not None and allowed_owner(cfg, user):
                 return panel, user
     return None
 
@@ -198,7 +222,7 @@ async def decide(session: AsyncSession, row: ServiceClaim, approve: bool, actor:
         user = await (await driver_for(panel)).get_user(PanelRef(row.panel_username))
     except PanelError as exc:
         raise ClaimError("import_panel_error") from exc
-    if user is None:
+    if user is None or not allowed_owner(await shop_settings.load(session, row.shop_id), user):
         raise ClaimError("import_not_found")
     row.decided_at, row.decided_by = utcnow(), actor[:128]
     service = _service(customer, panel, user)

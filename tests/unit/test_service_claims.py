@@ -118,7 +118,7 @@ async def test_trial_age_and_claim_limit(session, env) -> None:  # type: ignore[
 
     customer = env["customer"]
     await shop_settings.set_many(
-        session, env["shop"].id, {"trial_min_age_hours": 12, "service_import_limit": 1}
+        session, env["shop"].id, {"trial_min_account_minutes": 720, "service_import_limit": 1}
     )
     assert await trials.eligibility(session, customer) == "trial_too_new"
     customer.created_at -= timedelta(days=1)
@@ -132,3 +132,15 @@ async def test_trial_age_and_claim_limit(session, env) -> None:  # type: ignore[
     assert (await service_claims.claim(session, customer, "old_two")).service
     with pytest.raises(service_claims.ClaimError, match="import_limit_reached"):
         await service_claims.claim(session, customer, "old_one")
+
+
+def test_import_paths_and_owners() -> None:
+    from paurubot.panels.base import PanelUser
+
+    cfg = {"service_import_paths": "/sub,/clients/link", "service_import_owners": "admin1,admin2"}
+    assert service_claims.allowed_names(cfg, "https://example.com/clients/link/test1?x=1") == ["test1"]
+    assert service_claims.allowed_names(cfg, "https://example.com/sub2/test1") == []
+    assert service_claims.allowed_names(cfg, "@test1") == ["test1"]
+    assert not service_claims.allowed_owner(cfg, PanelUser("test1"))
+    assert service_claims.allowed_owner(cfg, PanelUser("test1", owner="admin1"))
+    assert not service_claims.allowed_owner(cfg, PanelUser("test1", owner="admin11"))

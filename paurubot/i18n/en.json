@@ -313,7 +313,6 @@
   "topup_choose_method": "Choose a payment method:",
   "topup_choose_method_for": "Payment method for {amount} Toman:",
   "trial_already_used": "You've already used your free trial.",
-  "trial_too_new": "You have not been a member long enough for a free trial.",
   "import_limit_reached": "You have reached the service import limit.",
   "import_hide": "Hide this option",
   "import_hidden": "Import hidden. Use /show_import to restore it.",

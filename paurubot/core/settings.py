@@ -46,7 +46,6 @@ SPECS: dict[str, Spec] = {
     "light_mode": Spec(bool, False, "general"),
     "cron_overrides": Spec(dict, {}, "general"),
     # trial (CAT-04)
-    "trial_min_age_hours": Spec(int, 0, "trial"),
     "trial_enabled": Spec(bool, True, "trial"),
     "trial_panel_id": Spec(int, None, "trial"),
     # Panels that offer trials; empty falls back to trial_panel_id, or all allowed panels.
@@ -311,6 +310,8 @@ SPECS: dict[str, Spec] = {
     "max_active_services": Spec(int, 0, "services"),
     # Customers add a service they already have on the shop's panels; at once when the panel
     # user's note names them (auto), else after staff approve.
+    "service_import_paths": Spec(str, "", "services"),
+    "service_import_owners": Spec(str, "", "services"),
     "service_import_limit": Spec(int, 0, "services"),
     "service_import_first": Spec(bool, False, "services"),
     "service_import_enabled": Spec(bool, False, "services"),
@@ -671,8 +672,20 @@ def _check(key: str, value: Any) -> None:
         isinstance(item, int) and not isinstance(item, bool) and item > 0 for item in value
     ):
         raise SettingError("trial_panel_ids_invalid")
-    if key == "trial_min_age_hours" and not 0 <= value <= 87600:
-        raise SettingError("trial_age_invalid")
+    if key in {"service_import_paths", "service_import_owners"} and value.strip():
+        import re
+
+        pattern = (
+            r"/[a-zA-Z0-9._~-]+(?:/[a-zA-Z0-9._~-]+)*/?"
+            if key == "service_import_paths"
+            else r"[a-zA-Z0-9_.@-]+"
+        )
+        parts = [v.strip() for v in value.split(",")]
+        if len(parts) > 100 or any(
+            len(v) > 128 or not re.fullmatch(pattern, v) or any(x in (".", "..") for x in v.split("/"))
+            for v in parts
+        ):
+            raise SettingError("import_filter_invalid")
     if key == "service_import_limit" and not 0 <= value <= 1000000:
         raise SettingError("import_limit_invalid")
     if key == "service_import_panel_ids" and not all(
