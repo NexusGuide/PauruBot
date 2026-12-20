@@ -955,11 +955,17 @@ async def auto_renew_notice(session: AsyncSession, job: queue.Claimed) -> None:
     t = await _texts(session, customer)
     name = esc(service.label or service.panel_username)
     if job.payload.get("reason") == auto_renew.SHORT:
+        from paurubot.ledger.accounts import wallet_balance
+
+        required = int(job.payload.get("required") or 0)
+        balance = await wallet_balance(session, service.shop_id, customer.id)
+        if required <= balance or not (service.auto_renew or {}).get("short"):
+            return
         text = t(
             "auto_renew_short",
             name=name,
             required=money(int(job.payload.get("required") or 0)),
-            balance=money(int(job.payload.get("balance") or 0)),
+            balance=money(balance),
         )
     else:
         text = t("auto_renew_stopped", name=name)
@@ -972,6 +978,22 @@ async def auto_renew_notice(session: AsyncSession, job: queue.Claimed) -> None:
             ]
         ]
     )
+    if job.payload.get("reason") == auto_renew.SHORT:
+        from paurubot.bot.callbacks import Wallet
+        from paurubot.payments.engine import topup_bounds
+
+        minimum, maximum = await topup_bounds(session, customer)
+        deficit = required - balance
+        amount = ((max(minimum, deficit) + 999) // 1000) * 1000
+        if 0 < deficit and amount <= maximum:
+            markup.inline_keyboard.append(
+                [
+                    InlineKeyboardButton(
+                        text=t("btn_renew_deficit", amount=money(amount)),
+                        callback_data=Wallet(action="amount", amount=amount).pack(),
+                    )
+                ]
+            )
     await _to_customer(session, customer, text, reply_markup=markup)
 
     async def ar_report() -> None:

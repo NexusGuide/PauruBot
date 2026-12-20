@@ -261,6 +261,7 @@ SPECS: dict[str, Spec] = {
     # Telegram updates handled at once; 0 keeps BOT_UPDATE_CONCURRENCY (takes effect on restart).
     "worker_update_concurrency": Spec(int, 0, "general"),
     # service lifecycle
+    "auto_renew_lead_hours": Spec(int, 1, "services"),
     "renew_resets_usage": Spec(bool, True, "services"),
     "renew_mode": Spec(str, "", "services"),  # "" follows renew_resets_usage (SVC-13)
     "warn_remaining_percent": Spec(int, 10, "services"),
@@ -605,6 +606,8 @@ def _check(key: str, value: Any) -> None:
         url = str(value).strip()
         if len(url) > 500 or not url.startswith("https://"):
             raise SettingError("qr_background_url_invalid")
+    if key == "auto_renew_lead_hours" and not 0 <= value <= 72:
+        raise SettingError("auto_renew_lead_invalid")
     if key == "ticket_auto_close_days" and not 0 <= value <= 365:
         raise SettingError("ticket_auto_close_days_invalid")
     if key == "catalog_discount_percent" and not 0 <= value <= 90:

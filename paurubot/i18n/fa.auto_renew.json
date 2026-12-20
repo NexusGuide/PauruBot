@@ -1,4 +1,5 @@
 {
+  "btn_renew_deficit": "شارژ کسری کیف پول {amount}",
   "btn_auto_renew": "🔁 تمدید خودکار",
   "btn_auto_renew_on": "🔁 تمدید خودکار: روشن",
   "btn_auto_renew_off": "🔁 تمدید خودکار: خاموش",
