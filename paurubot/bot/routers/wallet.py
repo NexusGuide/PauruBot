@@ -546,10 +546,43 @@ async def gift_code(
     staff: Any,
     state: FSMContext,
 ) -> None:
+    await redeem_code(message, session, customer, t, cfg, staff, state, message.text or "")
+
+
+@router.callback_query(F.data.regexp(r"^redeem:[A-Za-z0-9_-]{4,32}$"), F.message.chat.type == "private")
+async def redeem_link(
+    call: CallbackQuery,
+    session: AsyncSession,
+    customer: Customer,
+    t: Texts,
+    cfg: dict[str, Any],
+    staff: Any,
+    state: FSMContext,
+) -> None:
+    data = await state.get_data()
+    if data.get("gift_link_token") != (call.data or "")[7:] or not data.get("gift_link_code"):
+        await call.answer(t("gift_invalid"), show_alert=True)
+        return
+    await call.answer()
+    if isinstance(call.message, Message):
+        await state.clear()
+        await redeem_code(call.message, session, customer, t, cfg, staff, state, data["gift_link_code"])
+
+
+async def redeem_code(
+    message: Message,
+    session: AsyncSession,
+    customer: Customer,
+    t: Texts,
+    cfg: dict[str, Any],
+    staff: Any,
+    state: FSMContext,
+    code: str,
+) -> None:
     from paurubot.core import gifts
 
     try:
-        amount = await gifts.redeem(session, customer, message.text or "")
+        amount = await gifts.redeem(session, customer, code)
     except gifts.GiftError as exc:
         await session.rollback()
         await message.answer(t(exc.key))

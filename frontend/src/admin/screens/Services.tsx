@@ -123,6 +123,7 @@ function ServiceSheet({
   const [reason, setReason] = useState("");
   const [notify, setNotify] = useState(true);
   const [moveTo, setMoveTo] = useState("");
+  const renewal = useLoad<{renew_link?: string}>(can("services.read") ? `/api/admin/services/${service.id}` : null);
   const writable = can("services.write");
   const panels = useLoad<{ items: PanelRow[] }>(writable && can("panels.read") ? "/api/admin/panels" : null);
 
@@ -271,6 +272,12 @@ function ServiceSheet({
           )}
         </section>
 
+        {renewal.data?.renew_link && (
+          <section className="flex flex-col gap-1">
+            <p className="text-sm font-semibold">{t("renew_start_link")}</p>
+            <CopyText text={renewal.data.renew_link} short />
+          </section>
+        )}
         {(service.branded_url || service.subscription_url) && (
           <section className="flex flex-col gap-2 rounded-2xl p-1">
             {service.branded_url && (

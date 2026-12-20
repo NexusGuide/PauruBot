@@ -8,6 +8,7 @@ import {
   Badge,
   Button,
   Checkbox,
+  CopyText,
   Field,
   Input,
   Money,
@@ -443,6 +444,7 @@ function BulkCodeSheet({ onClose, onCreated }: { onClose: () => void; onCreated:
 }
 
 interface Gift {
+  start_link?: string;
   id: number;
   code: string;
   amount: number;
@@ -690,6 +692,7 @@ function GiftCodes() {
       render: (g) => (
         <span className="flex flex-wrap items-center gap-2">
           <span className="font-mono font-bold" dir="ltr">{g.code}</span>
+          {g.start_link && <CopyText text={g.start_link} short />}
           {!g.is_active && <Badge>{t("inactive")}</Badge>}
         </span>
       ),
