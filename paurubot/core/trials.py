@@ -46,6 +46,9 @@ async def eligibility(session: AsyncSession, customer: Customer) -> str | None:
     policy = await shop_settings.load(session, sale.parent_id) if sale is not None else cfg
     if not cfg["trial_enabled"] or not policy["trial_enabled"]:
         return "trial_disabled"
+    age = max(cfg.get("trial_min_age_hours", 0), policy.get("trial_min_age_hours", 0))
+    if age and customer.created_at > utcnow() - timedelta(hours=age):
+        return "trial_too_new"
     from paurubot.db.models.foxima import TestAccountUserOverride
 
     if await session.scalar(

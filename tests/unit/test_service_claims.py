@@ -109,3 +109,26 @@ async def test_only_the_panels_the_shop_allows(session, env) -> None:  # type: i
     assert missing.value.key == "import_not_found"
     await shop_settings.set_many(session, env["shop"].id, {"service_import_panel_ids": [env["panel"].id]})
     assert (await service_claims.claim(session, env["customer"], "allowed_only")).service is not None
+
+
+async def test_trial_age_and_claim_limit(session, env) -> None:  # type: ignore[no-untyped-def]
+    from datetime import timedelta
+
+    from paurubot.core import trials
+
+    customer = env["customer"]
+    await shop_settings.set_many(
+        session, env["shop"].id, {"trial_min_age_hours": 12, "service_import_limit": 1}
+    )
+    assert await trials.eligibility(session, customer) == "trial_too_new"
+    customer.created_at -= timedelta(days=1)
+    assert await trials.eligibility(session, customer) != "trial_too_new"
+    _panel_user(env["fake"], "old_one")
+    _panel_user(env["fake"], "old_two", note="tg:55501234")
+    row = (await service_claims.claim(session, customer, "old_one")).claim
+    with pytest.raises(service_claims.ClaimError, match="import_limit_reached"):
+        await service_claims.claim(session, customer, "old_two")
+    await service_claims.decide(session, row, False, "staff")
+    assert (await service_claims.claim(session, customer, "old_two")).service
+    with pytest.raises(service_claims.ClaimError, match="import_limit_reached"):
+        await service_claims.claim(session, customer, "old_one")

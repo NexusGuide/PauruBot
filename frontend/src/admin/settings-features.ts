@@ -46,7 +46,7 @@ export const FEATURES: Feature[] = [
   { key: "cleanup", keys: ["delete_expired_after_days", "delete_warn_days", "self_delete_enabled", "self_delete_refund_percent", "self_delete_require_approval", "ban_disables_services", "test_cleanup_days"] },
   {
     key: "sync",
-    keys: ["usage_sync_minutes", "capacity_warn_percent", "service_import_enabled", "service_import_auto", "service_import_panel_ids", "remnawave_loyalty_tags", "usage_coefficient"],
+    keys: ["usage_sync_minutes", "capacity_warn_percent", "service_import_enabled", "service_import_first", "service_import_limit", "service_import_auto", "service_import_panel_ids", "remnawave_loyalty_tags", "usage_coefficient"],
     groups: ["sync"],
   },
   {

@@ -71,6 +71,8 @@
   "err_receipt_too_large": "The image is too large.",
   "err_service_not_found": "Service not found.",
   "err_trial_already_used": "You've already used your free trial.",
+  "err_trial_too_new": "You have not been a member long enough for a free trial.",
+  "err_import_limit_reached": "You have reached the service import limit.",
   "err_trial_disabled": "Free trials aren't available.",
   "err_trial_needs_phone": "Share your phone number in the bot first.",
   "err_trial_not_renewable": "A trial can't be renewed; upgrade it instead.",
