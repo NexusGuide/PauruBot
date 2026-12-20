@@ -2105,8 +2105,9 @@ async def start_media_set(
     cfg: dict[str, Any],
     state: FSMContext,
 ) -> None:
-    media: dict[str, str] | None = None
-    if message.sticker:
+    from paurubot.bot.welcome import emoji_media
+    media = emoji_media(message)
+    if message.sticker and media is None:
         media = {"type": "sticker", "file_id": message.sticker.file_id}
     elif message.animation:
         media = {"type": "animation", "file_id": message.animation.file_id}

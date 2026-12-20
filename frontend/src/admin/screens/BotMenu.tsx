@@ -291,6 +291,9 @@ export function BotMenu() {
   const [apps, setApps] = useState<AppItem[]>([]);
   const [guides, setGuides] = useState<Guide[]>([]);
   const [cacheChat, setCacheChat] = useState<number | null>(null);
+  const [reaction, setReaction] = useState("");
+  const [effect, setEffect] = useState("");
+  const [persistent, setPersistent] = useState(false);
   const [menuMode, setMenuMode] = useState("reply");
   const [busy, run] = useAction();
   const writable = can("settings.write");
@@ -304,11 +307,16 @@ export function BotMenu() {
     setApps(((values.download_apps as AppItem[]) ?? []).map((a) => ({ ...a, repo: a.repo ?? "", pattern: a.pattern ?? "", store_url: a.store_url ?? "" })));
     setCacheChat((values.app_cache_chat_id as number | null) ?? null);
     setGuides((values.connection_guides as Guide[]) ?? []);
+    setReaction(String(values.start_reaction ?? ""));
+    setEffect(String(values.start_effect ?? ""));
+    setPersistent(Boolean(values.keyboard_persistent));
     setMenuMode((values.menu_mode as string) || "reply");
   }, [data, values]);
 
   const dirty = useMemo(() => {
     if (!data) return false;
+    if (reaction !== (values.start_reaction ?? "") || effect !== (values.start_effect ?? "") ||
+      persistent !== Boolean(values.keyboard_persistent)) return true;
     const savedLayout = (values.menu_layout as Layout | undefined);
     const baseLayout = savedLayout && savedLayout.length ? savedLayout : DEFAULT_LAYOUT;
     const baseHelp = ((values.help_items as HelpItem[]) ?? []).map((h) => ({ title: h.title, text: h.text ?? "", url: h.url ?? "" }));
@@ -325,7 +333,7 @@ export function BotMenu() {
         menuMode: (values.menu_mode as string) || "reply",
       })
     );
-  }, [data, values, layout, styles, help, apps, cacheChat, guides, menuMode]);
+  }, [data, values, layout, styles, help, apps, cacheChat, guides, menuMode, reaction, effect, persistent]);
 
   useEffect(() => {
     if (!dirty) return;
@@ -353,6 +361,9 @@ export function BotMenu() {
                 .map((g) => ({ ...g, media_url: g.media_url || undefined, link: g.link || undefined })),
               app_cache_chat_id: cacheChat,
               menu_mode: menuMode,
+              start_reaction: reaction,
+              start_effect: effect,
+              keyboard_persistent: persistent,
             },
           },
         }),
@@ -398,6 +409,20 @@ export function BotMenu() {
                     </Select>
                   )}
                 </Field>
+              </div>
+              <div className="mb-4 grid gap-3 sm:grid-cols-2">
+                {(["reaction", "effect"] as const).map(kind => (
+                  <Field key={kind} label={t("setting_start_" + kind)}>
+                    {id => <Select id={id} disabled={!writable} value={kind === "reaction" ? reaction : effect}
+                      onChange={e => (kind === "reaction" ? setReaction : setEffect)(e.target.value)}>
+                      <option value="">{t("welcome_off")}</option>
+                      {["🔥","👍","👎","❤️","🎉","💩",...(kind === "reaction" ? ["😍","👏","😁","🤩","💯","⚡"] : [])]
+                        .map(value => <option key={value} value={value}>{value}</option>)}
+                    </Select>}
+                  </Field>
+                ))}
+                <label><input type="checkbox" checked={persistent} disabled={!writable}
+                  onChange={e => setPersistent(e.target.checked)} /> {t("setting_keyboard_persistent")}</label>
               </div>
               <LayoutEditor layout={layout} styles={styles} onLayout={setLayout} onStyles={setStyles} />
             </Section>

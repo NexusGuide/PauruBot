@@ -390,3 +390,32 @@ async def test_connection_guides_per_device(session, env) -> None:  # type: igno
         await shop_settings.set_many(
             session, shop.id, {"connection_guides": [{"title": "x", "text": "y", "media_url": "http://bad"}]}
         )
+
+
+async def test_start_effect_reaction_and_emoji(session, env) -> None:  # type: ignore[no-untyped-def]
+    from aiogram.methods import SetMessageReaction
+
+    await shop_settings.set_many(
+        session,
+        env["shop"].id,
+        {
+            "start_effect": "🎉",
+            "start_reaction": "🔥",
+            "keyboard_persistent": True,
+            "start_media": {"type": "custom_emoji", "text": "🔥", "id": "12345"},
+        },
+    )
+    await session.commit()
+    await env["send"](message_update(UID, "/start"))
+    fake = env["fake"]
+    assert fake.last(SetMessageReaction).is_big
+    assert fake.last(SendMessage).message_effect_id == "5046509860389126442"
+    assert fake.last(SendMessage).reply_markup.is_persistent
+    media = next(c for c in fake.calls if isinstance(c, SendMessage) and c.text == "🔥")
+    assert media.entities[0].length == 2
+    assert media.entities[0].custom_emoji_id == "12345"
+
+
+def test_invalid_start_effect() -> None:
+    with pytest.raises(shop_settings.SettingError):
+        shop_settings._check("start_effect", "unknown")

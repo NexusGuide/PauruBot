@@ -265,7 +265,7 @@ def main_menu(
         return ReplyKeyboardRemove()
     # Not persistent: the phone's back button and the keyboard icon must be able to fold it away,
     # or it covers half the chat on small screens and nothing can close it.
-    return ReplyKeyboardMarkup(keyboard=rows, resize_keyboard=True)
+    return ReplyKeyboardMarkup(keyboard=rows, resize_keyboard=True, is_persistent=bool(cfg.get("keyboard_persistent")))
 
 
 def validate_help(value: Any) -> list[dict[str, str]]:

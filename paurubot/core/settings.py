@@ -345,6 +345,9 @@ SPECS: dict[str, Spec] = {
     "buy_banner_file_id": Spec(str, "", "appearance"),
     "menu_mode": Spec(str, "reply", "appearance"),  # reply | inline | miniapp (BOT-12)
     # Keep one home menu per chat: a new one deletes the previous (P3, after PGClockBot).
+    "start_reaction": Spec(str, "", "appearance"),
+    "start_effect": Spec(str, "", "appearance"),
+    "keyboard_persistent": Spec(bool, False, "appearance"),
     "menu_cleanup": Spec(bool, True, "appearance"),
     # Connection guides per device with a picture or video (ClockBot parity):
     # [{"title", "text", "media_url"?, "media_type": photo|video, "link"?}]
@@ -580,6 +583,10 @@ def _check(key: str, value: Any) -> None:
     """Values a type alone cannot rule out."""
     if value is None:
         return
+    if key == "start_effect" and value not in ("", "🔥", "👍", "👎", "❤️", "🎉", "💩"):
+        raise SettingError("start_effect_invalid")
+    if key == "start_reaction" and value not in ("", "🔥", "👍", "👎", "❤️", "🎉", "💩", "😍", "👏", "😁", "🤩", "💯", "⚡"):
+        raise SettingError("start_reaction_invalid")
     if key == "bulk_buy_tiers" and not all(
         isinstance(tier, dict)
         and isinstance(tier.get("min"), int)
