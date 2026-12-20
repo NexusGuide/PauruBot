@@ -54,6 +54,20 @@ async def env(session):  # type: ignore[no-untyped-def]
     premium_emoji.forget()
 
 
+async def test_private_qr(env) -> None:  # type: ignore[no-untyped-def]
+    send, fake = env["send"], env["fake"]
+    await send(message_update(UID, "/start"))
+    await send(message_update(UID, "/advanced"))
+    assert fake.last(SendMessage).text == FA("advanced_menu")
+    await send(callback_update(UID, "advanced:qr"))
+    await send(message_update(UID, "x" * 513))
+    assert fake.last(SendMessage).text == FA("qr_prompt_text")
+    await send(message_update(UID, "a" * 512))
+    assert fake.last(SendPhoto).caption == FA("advanced_menu")
+    await send(message_update(UID, "/qr hello"))
+    assert fake.last(SendPhoto).reply_markup
+
+
 def test_premium_emoji_text_rewrite() -> None:
     mapping = premium_emoji.clean_map({"🔥": "5368324170671202286", "<b>": "1", "😀": "nope"})
     assert mapping == {"🔥": "5368324170671202286"}

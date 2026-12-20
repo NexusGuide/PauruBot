@@ -5,9 +5,16 @@ from __future__ import annotations
 from typing import Any
 
 from aiogram import Bot, F, Router
-from aiogram.filters import Command
+from aiogram.filters import Command, CommandObject
 from aiogram.fsm.context import FSMContext
-from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, Message
+from aiogram.fsm.state import State, StatesGroup
+from aiogram.types import (
+    BufferedInputFile,
+    CallbackQuery,
+    InlineKeyboardButton,
+    InlineKeyboardMarkup,
+    Message,
+)
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -39,6 +46,70 @@ def marketing_keyboard(t: Texts, opt_out: bool) -> InlineKeyboardMarkup:
             ]
         ]
     )
+
+
+class Advanced(StatesGroup):
+    text = State()
+
+
+def advanced_keyboard(t: Texts, customer: Customer) -> InlineKeyboardMarkup:
+    kb = InlineKeyboardBuilder()
+    kb.button(text=t("qr_create_text"), callback_data="advanced:qr")
+    kb.attach(InlineKeyboardBuilder.from_markup(marketing_keyboard(t, customer.marketing_opt_out)))
+    kb.button(text=t("btn_back"), callback_data=Nav(to="home"))
+    kb.adjust(1)
+    return kb.as_markup()
+
+
+@router.message(Command("advanced"), F.chat.type == "private")
+async def advanced_menu(message: Message, state: FSMContext, t: Texts, customer: Customer) -> None:
+    await state.clear()
+    await message.answer(t("advanced_menu"), reply_markup=advanced_keyboard(t, customer))
+
+
+@router.callback_query(F.data == "advanced:qr", F.message.chat.type == "private")
+async def qr_prompt(call: CallbackQuery, state: FSMContext, t: Texts) -> None:
+    await call.answer()
+    if isinstance(call.message, Message):
+        await state.clear()
+        await state.set_state(Advanced.text)
+        await call.message.answer(t("qr_prompt_text"))
+
+
+@router.message(Command("qr"), F.chat.type == "private")
+async def qr_command(
+    message: Message, state: FSMContext, t: Texts, customer: Customer, command: CommandObject
+) -> None:
+    await state.clear()
+    await state.set_state(Advanced.text)
+    await render_text_qr(message, state, t, customer, command.args)
+
+
+@router.message(Advanced.text, F.chat.type == "private", ~F.text.startswith("/"))
+async def qr_input(message: Message, state: FSMContext, t: Texts, customer: Customer) -> None:
+    await render_text_qr(message, state, t, customer, message.text)
+
+
+async def render_text_qr(
+    message: Message, state: FSMContext, t: Texts, customer: Customer, text: str | None
+) -> None:
+    from asyncio import to_thread
+
+    from paurubot.bot.views import qr_png
+
+    if not text or not text.strip() or len(text) > 512:
+        await message.answer(t("qr_prompt_text"))
+        return
+    png = await to_thread(qr_png, text)
+    if not png:
+        await message.answer(t("qr_prompt_text"))
+        return
+    await message.answer_photo(
+        BufferedInputFile(png, filename="qr.png"),
+        caption=t("advanced_menu"),
+        reply_markup=advanced_keyboard(t, customer),
+    )
+    await state.clear()
 
 
 def marketing_text(t: Texts, opt_out: bool) -> str:
