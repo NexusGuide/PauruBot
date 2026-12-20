@@ -1,12 +1,14 @@
 """Run in tests/unit with the project's isolated test DB and Redis."""
+
 from datetime import timedelta
 from types import SimpleNamespace
+
+from paurubot.api.routes.webapp import history
 from paurubot.core.reports import funnel
 from paurubot.db.base import utcnow
 from paurubot.db.models import Order, OrderKind, OrderStatus
 from paurubot.ledger import wallet
 from paurubot.ledger.posting import reverse
-from paurubot.api.routes.webapp import history
 from tests import factories
 
 
@@ -16,9 +18,16 @@ async def test_even_median(session):
     for days in (1, 9):
         person = await factories.customer(session, shop)
         person.created_at = now - timedelta(days=10)
-        session.add(Order(shop_id=shop.id, customer_id=person.id, kind=OrderKind.PURCHASE,
-                          status=OrderStatus.COMPLETED, amount=50000,
-                          completed_at=person.created_at + timedelta(days=days)))
+        session.add(
+            Order(
+                shop_id=shop.id,
+                customer_id=person.id,
+                kind=OrderKind.PURCHASE,
+                status=OrderStatus.COMPLETED,
+                amount=50000,
+                completed_at=person.created_at + timedelta(days=days),
+            )
+        )
     await session.flush()
     result = await funnel(session, shop.id, now - timedelta(days=11), now)
     assert result["days_to_first"] == 5

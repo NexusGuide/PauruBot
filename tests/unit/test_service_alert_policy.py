@@ -101,7 +101,7 @@ async def test_worker_uses_the_same_threshold_cases_as_the_miniapp(monkeypatch, 
         assert call.args[3]["service_id"] == 7
     if "expiring" in result:
         payload = next(c.args[3] for c in enqueue.await_args_list if c.args[3]["alert"] == "expiring")
-        assert payload["days"] == max(1, int(case["seconds"] // 86400) + 1)
+        assert payload["days"] == max(1, (case["seconds"] + 86399) // 86400)
 
 
 @pytest.mark.asyncio

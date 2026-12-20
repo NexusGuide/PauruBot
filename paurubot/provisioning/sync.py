@@ -9,8 +9,6 @@ deleted while it has an open order.
 
 from __future__ import annotations
 
-import math
-
 import asyncio
 import logging
 import math

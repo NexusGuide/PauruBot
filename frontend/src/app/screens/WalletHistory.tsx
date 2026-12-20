@@ -22,7 +22,7 @@ export function WalletHistory() {
     setBusy(true);
     setFailure(null);
     try {
-      const page = await api.history(items[items.length - 1].id);
+      const page = await api.history(items[items.length - 1]!.id);
       setOlder(previous => [...previous, ...page.items]);
       setDone(page.items.length < 20);
     } catch (reason) {

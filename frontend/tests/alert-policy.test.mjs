@@ -34,9 +34,9 @@ test("missing policy suppresses predictive warnings but preserves terminal and w
  assert.deepEqual(ids(items),["s8-data","s9-expired","w33"]);
  assert.equal(items.find(x=>x.id==="w33").href,"/wallet");
 });
-test("expiry warning uses seconds, inclusive threshold and the existing worker day label", () => {
+test("expiry warning uses seconds, inclusive threshold and rounds up partial days only", () => {
  const s=service({used_bytes:0,expire_at:new Date(NOW+2*86400000).toISOString()});
- assert.match(build([s],policy())[0].body,/"days":"3"/);
+ assert.match(build([s],policy())[0].body,/"days":"2"/);
  assert.deepEqual(build([{...s,expire_at:new Date(NOW+2*86400000+1).toISOString()}],policy()),[]);
 });
 test("invalid or unlimited expiry cannot fabricate a warning", () => {
@@ -100,6 +100,8 @@ test("read state is stored per customer, never in the shared legacy key", () => 
   assert.equal(alerts.readAlertIds(11).size, 0, "the old shared list is not inherited");
   alerts.markAlertsRead(11, ["s7-data@x"]);
   assert.deepEqual([...alerts.readAlertIds(11)], ["s7-data@x"]);
+  alerts.markAlertsRead(11, Array.from({length:301}, (_,i)=>String(i)));
+  assert.equal(alerts.readAlertIds(11).size,302);
   assert.equal(alerts.readAlertIds(12).size, 0, "another customer (account or shop) keeps its own");
   assert.equal(store.has("pauru.alerts.read"), false, "the shared legacy key is removed");
  } finally {
@@ -116,9 +118,9 @@ test("warn_time_percent triggers expiring warning when warn_days is 0 and fails 
   assert.deepEqual(build([sOk], p), []);
 });
 
-test("expiry at exactly 48 hours says two days", () => {
-  const [alert] = build([service({expire_at:new Date(NOW+2*86400000).toISOString()})], policy());
-  assert.match(alert.body, /"days":"2"/);
+test("one second beyond 48 hours says three days", () => {
+  const [alert] = build([service({expire_at:new Date(NOW+2*86400000+1000).toISOString()})], policy(10,3));
+  assert.match(alert.body, /"days":"3"/);
 });
 test("a reversed top-up cannot announce a credit and transfers show direction", () => {
   const items = build([], policy(), [

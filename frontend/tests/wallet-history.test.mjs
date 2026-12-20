@@ -68,3 +68,19 @@ behavior("an obsolete read cannot replace a later retry result", async () => {
   old.resolve({ items: ["obsolete"] }); await tick(); result = h.render(component);
   assert.deepEqual(result.data, { items: [] }); h.unmount();
 });
+behavior("older entries append with the last visible cursor", async () => {
+  const cursors = [];
+  const h = setup(async before => {
+    cursors.push(before);
+    return {items:Array.from({length:before ? 1 : 20}, (_, i) => ({
+      id:(before ?? 22)-1-i, amount:1, kind:"topup", created_at:"2026-01-01"
+    }))};
+  });
+  h.render(); await tick();
+  await nodes(h.render(),n=>n.props.children==="older_transactions")[0].props.onClick();
+  const tree=h.render();
+  assert.deepEqual(cursors,[undefined,2]);
+  assert.equal(nodes(tree,n=>n.key===1).length,1);
+  assert.equal(nodes(tree,n=>n.props.children==="older_transactions").length,0);
+  h.unmount();
+});
