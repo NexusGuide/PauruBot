@@ -414,7 +414,7 @@ export function BotMenu() {
                   )}
                 </Field>
               </div>
-              <div className="mb-4 grid gap-3 sm:grid-cols-2">
+              <div className="mb-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
                 {(["reaction", "effect"] as const).map(kind => (
                   <Field key={kind} label={t("setting_start_" + kind)}>
                     {id => <Select id={id} disabled={!writable} value={kind === "reaction" ? reaction : effect}
