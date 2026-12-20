@@ -1991,6 +1991,7 @@ def _look_kb(t: Texts, cfg: dict[str, Any]) -> InlineKeyboardMarkup:
         callback_data=Admin(section="look", action="emoji_toggle"),
     )
     kb.button(text=t("adm_look_emoji_add"), callback_data=Admin(section="look", action="emoji_add"))
+    kb.button(text=t("pack_browse"), callback_data=Admin(section="pack", action="ask"))
     kb.button(text=t("adm_look_emoji_clear"), callback_data=Admin(section="look", action="emoji_clear"))
     kb.button(text=t("adm_look_start_set"), callback_data=Admin(section="look", action="start_set"))
     kb.button(text=t("adm_look_start_clear"), callback_data=Admin(section="look", action="start_clear"))
@@ -1998,7 +1999,7 @@ def _look_kb(t: Texts, cfg: dict[str, Any]) -> InlineKeyboardMarkup:
     kb.button(text=t("adm_look_banner_clear"), callback_data=Admin(section="look", action="banner_clear"))
     kb.button(text=t("adm_look_menu"), callback_data=Admin(section="look", action="menu"))
     kb.button(text=t("btn_back"), callback_data=Admin(section="home"))
-    kb.adjust(1, 2, 2, 2, 1, 1)
+    kb.adjust(1, 2, 1, 2, 2, 1, 1)
     return kb.as_markup()
 
 
@@ -2178,3 +2179,53 @@ async def service_note_save(
     await session.commit()
     await message.answer(t("adm_saved"), reply_markup=menu(t, cfg, staff))
     await message.answer(service_text(t, service), reply_markup=service_kb(t, service, staff))
+
+
+@router.callback_query(Admin.filter(F.section == "pack"), StaffOnly("settings.write"))
+async def browse_pack(
+    call: CallbackQuery, callback_data: Admin, state: FSMContext, t: Texts, cfg: dict[str, Any]
+) -> None:
+    from paurubot.bot.emoji_packs import page
+
+    data = await state.get_data()
+    if callback_data.action == "page":
+        if data.get("pack_token") != callback_data.id or not data.get("pack_rows"):
+            await call.answer(t("pack_expired"), show_alert=True)
+            return
+        await call.answer()
+        await show(
+            call, *page(t, data["pack_title"], data["pack_rows"], callback_data.page, callback_data.id)
+        )
+        return
+    await call.answer()
+    await state.clear()
+    if callback_data.action == "back":
+        await show(call, _look_text(t, cfg), _look_kb(t, cfg))
+    elif isinstance(call.message, Message):
+        await state.set_state(AdminStates.emoji_pack)
+        await call.message.answer(t("pack_prompt"), reply_markup=keyboards.cancel(t))
+
+
+@router.message(AdminStates.emoji_pack, StaffOnly("settings.write"))
+async def read_pack(message: Message, state: FSMContext, t: Texts) -> None:
+    from aiogram.exceptions import TelegramAPIError
+
+    from paurubot.bot.emoji_packs import extract, pack_name, page
+
+    name = pack_name(message.text or "")
+    if not name or not message.bot:
+        await message.answer(t("pack_prompt"))
+        return
+    try:
+        pack = await message.bot.get_sticker_set(name=name)
+    except TelegramAPIError:
+        await message.answer(t("pack_failed"))
+        return
+    rows = extract(pack)
+    if not rows:
+        await message.answer(t("pack_wrong"))
+        return
+    token = secrets.randbits(32)
+    await state.clear()
+    await state.update_data(pack_rows=rows, pack_title=pack.title, pack_token=token)
+    await show(message, *page(t, pack.title, rows, 0, token))
