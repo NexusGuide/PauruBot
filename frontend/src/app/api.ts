@@ -130,6 +130,7 @@ export interface TicketList {
   next_before: number | null;
 }
 export interface TicketThreadData {
+  can_reopen?: boolean;
   files_enabled?: boolean;
   body_max?: number;
   ticket: Ticket;

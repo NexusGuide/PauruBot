@@ -115,7 +115,7 @@ async def upload(
     previous = await ticket_media.replayed(ctx.session, ticket, ctx.customer.id, request_key, digest)
     if previous is not None:
         return {"ticket": _ticket_view(ticket), "message_id": previous.id}
-    if ticket.status == TicketStatus.CLOSED:
+    if ticket.status == TicketStatus.CLOSED and not tickets.can_reopen(ticket, ctx.cfg):
         raise HTTPException(status_code=409, detail="ticket_closed")
     try:
         await tickets.check_submission(ctx.session, ctx.customer, ctx.cfg, size=len(data))
@@ -123,6 +123,10 @@ async def upload(
         raise HTTPException(status_code=400, detail=exc.key) from exc
     clean, mime, name = ticket_media.validate(bytes(data), mime)
     await ticket_media.quota(ctx.session, ticket, len(clean))
+    try:
+        await tickets.prepare_reply(ctx.session, ticket, ctx.cfg)
+    except tickets.TicketError as exc:
+        raise HTTPException(status_code=409, detail=exc.key) from exc
     message = await tickets.add_message(
         ctx.session,
         ticket,

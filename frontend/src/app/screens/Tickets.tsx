@@ -291,7 +291,7 @@ function Thread({ id, backTo }: { id: number; backTo: string }) {
   const replyIntent = useRef<{ body: string; key: string } | null>(null);
   const unavailable = saving || busy || mediaBusy;
   const run = async (action: "reply" | "close" | "older") => {
-    if (guard.current || unavailable || !data || (action === "reply" && (!text.trim() || ticket?.status === "closed"))) return;
+    if (guard.current || unavailable || !data || (action === "reply" && (!text.trim() || (ticket?.status === "closed" && !data.can_reopen)))) return;
     guard.current = true; setSaving(true); setWriteError(null);
     try {
       if (action === "older") {
@@ -385,7 +385,7 @@ function Thread({ id, backTo }: { id: number; backTo: string }) {
       </ol>
 
       {writeError && <p role="alert" className="app-note" data-tone="danger">{writeError}</p>}
-      {ticket?.status === "closed" ? (
+      {ticket?.status === "closed" && !data?.can_reopen ? (
         <p className="app-hint mx-auto mt-4 max-w-xs text-center text-sm">{t("tickets_closed_hint")}</p>
       ) : data && (
         <form
@@ -413,7 +413,7 @@ function Thread({ id, backTo }: { id: number; backTo: string }) {
           </button>
         </form>
       )}
-      {data && data.files_enabled !== false && ticket?.status !== "closed" && <TicketUpload key={id} id={id} disabled={saving || busy || confirmClose} onBusy={setMediaBusy} onSaved={() => { setOlder([]); setCursor(undefined); void reload(); }} />}
+      {data && data.files_enabled !== false && (ticket?.status !== "closed" || data.can_reopen) && <TicketUpload key={id} id={id} disabled={saving || busy || confirmClose} onBusy={setMediaBusy} onSaved={() => { setOlder([]); setCursor(undefined); void reload(); }} />}
       {saving && <p role="status" className="sr-only">{t("tickets_loading")}</p>}
     </Screen>
   );

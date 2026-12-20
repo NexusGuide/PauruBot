@@ -574,10 +574,11 @@ def departments_kb(t: Texts, items: Sequence[Any]) -> InlineKeyboardMarkup:
     return kb.as_markup()
 
 
-def ticket_kb(t: Texts, ticket_id: int, closed: bool) -> InlineKeyboardMarkup:
+def ticket_kb(t: Texts, ticket_id: int, closed: bool, *, can_reopen: bool = False) -> InlineKeyboardMarkup:
     kb = InlineKeyboardBuilder()
-    if not closed:
+    if not closed or can_reopen:
         kb.button(text=t("btn_ticket_reply"), callback_data=Ticket(action="reply", id=ticket_id))
+    if not closed:
         kb.button(text=t("btn_ticket_close"), callback_data=Ticket(action="close", id=ticket_id))
     kb.button(text=t("btn_back"), callback_data=Ticket(action="list"))
     kb.adjust(2)

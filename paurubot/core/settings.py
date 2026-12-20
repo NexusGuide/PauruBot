@@ -172,6 +172,7 @@ SPECS: dict[str, Spec] = {
     "ticket_open_limit": Spec(int, 3, "tickets"),
     "ticket_body_max": Spec(int, 4000, "tickets"),
     "ticket_message_limit": Spec(int, 0, "tickets"),
+    "ticket_reopen_days": Spec(int, 0, "tickets"),
     "ticket_window_minutes": Spec(int, 10, "tickets"),
     "ticket_files_enabled": Spec(bool, True, "tickets"),
     "ticket_file_mb": Spec(int, 4, "tickets"),
@@ -616,6 +617,7 @@ def _check(key: str, value: Any) -> None:
         "ticket_open_limit": (1, 50),
         "ticket_body_max": (100, 4000),
         "ticket_message_limit": (0, 100),
+        "ticket_reopen_days": (0, 90),
         "ticket_window_minutes": (1, 1440),
         "ticket_file_mb": (1, 4),
     }

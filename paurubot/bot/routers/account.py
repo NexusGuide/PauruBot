@@ -499,6 +499,8 @@ async def ticket_message(
             ticket = await _own_ticket(session, customer, int(data["ticket_id"]))
             if ticket is None:
                 raise tickets.TicketError("ticket_not_found")
+            await session.refresh(ticket, with_for_update=True)
+            await tickets.prepare_reply(session, ticket, cfg)
         else:
             ticket = await tickets.open_ticket(
                 session,
@@ -529,13 +531,18 @@ async def ticket_message(
 
 @router.callback_query(TicketCb.filter(F.action == "view"))
 async def ticket_view(
-    call: CallbackQuery, callback_data: TicketCb, session: AsyncSession, customer: Customer, t: Texts
+    call: CallbackQuery,
+    cfg: dict[str, Any],
+    callback_data: TicketCb,
+    session: AsyncSession,
+    customer: Customer,
+    t: Texts,
 ) -> None:
     ticket = await _own_ticket(session, customer, callback_data.id)
     if ticket is None:
         await call.answer(t("ticket_not_found"), show_alert=True)
         return
-    if ticket.status == TicketStatus.CLOSED:
+    if ticket.status == TicketStatus.CLOSED and not tickets.can_reopen(ticket, cfg):
         await call.answer(t("ticket_closed"), show_alert=True)
         return
     await call.answer()
@@ -552,7 +559,11 @@ async def ticket_view(
         body = esc(item.text or "") + (" 📎" if item.attachment_file_id else "")
         lines.append(f"<b>{who}</b> · {jdate(item.created_at, with_time=True)}\n{body}")
     await show(
-        call, "\n\n".join(lines)[-3900:], keyboards.ticket_kb(t, ticket.id, ticket.status.value == "closed")
+        call,
+        "\n\n".join(lines)[-3900:],
+        keyboards.ticket_kb(
+            t, ticket.id, ticket.status.value == "closed", can_reopen=tickets.can_reopen(ticket, cfg)
+        ),
     )
 
 

@@ -29,3 +29,25 @@ async def test_ticket_controls(session: Any) -> None:
         await tickets.check_submission(session, person, {"ticket_file_mb": 1}, size=1048577)
     with pytest.raises(settings.SettingError):
         settings._check("ticket_file_mb", 5)
+
+
+async def test_reopen_window(session: Any) -> None:
+    from datetime import timedelta
+
+    shop = await factories.shop(session)
+    person = await factories.customer(session, shop)
+    first = await tickets.open_ticket(session, person, "One")
+    await tickets.close(session, first)
+    with pytest.raises(tickets.TicketError, match="ticket_closed"):
+        await tickets.prepare_reply(session, first, {})
+    cfg = {"ticket_reopen_days": 1, "ticket_open_limit": 1}
+    second = await tickets.open_ticket(session, person, "Two")
+    with pytest.raises(tickets.TicketError, match="ticket_limit"):
+        await tickets.prepare_reply(session, first, cfg)
+    await tickets.close(session, second)
+    await tickets.prepare_reply(session, first, cfg)
+    assert first.closed_at is None
+    assert second.closed_at
+    second.closed_at -= timedelta(days=2)
+    await tickets.close(session, second)
+    assert not tickets.can_reopen(second, cfg)

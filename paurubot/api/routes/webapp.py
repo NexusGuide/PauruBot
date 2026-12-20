@@ -1503,6 +1503,7 @@ async def ticket_thread(
     return {
         "ticket": _ticket_view(ticket),
         "next_before": page[-1].id if len(rows) > 100 else None,
+        "can_reopen": tickets.can_reopen(ticket, ctx.cfg),
         "files_enabled": ctx.cfg.get("ticket_files_enabled", True),
         "body_max": ctx.cfg.get("ticket_body_max", 4000),
         "messages": [
@@ -1537,6 +1538,7 @@ async def ticket_answer(ticket_id: int, body: TicketReplyBody, ctx: WebApp) -> d
         return {"ticket": _ticket_view(ticket)}
     try:
         await tickets.check_submission(ctx.session, ctx.customer, ctx.cfg, text=body.text)
+        await tickets.prepare_reply(ctx.session, ticket, ctx.cfg)
         message = await tickets.add_message(
             ctx.session, ticket, author_type="customer", author_id=ctx.customer.id, text=body.text
         )

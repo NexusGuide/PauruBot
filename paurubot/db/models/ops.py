@@ -89,6 +89,7 @@ class Ticket(Base, UpdatedMixin):
     # ticket. An operator sets it after inspecting the thread.
     is_complaint: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     last_customer_at: Mapped[datetime | None] = mapped_column()
+    closed_at: Mapped[datetime | None] = mapped_column()
     last_staff_at: Mapped[datetime | None] = mapped_column()
 
 

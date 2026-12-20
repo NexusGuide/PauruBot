@@ -223,8 +223,10 @@ def next_priority(current: str) -> str:
 async def close(session: AsyncSession, ticket: Ticket) -> None:
     from paurubot import kv
 
+    if ticket.status == TicketStatus.CLOSED:
+        return
     ticket.status = TicketStatus.CLOSED
-    ticket.updated_at = utcnow()
+    ticket.closed_at = ticket.updated_at = utcnow()
     try:
         await kv.unmark(f"ticket_alerted:{ticket.id}")
     except Exception:
@@ -235,10 +237,37 @@ async def close(session: AsyncSession, ticket: Ticket) -> None:
 async def reopen(session: AsyncSession, ticket: Ticket) -> bool:
     if ticket.status != TicketStatus.CLOSED:
         return False
+    ticket.closed_at = None
     ticket.status = TicketStatus.OPEN
     ticket.updated_at = utcnow()
     await session.flush()
     return True
+
+
+def can_reopen(ticket: Ticket, cfg: dict[str, Any]) -> bool:
+    days = int(cfg.get("ticket_reopen_days", 0))
+    return (
+        ticket.status == TicketStatus.CLOSED
+        and 0 < days <= 90
+        and ticket.closed_at is not None
+        and utcnow() < ticket.closed_at + timedelta(days=days)
+    )
+
+
+async def prepare_reply(session: AsyncSession, ticket: Ticket, cfg: dict[str, Any]) -> None:
+    # Callers lock the customer, then the owned ticket, before checking the limit.
+    if ticket.status != TicketStatus.CLOSED:
+        return
+    if not can_reopen(ticket, cfg):
+        raise TicketError("ticket_closed")
+    count = await session.scalar(
+        select(func.count(Ticket.id)).where(
+            Ticket.customer_id == ticket.customer_id, Ticket.status != TicketStatus.CLOSED
+        )
+    )
+    if (count or 0) >= int(cfg.get("ticket_open_limit", MAX_OPEN_PER_CUSTOMER)):
+        raise TicketError("ticket_limit")
+    await reopen(session, ticket)
 
 
 async def auto_close(session: AsyncSession) -> int:

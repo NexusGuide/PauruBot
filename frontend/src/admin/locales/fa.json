@@ -1,5 +1,6 @@
 {
   "setting_ticket_intake": "پذیرش تیکت جدید",
+  "setting_ticket_reopen_days": "مهلت بازگشایی با پاسخ مشتری به روز (۰ خاموش، حداکثر ۹۰)",
   "setting_ticket_open_limit": "سقف تیکت باز هر مشتری (۱ تا ۵۰)",
   "setting_ticket_body_max": "سقف حروف پیام تیکت (۱۰۰ تا ۴۰۰۰)",
   "setting_ticket_message_limit": "سقف پیام هر مشتری در بازه (۰ خاموش، تا ۱۰۰)",
