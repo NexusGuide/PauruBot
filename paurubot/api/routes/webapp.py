@@ -153,6 +153,7 @@ async def _referral_rewards(session: Any, customer: Customer, cfg: dict[str, Any
 def _service_base(service: Service, cfg: dict[str, Any] | None = None) -> dict[str, Any]:
     return {
         "id": service.id,
+        "volume_muted": service.volume_muted,
         "label": service.label or service.panel_username,
         "username": service.panel_username,
         "status": service.status.value,
@@ -455,6 +456,16 @@ async def set_marketing(body: MarketingBody, ctx: WebApp) -> dict[str, Any]:
 class AlertPreferencesBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
     alerts_muted: StrictBool
+
+
+@router.post("/services/{service_id}/volume-alert")
+async def volume_alert(service_id: int, body: AlertPreferencesBody, ctx: WebApp) -> dict[str, Any]:
+    from paurubot.core.customer_preferences import set_volume_alert
+
+    service = await set_volume_alert(ctx.session, ctx.customer, service_id, body.alerts_muted)
+    if service is None:
+        raise HTTPException(status_code=404, detail="service_not_found")
+    return {"service": service_view(service, ctx.cfg)}
 
 
 @router.post("/me/alerts")

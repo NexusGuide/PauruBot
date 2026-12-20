@@ -424,6 +424,7 @@ export interface AccountList {
 }
 
 export interface Service {
+  volume_muted?: boolean;
   national_mode?: boolean;
   id: number;
   label: string;
@@ -751,6 +752,7 @@ export const api = {
   cancelService: (id: number, reason?: string) => post<{ refund: number; pending?: boolean; request_id?: number }>(`/services/${id}/cancel`, reason ? { reason } : {}),
   moveOptions: (id: number) =>
     get<{ price: number; targets: { location_id: number; title: string; flag: string | null }[] }>(`/services/${id}/move`),
+  volumeAlert: (id: number, muted: boolean) => post<{ service: Service }>(`/services/${id}/volume-alert`, { alerts_muted: muted }),
   rename: (id: number, label: string) => post<{ service: Service }>(`/services/${id}/rename`, { label }),
   trial: (panelId?: number) => post<{ order: Order }>("/trial", panelId ? { panel_id: panelId } : undefined),
   staffDashboard: () => get<StaffDashboard>("/staff/dashboard"),

@@ -109,6 +109,18 @@ class Service(Base, UpdatedMixin):
         return value
 
     @property
+    def volume_muted(self) -> bool:
+        return bool(self.customer_id and (self.alerts_sent or {}).get("_volume_muted_by") == self.customer_id)
+
+    def set_volume_muted(self, muted: bool) -> None:
+        alerts = dict(self.alerts_sent or {})
+        if muted:
+            alerts["_volume_muted_by"] = self.customer_id
+        else:
+            alerts.pop("_volume_muted_by", None)
+        self.alerts_sent = alerts
+
+    @property
     def remaining_bytes(self) -> int | None:
         if not self.data_limit:
             return None

@@ -115,3 +115,11 @@ test("warn_time_percent triggers expiring warning when warn_days is 0 and fails 
   assert.deepEqual(ids(build([sWarn], p)), ["s7-expiring"]);
   assert.deepEqual(build([sOk], p), []);
 });
+
+test("per-service mute leaves other services and expiry warnings alone", () => {
+ const muted = service({volume_muted:true, used_bytes:99});
+ assert.equal(alerts.lowVolumeWarning(muted, policy()), false);
+ assert.equal(alerts.lowVolumeWarning(service({used_bytes:99}), policy()), true);
+ assert.deepEqual(ids(build([muted], policy())), []);
+ assert.equal(build([muted], policy(10,4)).length, 1);
+});

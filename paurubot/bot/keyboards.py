@@ -386,6 +386,10 @@ def service_kb(
         kb.button(text=t("btn_move"), callback_data=Svc(action="move", id=sid))
     if can_change(service, "revoke"):
         kb.button(text=t("btn_revoke"), callback_data=Svc(action="revoke", id=sid))
+    kb.button(
+        text=t("volume_unmute" if service.volume_muted else "volume_mute"),
+        callback_data=Svc(action="volume_alert", id=sid, value=int(not service.volume_muted)),
+    )
     kb.button(text=t("btn_rename"), callback_data=Svc(action="rename", id=sid))
     kb.button(text=t("btn_report_problem"), callback_data=Svc(action="report", id=sid))
     if cancel and not service.is_trial:
