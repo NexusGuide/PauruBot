@@ -101,7 +101,7 @@ async def my_codes(call: CallbackQuery, session: AsyncSession, customer: Custome
     lines = [t("my_codes_title")]
     from paurubot.bot.rich_table import table
 
-    grid = [["کد تخفیف", "ارزش", "اعتبار"] if t.locale == "fa" else ["Code", "Value", "Expires"]]
+    grid = [[t("ui_code"), t("ui_value"), t("ui_expires")]]
     for code in codes:
         value = (
             f"{code.value}%"
@@ -247,7 +247,7 @@ async def history(
     lines = [t("history_header")]
     from paurubot.bot.rich_table import table
 
-    grid = [["گردش حساب", "تومان", "زمان"] if t.locale == "fa" else ["Transaction", "Toman", "Time"]]
+    grid = [[t("ui_transaction"), t("ui_toman"), t("ui_time")]]
     for entry, journal in rows:
         sign = "+" if entry.amount > 0 else "−"
         kind = journal.kind.split(":")[-1]
