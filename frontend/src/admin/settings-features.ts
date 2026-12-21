@@ -64,7 +64,7 @@ export const FEATURES: Feature[] = [
     ],
     groups: ["wallet"],
   },
-  { key: "card", keys: ["receipt_duplicate_block", "reject_reasons"], prefixes: ["card_"] },
+  { key: "card", keys: ["receipt_duplicate_block", "reviewed_receipt_cleanup", "reject_reasons"], prefixes: ["card_"] },
   { key: "gateways", keys: ["gateway_vpn_off_reminder"], groups: ["gateways"], prefixes: ["zarinpal_", "stars_", "nowpayments_", "plisio_"] },
   { key: "crypto", groups: ["crypto"] },
   { key: "referral", prefixes: ["referral_", "start_gift_"] },

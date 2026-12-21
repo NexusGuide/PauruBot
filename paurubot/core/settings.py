@@ -136,6 +136,7 @@ SPECS: dict[str, Spec] = {
     "zarinpal_sandbox": Spec(bool, False, "payments"),
     "stars_enabled": Spec(bool, False, "payments"),
     "stars_rate": Spec(int, 2_000, "payments"),
+    "reviewed_receipt_cleanup": Spec(bool, False, "payments"),
     "receipt_duplicate_block": Spec(bool, False, "payments"),
     "card_auto_approve": Spec(bool, False, "payments"),
     "card_auto_max_amount": Spec(int, 300_000, "payments"),

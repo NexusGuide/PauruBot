@@ -680,6 +680,7 @@ async def review_decided(session: AsyncSession, job: queue.Claimed) -> None:
     shop = await session.get(Shop, payment.shop_id)
     if key is None or customer is None or shop is None:
         return
+    cleanup = bool((await shop_settings.load(session, shop.id)).get("reviewed_receipt_cleanup"))
     given = job.payload.get("refs")
     refs = list(given) if isinstance(given, list) else await review_sync.take(payment.id)
     if not refs:
@@ -689,7 +690,7 @@ async def review_decided(session: AsyncSession, job: queue.Claimed) -> None:
     body = f"{receipt_caption(t, payment, customer)}\n\n{t(key, admin=who)}"
     skip = job.payload.get("skip")
     left = await review_sync.edit_all(
-        shop.id, refs, body, skip=(int(skip[0]), int(skip[1])) if skip else None
+        shop.id, refs, body, cleanup=cleanup, skip=(int(skip[0]), int(skip[1])) if skip else None
     )
     if left:
         if not isinstance(given, list):

@@ -2096,6 +2096,8 @@
   "setting_qr_caption_hint": "Optional caption sent with the QR photo. Supports {name}, {username}, {shop} and {link}. Leave blank for the default text.",
   "setting_qr_send_enabled": "Send the QR after delivery",
   "setting_qr_show_link": "Subscription link under the QR",
+  "setting_reviewed_receipt_cleanup": "Remove reviewed receipt messages",
+  "setting_reviewed_receipt_cleanup_hint": "Remove copies sent to reviewers and the receipt channel. If deletion is unavailable, show the decision on the message. Payment records are retained.",
   "setting_receipt_duplicate_block": "Block duplicate receipts",
   "setting_receipt_duplicate_block_hint": "When off, duplicates are only flagged.",
   "setting_referral_config_counts": "When an invite counts",
