@@ -32,8 +32,10 @@ Every route the server answers, with who may call it. Staff routes accept the ad
 | POST | `/api/admin/broadcasts/targeted` | `broadcast.send` | Create targeted broadcast |
 | POST | `/api/admin/broadcasts/test` | `broadcast.send` | Send test broadcast |
 | POST | `/api/admin/broadcasts/{broadcast_id}/cancel` | `broadcast.send` | Cancel broadcast |
+| GET | `/api/admin/broadcasts/{broadcast_id}/failures` | `broadcast.send` | Broadcast failures |
 | POST | `/api/admin/broadcasts/{broadcast_id}/pause` | `broadcast.send` | Pause broadcast |
 | POST | `/api/admin/broadcasts/{broadcast_id}/resume` | `broadcast.send` | Resume broadcast |
+| POST | `/api/admin/broadcasts/{broadcast_id}/retry` | `broadcast.send` | Retry broadcast |
 | DELETE | `/api/admin/broadcasts/{broadcast_id}` | `broadcast.send` | Delete broadcast |
 | GET | `/api/admin/broadcasts` | `broadcast.send` | List broadcasts |
 | POST | `/api/admin/broadcasts` | `broadcast.send` | Create broadcast |
