@@ -43,14 +43,14 @@ export function Checkout() {
   const [appliedCode, setAppliedCode] = useState<string | undefined>(params.get("draft_code") || undefined);
   const isPurchase = (params.get("kind") ?? "purchase") === "purchase";
   const [label, setLabel] = useState(() => params.get("draft_label") ?? (isPurchase ? randomName() : ""));
-  const [startAtLocal, setStartAtLocal] = useState(() => {
-    const raw = params.get("draft_start_at");
+  const localDate = (raw: string | null) => {
     if (!raw) return "";
     const dt = new Date(raw);
     if (Number.isNaN(dt.getTime())) return "";
     const pad = (n: number) => String(n).padStart(2, "0");
     return `${dt.getFullYear()}-${pad(dt.getMonth() + 1)}-${pad(dt.getDate())}T${pad(dt.getHours())}:${pad(dt.getMinutes())}`;
-  });
+  };
+  const [startAtLocal, setStartAtLocal] = useState(() => localDate(params.get("draft_start_at")));
   const gate = useRef(actionGate());
   const [retry, setRetry] = useState(0);
   const [busy, setBusy] = useState<string | null>(null);
@@ -267,7 +267,7 @@ export function Checkout() {
           <p className="app-hint mt-2 text-xs">{t("renew_start_at_hint")}</p>
           <p className="app-hint mt-2 text-xs">{t("fixed_start_help")}</p>
           {expiry && previewedOrderId === order.id && Date.parse(expiry) > Date.now() + 300000 && Date.parse(expiry) <= Date.now() + 365 * 86400000 && (
-            <Button tone="quiet" disabled={busy !== null} onClick={() => applyDraftEdit("start_at", expiry, true)}>{t("expiry_only")}</Button>
+            <Button tone="quiet" disabled={busy !== null} onClick={() => { setStartAtLocal(localDate(expiry)); void applyDraftEdit("start_at", expiry, true); }}>{t("expiry_only")}</Button>
           )}
           {params.get("fixed_start") === "1" && <p role="status">{t("fixed_start_active")}</p>}
           <div className="mt-3 flex flex-wrap gap-2">
