@@ -176,16 +176,12 @@ async def handle(
             .where(TrustChannel.shop_id == shop.id, TrustChannel.is_active.is_(True))
             .order_by(TrustChannel.id)
         )
-        lines = ["کانال‌های اعتماد فعال" if fa else "Active trust channels"]
+        lines = [t("post_common_active_trust_channels")]
         lines.extend(f"{c.id} · {c.title or c.chat_id}" for c in channels)
-        lines.append(
-            "به‌جای ID شماره کانال بالا را بنویسید. برای رسانه روی عکس، ویدیو یا فایل ریپلای کنید."
-            if fa
-            else "Replace ID with the channel number above. Reply to a photo, video or file for media."
-        )
+        lines.append(t("post_common_replace_id_with_the_channel_number_a"))
         for key, module in actions.items():
             lines.append(f"/post ID {key} " + module.HELP[0 if fa else 1])
-        lines.append("دکمه در خط جداگانه" if fa else "One button per line")
+        lines.append(t("post_common_one_button_per_line"))
         lines.append("+ label | https://example.org")
         page = ""
         for line in lines:
@@ -222,15 +218,9 @@ async def handle(
         )
         await session.commit()
     except ValueError:
-        result = "ورودی نامعتبر است. راهنما /post" if fa else "Invalid input. See /post"
+        result = t("post_common_invalid_input_see_post")
     except PermissionError:
-        result = (
-            "کانال فعال نیست یا دسترسی کافی نیست." if fa else "Inactive channel or insufficient permissions."
-        )
+        result = t("post_common_inactive_channel_or_insufficient_per")
     except TelegramAPIError:
-        result = (
-            "نتیجه قطعی نیست. پیش از تکرار، کانال را بررسی کنید."
-            if fa
-            else "Unconfirmed. Check the channel before retrying."
-        )
+        result = t("post_common_unconfirmed_check_the_channel_before")
     await message.answer(result, parse_mode=None)

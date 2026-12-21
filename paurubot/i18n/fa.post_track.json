@@ -1,0 +1,5 @@
+{
+  "post_track_message_id_tap_replacement_label_mes": "شماره پست و عنوان دکمهٔ جایگزین، یا tap و عنوان برای شمارش ضربه، یا شماره و stats برای گزارش",
+  "post_track_entry_button_installed": "دکمهٔ ورود ثبت شد.",
+  "post_track_taps_taps_purchases_purchased_entrie": "ضربه {taps} · خرید {purchased} · ورود {count} · یکتا {unique} · مشتری جدید {new}"
+}

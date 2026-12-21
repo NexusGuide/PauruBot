@@ -9,14 +9,15 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from paurubot.audit.log import Actor, record
 from paurubot.db.models import AuditLog, Customer, Order, OrderKind, OrderStatus, Shop, TrustChannel
+from paurubot.i18n import catalog
 
 from . import Post, markup, number
 
 router = Router(name="channel_entry")
 RIGHT = "can_edit_messages"
 HELP = (
-    "شماره پست و عنوان دکمهٔ جایگزین، یا tap و عنوان برای شمارش ضربه، یا شماره و stats برای گزارش",
-    "message_id [tap] replacement label | message_id stats",
+    catalog("fa")["post_track_message_id_tap_replacement_label_mes"],
+    catalog("en")["post_track_message_id_tap_replacement_label_mes"],
 )
 
 
@@ -181,9 +182,8 @@ async def run(ctx: Post, args: str) -> str:
             )
         )
         purchased = await sales(ctx, mid)
-        return ctx.tr(
-            f"ضربه {taps} · خرید {purchased} · ورود {count} · یکتا {unique} · مشتری جدید {new}",
-            f"Taps {taps} · Purchases {purchased} · Entries {count} · Unique {unique} · New customers {new}",
+        return catalog("fa" if ctx.fa else "en")["post_track_taps_taps_purchases_purchased_entrie"].format(
+            taps=taps, purchased=purchased, count=count, unique=unique, new=new
         )
     counted = title.startswith("tap ")
     if counted:
@@ -213,4 +213,4 @@ async def run(ctx: Post, args: str) -> str:
         entity_id=ctx.channel.id,
         after={"mid": mid, "code": code},
     )
-    return ctx.tr("دکمهٔ ورود ثبت شد.", "Entry button installed.")
+    return catalog("fa" if ctx.fa else "en")["post_track_entry_button_installed"]
