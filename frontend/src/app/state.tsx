@@ -70,7 +70,23 @@ export function AppProvider({ children }: { children: ReactNode }) {
       const profile = await api.me();
       if (revision.current !== initialRevision || reloadId.current !== requestId) return;
       setMe(profile);
-      applyBrand(profile.shop.brand?.accent ?? null, profile.shop.brand?.hex ?? null);
+      const brand = profile.shop.brand;
+      const theme = brand?.theme;
+      const root = document.documentElement;
+      if (theme) {
+        applyBrand(null);
+        root.dataset.shopTheme = "active";
+        root.style.setProperty("--shop-radius", theme.radius + "px");
+        root.style.setProperty("--shop-opacity", theme.opacity + "%");
+        for (const mode of ["light", "dark"] as const) {
+          const palette = theme[mode];
+          for (const [key, color] of Object.entries(palette)) root.style.setProperty(`--shop-${mode}-${key}`, color);
+          root.style.setProperty(`--shop-${mode}-ink`, inkFor(palette.accent));
+        }
+      } else {
+        delete root.dataset.shopTheme;
+        applyBrand(brand?.accent ?? null, brand?.hex ?? null);
+      }
       setError(null);
       setJoin(null);
       setGate(null);

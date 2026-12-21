@@ -358,3 +358,34 @@
 :root[data-app="miniapp"][data-theme="dark"][data-accent="teal"] { --accent: #4fc6bb; --accent-soft: #123532; --accent-gradient: linear-gradient(135deg, #85dad2 0%, #4fc6bb 55%, #37ada2 100%); --hero-bg: linear-gradient(130deg, #155a54 0%, #114a45 55%, #0d3b37 100%);  --color-firouzeh-50: #123532; --color-firouzeh-100: #184642; --color-firouzeh-500: #4fc6bb; --color-firouzeh-600: #4fc6bb; --color-firouzeh-700: #85dad2; }
 :root[data-app="miniapp"] .app-brand-logo { inline-size: 44px; block-size: 44px; flex: none; border-radius: 14px; object-fit: cover; box-shadow: var(--shadow-card); }
 :root[data-app="miniapp"] .app-brand-notice { padding: 12px 14px; border-radius: 16px; background: var(--accent-soft); color: var(--text); font-size: .88rem; line-height: 1.7; }
+
+:root[data-app="miniapp"][data-shop-theme="active"] {
+  --accent: var(--shop-light-accent);
+  --surface: var(--shop-light-surface);
+  --bg: var(--shop-light-bg);
+  --text: var(--shop-light-text);
+  --accent-ink: var(--shop-light-ink);
+  --line: color-mix(in srgb, var(--text) var(--shop-opacity), transparent);
+  --hint: color-mix(in srgb, var(--text) 75%, var(--surface));
+  --accent-soft: color-mix(in srgb, var(--accent) 12%, var(--surface));
+  --accent-gradient: linear-gradient(var(--accent), var(--accent));
+  --hero-bg: var(--accent-gradient);
+  --hero-ink: var(--accent-ink);
+}
+:root[data-app="miniapp"][data-shop-theme="active"][data-theme="dark"] {
+  --accent: var(--shop-dark-accent);
+  --surface: var(--shop-dark-surface);
+  --bg: var(--shop-dark-bg);
+  --text: var(--shop-dark-text);
+  --accent-ink: var(--shop-dark-ink);
+}
+@media (prefers-color-scheme: dark) {
+:root[data-app="miniapp"][data-shop-theme="active"]:not([data-theme="light"]) {
+  --accent: var(--shop-dark-accent);
+  --surface: var(--shop-dark-surface);
+  --bg: var(--shop-dark-bg);
+  --text: var(--shop-dark-text);
+  --accent-ink: var(--shop-dark-ink);
+}
+}
+:root[data-app="miniapp"][data-shop-theme="active"] :is(.app-card, .app-button, .rounded-2xl, .rounded-3xl) { border-radius: var(--shop-radius); }
