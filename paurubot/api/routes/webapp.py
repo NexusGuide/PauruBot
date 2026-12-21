@@ -1201,7 +1201,11 @@ async def service_usage(service_id: int, ctx: WebApp, days: int = Query(default=
 async def service_links(service_id: int, ctx: WebApp) -> dict[str, Any]:
     service = await _owned_service(ctx, service_id)
     assert service is not None
-    return {"links": await lifecycle.links(ctx.session, service)}
+    from paurubot.panels.config_links import telegram_proxy
+
+    links = await lifecycle.links(ctx.session, service)
+    proxies = {str(i): url for i, link in enumerate(links) if (url := telegram_proxy(link))}
+    return {"links": links, "telegram_proxies": proxies} if proxies else {"links": links}
 
 
 @router.post("/services/{service_id}/revoke")
