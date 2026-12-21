@@ -32,7 +32,7 @@ type TabId =
 const TABS: { id: TabId; labelFa: string; labelEn: string }[] = [
   { id: "panels", labelFa: "استثنای تست کاربران", labelEn: "Per-user trial overrides" },
   { id: "delivery", labelFa: "قوانین و قفسه‌های فایل", labelEn: "File rules & shelves" },
-  { id: "ux", labelFa: "مدیای بخش‌ها", labelEn: "Section media" },
+  { id: "ux", labelFa: "حساب و رسانه‌ها", labelEn: "Account & media" },
   { id: "security", labelFa: "قوانین کارت و متن‌های موقت", labelEn: "Card rules & temporary texts" },
   { id: "disputes", labelFa: "قطعی و دیسپیوت", labelEn: "Disputes" },
   { id: "logs", labelFa: "لاگ وب و اعتماد", labelEn: "Web Logs & Trust" },
@@ -538,6 +538,14 @@ export function Operations() {
 
       {tab === "ux" && (
         <div className="space-y-4">
+          {Array.isArray(cfg.account_keyboard_layout) && <Section
+            title={isFa ? "چیدمان حساب و کیف پول" : "Account and wallet layout"}
+            actions={<Button busy={saving} tone="primary" onClick={() => void saveKeys(["account_keyboard_layout"])}>
+              {isFa ? "ذخیره چیدمان" : "Save layout"}
+            </Button>}>
+            <AccountLayout fa={isFa} rows={cfg.account_keyboard_layout as AccountCell[][]}
+              change={rows => setVal("account_keyboard_layout", rows)} />
+          </Section>}
           <Section title={isFa ? "مدیای ۱۰ بخش" : "Section Media"}>
             <div className="mt-0 grid grid-cols-1 gap-3 border-t-0 pt-0 md:grid-cols-3">
               <Field label={isFa ? "بخش" : "Section"}>
@@ -910,4 +918,76 @@ function DepositRow({ row, isFa, onDone }: { row: JsonMap; isFa: boolean; onDone
       </div>
     </div>
   );
+}
+
+type AccountCell = { id: string; style: string };
+const accountLabels: Record<string, [string, string]> = {
+  pending_payments: ["پیگیری پرداخت", "Pending payments"],
+  crypto_review: ["بررسی رمزارز", "Crypto review"],
+  tickets: ["تیکت‌ها", "Tickets"],
+  topup: ["شارژ کیف پول", "Top up"],
+  wallet_transfer: ["انتقال", "Transfer"],
+  gift_code: ["هدیه", "Gift code"],
+  transactions: ["تراکنش‌ها", "Transactions"],
+  referrals: ["دعوت دوستان", "Referrals"],
+  wheel: ["گردونه", "Wheel"],
+  phone_verify: ["تأیید شماره", "Verify phone"],
+  codes: ["کدهای من", "My codes"],
+  orders: ["سفارش‌ها", "Orders"],
+  back: ["بازگشت", "Back"],
+};
+
+function AccountLayout({ fa, rows, change }: {
+  fa: boolean;
+  rows: AccountCell[][];
+  change: (next: AccountCell[][]) => void;
+}) {
+  const label = (id: string) => accountLabels[id]?.[fa ? 0 : 1] ?? id;
+  const apply = (next: AccountCell[][]) => change(next.filter(row => row.length));
+  const used = new Set(rows.flat().map(cell => cell.id));
+  const missing = Object.keys(accountLabels).filter(id => !used.has(id));
+  const adjust = (index: number, position: number, target: number, slot: number) => {
+    const next = rows.map(row => [...row]);
+    const [cell] = next[index]!.splice(position, 1);
+    if (target === next.length) next.push([]);
+    next[target]!.splice(slot, 0, cell!);
+    apply(next);
+  };
+  return <div className="space-y-3">
+    <p className="text-sm text-[var(--muted)]">{fa
+      ? "دکمه‌های پرداخت فقط برای پرداخت‌های در انتظار و با مینی‌اپ فعال نمایش داده می‌شوند. بازگشت همیشه در دسترس است."
+      : "Payment actions appear for pending payments with the Mini App enabled. Back is always available."}</p>
+    {rows.map((row, i) => <div key={i} className="space-y-2 rounded-xl bg-[var(--bg)] p-3">
+      <div className="flex items-center gap-2">
+        <strong>{fa ? "ردیف" : "Row"} {i + 1}</strong>
+        {[ -1, 1 ].map(step => <Button key={step} small disabled={!rows[i + step]} onClick={() => {
+          const next = rows.slice();
+          next[i] = rows[i + step]!;
+          next[i + step] = row;
+          change(next);
+        }}>{step < 0 ? (fa ? "بالا" : "Up") : (fa ? "پایین" : "Down")}</Button>)}
+      </div>
+      {row.map((cell, j) => <div key={cell.id} className="flex flex-wrap items-center gap-2">
+        <span className="min-w-32">{label(cell.id)}</span>
+        <Select aria-label={label(cell.id)} value={cell.style} onChange={e => change(rows.map(r =>
+          r.map(c => c.id === cell.id ? { ...c, style: e.target.value } : c)))}>
+          <option value="none">{fa ? "عادی" : "Default"}</option>
+          <option value="primary">{fa ? "آبی" : "Blue"}</option>
+          <option value="success">{fa ? "سبز" : "Green"}</option>
+          <option value="danger">{fa ? "قرمز" : "Red"}</option>
+        </Select>
+        <Select aria-label={(fa ? "انتقال به ردیف " : "Move to row ") + label(cell.id)} value={i}
+          onChange={e => adjust(i, j, Number(e.target.value), 8)}>
+          {rows.map((r, k) => <option key={k} value={k} disabled={k !== i && r.length >= 8}>{fa ? "ردیف" : "Row"} {k + 1}</option>)}
+          <option value={rows.length}>{fa ? "ردیف جدید" : "New row"}</option>
+        </Select>
+        {j > 0 && <Button small onClick={() => adjust(i, j, i, j - 1)}>{fa ? "یک جایگاه قبل" : "Move earlier"}</Button>}
+        {cell.id !== "back" && <Button small tone="danger" onClick={() => apply(rows.map(r => r.filter(c => c.id !== cell.id)))}>
+          {fa ? "حذف" : "Remove"}
+        </Button>}
+      </div>)}
+    </div>)}
+    <div className="flex flex-wrap gap-2">{missing.map(id => <Button key={id} small
+      onClick={() => change([...rows, [{ id, style: "none" }]])}>+ {label(id)}</Button>)}</div>
+  </div>;
 }

@@ -10,6 +10,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from paurubot.bot import keyboards
+from paurubot.bot.account_layout import account_keyboard, payment_keyboard
 from paurubot.bot.callbacks import Pay, Receipt, Wallet
 from paurubot.bot.routers.start import menu
 from paurubot.bot.states import WalletStates
@@ -66,7 +67,7 @@ async def wallet_entry(
     await send_section_banner(message, session, shop_id=customer.shop_id, section_id="wallet")
     await message.answer(
         await wallet_text(session, customer, t),
-        reply_markup=keyboards.wallet_kb(t, transfer=bool(cfg["wallet_transfer_enabled"])),
+        reply_markup=await account_keyboard(session, customer, t, cfg),
     )
 
 
@@ -84,7 +85,7 @@ async def wallet_home(
     await show(
         call,
         await wallet_text(session, customer, t),
-        keyboards.wallet_kb(t, transfer=bool(cfg["wallet_transfer_enabled"])),
+        await account_keyboard(session, customer, t, cfg),
     )
 
 
@@ -236,7 +237,7 @@ async def history(
         session, customer.shop_id, customer.id, limit=10, before_id=callback_data.before or None
     )
     if not rows:
-        kb = keyboards.wallet_kb(t, transfer=bool(cfg["wallet_transfer_enabled"]))
+        kb = await account_keyboard(session, customer, t, cfg)
         await show(call, t("history_empty"), kb)
         return
     lines = [t("history_header")]
@@ -689,3 +690,34 @@ async def stars_paid(message: Message, session: AsyncSession, customer: Customer
     if ok:
         await payments.fulfill_one(session, payment.id)
         await message.answer(t("payment_received"))
+
+
+@router.callback_query(Wallet.filter(F.action.in_({"pending_payments", "crypto_review"})))
+async def account_payments(
+    call: CallbackQuery,
+    callback_data: Wallet,
+    session: AsyncSession,
+    customer: Customer,
+    t: Texts,
+    cfg: dict[str, Any],
+) -> None:
+    if (
+        not isinstance(call.message, Message)
+        or call.message.chat.type != "private"
+        or call.message.chat.id != customer.telegram_id
+    ):
+        await call.answer()
+        return
+    markup = await payment_keyboard(session, customer, t, cfg, callback_data.action, callback_data.before)
+    if not markup:
+        await call.answer(t("acct_no_pending"), show_alert=True)
+        return
+    await call.answer()
+    await show(call, t("acct_choose_payment"), markup)
+
+
+@router.callback_query(Wallet.filter(F.action == "phone_verify"))
+async def account_phone(call: CallbackQuery, t: Texts) -> None:
+    await call.answer()
+    if isinstance(call.message, Message) and call.message.chat.type == "private":
+        await call.message.answer(t("fx_acct_phone_verify"), reply_markup=keyboards.share_phone(t))

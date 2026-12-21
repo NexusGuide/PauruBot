@@ -42,6 +42,11 @@ TRUST_EVENTS: tuple[str, ...] = (
 # `label` is an i18n key, resolved by the caller with the shop's texts; the shipped
 # wording lives in paurubot/i18n/*.json like every other bot string.
 ACCOUNT_BUTTON_REGISTRY: dict[str, dict[str, str]] = {
+    "crypto_review": {"label": "acct_crypto_review", "condition": "crypto_enabled"},
+    "tickets": {"label": "btn_tickets", "condition": "always"},
+    "orders": {"label": "btn_my_orders", "condition": "always"},
+    "codes": {"label": "btn_my_codes", "condition": "always"},
+    "back": {"label": "btn_back", "condition": "always"},
     "pending_payments": {"label": "fx_acct_pending_payments", "condition": "has_pending_payments"},
     "topup": {"label": "fx_acct_topup", "condition": "always"},
     "wallet_transfer": {"label": "fx_acct_wallet_transfer", "condition": "wallet_transfer_enabled"},
@@ -140,11 +145,15 @@ def render_table_plain(rows: list[dict[str, str]], *, title: str = "", footer: s
 
 def default_account_layout() -> list[list[dict[str, str]]]:
     return [
-        [{"id": "pending_payments", "style": "primary"}],
-        [{"id": "topup", "style": "success"}, {"id": "gift_code", "style": "none"}],
-        [{"id": "wallet_transfer", "style": "none"}, {"id": "transactions", "style": "none"}],
-        [{"id": "referrals", "style": "none"}, {"id": "wheel", "style": "none"}],
-        [{"id": "phone_verify", "style": "danger"}],
+        [{"id": key, "style": "none"} for key in row]
+        for row in (
+            ("pending_payments", "crypto_review"),
+            ("topup", "transactions"),
+            ("gift_code", "wallet_transfer"),
+            ("codes", "orders"),
+            ("tickets",),
+            ("back",),
+        )
     ]
 
 
@@ -171,8 +180,12 @@ def normalize_account_layout(raw: Any) -> list[list[dict[str, str]]]:
             seen.add(btn_id)
             clean_row.append({"id": btn_id, "style": style if style in valid_styles else "none"})
         if clean_row:
-            rows.append(clean_row)
-    return rows or default_account_layout()
+            rows.extend(clean_row[i : i + 8] for i in range(0, len(clean_row), 8))
+    if not rows:
+        return default_account_layout()
+    if "back" not in seen:
+        rows.append([{"id": "back", "style": "none"}])
+    return rows
 
 
 async def get_section_media(session: AsyncSession, shop_id: int, section_id: str) -> SectionMedia | None:

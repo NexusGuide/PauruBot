@@ -126,6 +126,7 @@ async def get_foxima_settings(ctx: SettingsReader, db: DB) -> dict[str, Any]:
     _require_shop_wide(ctx)
     cfg = await shop_settings.load(db, ctx.shop_id)
     values = {k: cfg.get(k) for k in FOXIMA_SETTING_KEYS}
+    values["account_keyboard_layout"] = fx_ux.normalize_account_layout(values.get("account_keyboard_layout"))
     for secret_key in ("rialit_api_key", "tetraminator_api_key", "atlaspay_webhook_secret"):
         if values.get(secret_key):
             values[secret_key] = "••••••••"
