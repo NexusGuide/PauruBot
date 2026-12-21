@@ -39,6 +39,7 @@ from paurubot.db.models import (
     Payment,
     PaymentStatus,
     Plan,
+    ShopSetting,
     SupportContact,
     TrustChannel,
 )
@@ -1942,6 +1943,12 @@ async def import_settings(
     if body.texts and not ctx.can("texts.write"):  # checked first: nothing is written half way
         raise HTTPException(status_code=403, detail="forbidden")
     values = {key: value for key, value in body.settings.items() if _portable(key)}
+    from paurubot.core.shops import lock_shop
+
+    await lock_shop(db, ctx.shop_id)
+    before = await shop_settings.load(db, ctx.shop_id, fresh=True)
+    old = {k: before[k] for k in values if k in UNDO_FIELDS}
+    previous_texts: list[dict[str, Any]] = []
     skipped = len(body.settings) - len(values)
     if values:
         await write_settings(SettingsBody(values=values), ctx, db)
@@ -1959,11 +1966,28 @@ async def import_settings(
                     BotText.shop_id == ctx.shop_id, BotText.locale == item.locale, BotText.key == item.key
                 )
             )
+            previous_texts.append(
+                {
+                    "locale": item.locale,
+                    "key": item.key,
+                    "before": row.value if row else None,
+                    "after": item.value,
+                }
+            )
             if row is None:
                 db.add(BotText(shop_id=ctx.shop_id, locale=item.locale, key=item.key, value=item.value))
             else:
                 row.value = item.value
             imported_texts += 1
+    if old or previous_texts:
+        current = await shop_settings.load(db, ctx.shop_id, fresh=True)
+        await db.merge(
+            ShopSetting(
+                shop_id=ctx.shop_id,
+                key="last_look_import",
+                value={"before": old, "after": {k: current[k] for k in old}, "texts": previous_texts},
+            )
+        )
     if imported_texts:
         from paurubot.bot import button_looks
 
@@ -2257,3 +2281,61 @@ async def run_cron_now(name: str, ctx: Settings, db: DB) -> dict[str, Any]:
         after={"name": name},
     )
     return {"ok": True, "name": name}
+
+
+UNDO_FIELDS = {
+    "menu_layout",
+    "button_styles",
+    "button_looks",
+    "premium_emoji_enabled",
+    "premium_emojis",
+    "menu_mode",
+    "menu_cleanup",
+}
+
+
+@router.post("/settings/undo-appearance")
+async def undo_appearance(ctx: Settings, db: DB) -> dict[str, bool]:
+    from paurubot.bot import button_looks
+    from paurubot.core.shops import lock_shop
+
+    await lock_shop(db, ctx.shop_id)
+    row = await db.get(ShopSetting, (ctx.shop_id, "last_look_import"), with_for_update=True)
+    if row is None:
+        raise HTTPException(404, "appearance_undo_missing")
+    snapshot_data = row.value
+    if snapshot_data["texts"] and not ctx.can("texts.write"):
+        raise HTTPException(403, "forbidden")
+    cfg = await shop_settings.load(db, ctx.shop_id, fresh=True)
+    if any(cfg[k] != v for k, v in snapshot_data["after"].items()):
+        raise HTTPException(409, "appearance_undo_changed")
+    for item in reversed(snapshot_data["texts"]):
+        text_row = await db.scalar(
+            select(BotText)
+            .where(
+                BotText.shop_id == ctx.shop_id, BotText.key == item["key"], BotText.locale == item["locale"]
+            )
+            .with_for_update()
+        )
+        if text_row is None or text_row.value != item["after"]:
+            raise HTTPException(409, "appearance_undo_changed")
+        if item["before"] is None:
+            await db.delete(text_row)
+        else:
+            text_row.value = item["before"]
+    if snapshot_data["before"]:
+        await write_settings(SettingsBody(values=snapshot_data["before"]), ctx, db)
+    await db.delete(row)
+    await record(
+        db,
+        shop_id=ctx.shop_id,
+        actor=ctx.actor,
+        action="settings.undo_appearance",
+        entity="shop",
+        entity_id=ctx.shop_id,
+    )
+    await db.commit()
+    i18n.invalidate(ctx.shop_id)
+    button_looks.forget(ctx.shop_id)
+    shop_settings.invalidate(ctx.shop_id)
+    return {"ok": True}
