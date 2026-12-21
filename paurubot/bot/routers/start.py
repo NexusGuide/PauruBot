@@ -574,13 +574,9 @@ async def rich_mode(message: Message, command: CommandObject, bot: Bot, t: Texts
     arg = (command.args or "").strip().lower()
     if arg == "on":
         await kv.mark(key, ttl=30 * 86400)
-        await message.answer(
-            "نمایش غنی برای ۳۰ روز فعال شد. لغو با /rich off"
-            if t.locale == "fa"
-            else "Rich screens enabled for 30 days. Disable with /rich off"
-        )
+        await message.answer(t("ui_rich_screens_enabled_for_30_days"))
     elif arg == "off":
         await kv.unmark(key)
-        await message.answer("نمایش معمولی فعال شد." if t.locale == "fa" else "Standard screens enabled.")
+        await message.answer(t("ui_standard_screens_enabled"))
     else:
         await message.answer("/rich on\n/rich off")
