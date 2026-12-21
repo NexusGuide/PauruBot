@@ -93,7 +93,15 @@ const THEME_KEY = "pauru.theme";
 
 export type ThemePref = "light" | "auto" | "dark";
 
+let modeAllowed = true;
+
+export function allowThemeMode(allowed: boolean): void {
+  modeAllowed = allowed;
+  applyTheme();
+}
+
 export function themePref(): ThemePref {
+  if (!modeAllowed) return "auto";
   try {
     const value = localStorage.getItem(THEME_KEY);
     return value === "light" || value === "dark" ? value : "auto";
@@ -110,6 +118,7 @@ export function applyTheme(pref: ThemePref = themePref()): void {
 }
 
 export function setThemePref(pref: ThemePref): void {
+  if (!modeAllowed) return;
   try {
     localStorage.setItem(THEME_KEY, pref);
   } catch {

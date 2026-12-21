@@ -66,14 +66,25 @@ async def test_a_free_hex_accent_is_accepted(session) -> None:  # type: ignore[n
 async def test_the_mini_app_gets_the_brand_and_the_bot_photo(app_env, monkeypatch) -> None:  # type: ignore[no-untyped-def]
     client, shop = app_env["client"], app_env["shop"]
     me = (await client.get("/api/webapp/me", headers=h(9101))).json()
+    assert me["shop"]["allow_mode"] is True and me["shop"]["allow_palette"] is False
     assert me["shop"]["brand"] == {"accent": None, "hex": None, "logo": False, "notice": None}
     assert (await client.get("/api/webapp/brand/logo", headers=h(9101))).status_code == 404
     from paurubot.db.session import session_scope
 
     async with session_scope() as s:
         await shop_settings.set_many(
-            s, shop.id, {"miniapp_accent": "rose", "miniapp_logo": True, "miniapp_notice": "Hi"}
+            s,
+            shop.id,
+            {
+                "miniapp_accent": "rose",
+                "miniapp_logo": True,
+                "miniapp_notice": "Hi",
+                "miniapp_allow_mode": False,
+                "miniapp_allow_palette": True,
+            },
         )
+    updated = (await client.get("/api/webapp/me", headers=h(9101))).json()
+    assert updated["shop"]["allow_mode"] is False and updated["shop"]["allow_palette"] is True
     await kv.get_redis().delete(f"brand-logo:{shop.id}")
     asked = []
 

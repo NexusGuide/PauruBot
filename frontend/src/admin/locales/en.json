@@ -2054,6 +2054,8 @@
   "setting_miniapp_accent_hint": "A preset, or any #RRGGBB colour; the readable ink is chosen automatically. Each reseller bot has its own.",
   "setting_miniapp_enabled": "Mini App is on",
   "setting_miniapp_enabled_hint": "The bot shows the button that opens the Mini App.",
+  "setting_miniapp_allow_mode": "Let customers select light or dark mode",
+  "setting_miniapp_allow_palette": "Let customers choose a color palette",
   "setting_miniapp_logo": "Mini App logo from the bot's profile photo",
   "setting_miniapp_logo_hint": "The bot's Telegram profile photo shows beside the shop name on the Mini App home screen (cached for a few hours).",
   "setting_miniapp_notice": "Mini App home notice",

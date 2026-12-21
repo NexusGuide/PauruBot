@@ -349,6 +349,8 @@ async def me(ctx: WebApp) -> dict[str, Any]:
             # A dedicated bot follows the main shop's language: nothing to switch there (OPB).
             "languages": [locale] if cfg.get("own_bot") else cfg["languages"],
             "brand": brand.view(cfg),
+            "allow_mode": cfg.get("miniapp_allow_mode", True),
+            "allow_palette": cfg.get("miniapp_allow_palette", False),
         },
         "partner_apply": getattr(ctx.shop, "parent_id", None) is None
         and bool(cfg.get("partner_program_enabled", True)),

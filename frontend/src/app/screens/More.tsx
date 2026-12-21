@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { money } from "@shared/format";
 import { Icon } from "../icons";
-import { useApp } from "../state";
+import { choosePalette, savedPalette, useApp } from "../state";
 import { haptic, setThemePref, tg, themePref, type ThemePref } from "../telegram";
 import { CustomerSettings } from "../CustomerSettings";
 import { FunCards } from "./FunCards";
@@ -11,6 +11,7 @@ import { Item, Screen, Seg } from "../ui";
 export function More() {
   const { me, t, locale } = useApp();
   const [theme, setTheme] = useState<ThemePref>(() => themePref());
+  const [palette, setPalette] = useState(() => me ? savedPalette(me) : "");
   if (!me) return null;
   const referral = me.shop.bot_username ? `https://t.me/${me.shop.bot_username}?start=ref_${me.telegram_id}` : null;
   const joined = me.profile?.member_since ? new Date(me.profile.member_since) : null;
@@ -71,14 +72,14 @@ export function More() {
         ))}
       </div>
 
-      <div className="app-card p-4">
+      {(me.shop.allow_mode !== false || me.shop.allow_palette) && <div className="app-card p-4">
         <div className="mb-3 flex items-center gap-3">
           <span className="app-ico" data-tone="gray">
             <Icon name="globe" />
           </span>
           <span className="app-grow text-[0.95rem] font-bold">{t("appearance")}</span>
         </div>
-        <Seg
+        {me.shop.allow_mode !== false && <Seg
           options={[
             { value: "light", label: t("theme_light") },
             { value: "auto", label: t("theme_auto") },
@@ -86,8 +87,20 @@ export function More() {
           ]}
           value={theme}
           onChange={changeTheme}
-        />
-      </div>
+        />}
+        {me.shop.allow_palette && <label className="mt-3 flex items-center justify-between">
+          {locale === "fa" ? "پالت رنگی" : "Color palette"}
+          <select className="rounded-lg bg-transparent p-2" value={palette} onChange={e => {
+            setPalette(e.target.value);
+            choosePalette(me, e.target.value);
+          }}>
+            {["", "green", "purple", "orange", "rose", "teal"].map((key, i) =>
+              <option key={key} value={key}>{locale === "fa"
+                ? ["پیش‌فرض فروشگاه", "سبز", "بنفش", "نارنجی", "صورتی", "فیروزه‌ای"][i]
+                : ["Shop default", "Green", "Purple", "Orange", "Rose", "Teal"][i]}</option>)}
+          </select>
+        </label>}
+      </div>}
 
       {me.referral.enabled && me.referral.config && <ReferralReward config={me.referral.config} />}
 

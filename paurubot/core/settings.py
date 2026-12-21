@@ -197,6 +197,8 @@ SPECS: dict[str, Spec] = {
     "miniapp_enabled": Spec(bool, True, "appearance"),
     # The shop's own look in the Mini App (REF-08): a preset colour, the bot's photo, a notice.
     "miniapp_accent": Spec(str, "", "appearance"),
+    "miniapp_allow_mode": Spec(bool, True, "appearance"),
+    "miniapp_allow_palette": Spec(bool, False, "appearance"),
     "miniapp_logo": Spec(bool, False, "appearance"),
     "miniapp_notice": Spec(str, "", "appearance"),
     "miniapp_notice_expires_at": Spec(str, "", "appearance"),
