@@ -85,6 +85,7 @@ Each shop's settings, changed in the admin panel under Settings (appearance ones
 | `catalog_discount_percent` | int | 0 | Time-limited shop discount (%). On plan prices for customers; resellers keep their own prices. 0 is off |
 | `catalog_discount_until` | str | "" | Discount ends. Empty: until you turn it off |
 | `catalog_discount_category_ids` | list | [] | Only these categories |
+| `club_tiers` | bool | false | Use points for loyalty tiers. Enter the tier thresholds in points when enabled. Monetary spend is unchanged |
 | `loyalty_enabled` | bool | false | Loyalty levels. Customers who spend more get a standing discount. Resellers keep their own discount |
 | `loyalty_tiers` | list | [] | Levels. Total spent on completed orders to reach each level, and its discount (up to 50%) |
 | `wheel_enabled` | bool | false | Lucky wheel. A Lucky wheel button in the bot gives a spin with a prize from the list below |
