@@ -2128,6 +2128,8 @@
   "setting_referral_min_order": "حداقل اولین خرید برای پاداش دعوت (تومان)",
   "setting_referral_monthly_max": "حداکثر پاداش دعوت هر معرف در ۳۰ روز",
   "setting_referral_monthly_max_hint": "۰ یعنی بدون سقف.",
+  "setting_rebate_extra_days_percent": "درصد کش‌بک خرید روز",
+  "setting_rebate_extra_days_percent_hint": "برای مشتری عادی، از صفر تا ۱۰۰ درصد. صفر یعنی غیرفعال.",
   "setting_referral_percent": "درصد پاداش",
   "setting_referral_percent_hint": "از اولین خرید زیرمجموعه.",
   "setting_referral_repeat_percent": "درصد پاداش خریدهای بعدی",
