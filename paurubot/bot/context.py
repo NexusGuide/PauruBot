@@ -151,6 +151,8 @@ class ContextMiddleware(BaseMiddleware):
             data["shop"] = shop
             cfg = await shop_settings.load(session, shop.id)
             data["cfg"] = cfg
+            session.info["section_banners"] = {}
+            session.info["clean_section_banners"] = bool(cfg.get("menu_cleanup"))
             update = event if isinstance(event, Update) else data.get("event_update")
             business = update is not None and any(
                 getattr(update, name, None) is not None

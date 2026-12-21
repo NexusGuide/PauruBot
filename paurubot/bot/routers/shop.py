@@ -116,6 +116,10 @@ async def plans_or_durations(
     custom: bool = False,
 ) -> None:
     """The plans, or first their durations when the shop sells by duration (Foxima parity)."""
+    if isinstance(event, CallbackQuery) and isinstance(event.message, Message):
+        from paurubot.bot.routers.foxima import send_section_banner
+
+        await send_section_banner(event.message, session, shop_id=customer.shop_id, section_id="tariffs")
     days = sorted({int(p.days) for p in plans})
     if len(days) > 1 and (await shop_settings.load(session, shop.id)).get("buy_by_duration"):
         await show(
@@ -662,6 +666,14 @@ async def renew_or_upgrade(
         return
     await call.answer()
     kind = OrderKind.RENEW.value if callback_data.action == "renew" else OrderKind.UPGRADE.value
+    if (
+        callback_data.action == "renew"
+        and isinstance(call, CallbackQuery)
+        and isinstance(call.message, Message)
+    ):
+        from paurubot.bot.routers.foxima import send_section_banner
+
+        await send_section_banner(call.message, session, shop_id=customer.shop_id, section_id="renew")
     await show(
         call,
         t(f"choose_{callback_data.action}_plan"),

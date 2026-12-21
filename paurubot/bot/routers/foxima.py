@@ -102,34 +102,48 @@ async def send_section_media(
 
 
 async def send_section_banner(
-    message: Message,
-    session: AsyncSession,
-    *,
-    shop_id: int,
-    section_id: str,
+    message: Message, session: AsyncSession, *, shop_id: int, section_id: str
 ) -> bool:
-    """Send a section's decorative banner on its own; False when this section has none.
+    """Send only on entry, once per section and update. Leave the screen intact on failure."""
+    from aiogram.exceptions import TelegramAPIError
 
-    The screen text follows in its own message, so a caption here is decoration, not the screen.
-    """
+    from paurubot import kv
+
+    if message.chat.type != "private" or not message.bot:
+        return False
+    key = f"decor:{shop_id}:{message.bot.id}:{message.chat.id}:{section_id}"
+    results = session.info.setdefault("section_banners", {})
+    if key in results:
+        return bool(results[key])
+    results[key] = False
     media = await fx_ux.get_section_media(session, shop_id, section_id)
-    if media is None or not media.file_id:
+    if not media or not media.file_id:
         return False
     caption = media.caption or None
-    if media.media_type == "photo":
-        await message.answer_photo(media.file_id, caption=caption)
-    elif media.media_type == "animation":
-        await message.answer_animation(media.file_id, caption=caption)
-    elif media.media_type == "video":
-        await message.answer_video(media.file_id, caption=caption)
-    elif media.media_type == "sticker":
-        decor = await message.answer_sticker(media.file_id)
-        if message.from_user is not None:
-            await fx_ux.record_decor_message(
-                session, shop_id=shop_id, telegram_id=message.from_user.id, message_id=decor.message_id
-            )
-    else:
+    try:
+        if media.media_type == "photo":
+            sent = await message.answer_photo(media.file_id, caption=caption)
+        elif media.media_type == "animation":
+            sent = await message.answer_animation(media.file_id, caption=caption)
+        elif media.media_type == "video":
+            sent = await message.answer_video(media.file_id, caption=caption)
+        elif media.media_type == "sticker":
+            sent = await message.answer_sticker(media.file_id)
+        else:
+            return False
+    except TelegramAPIError:
         return False
+    results[key] = True
+    if not session.info.get("clean_section_banners", False):
+        return True
+    try:
+        previous = (await kv.marked([key])).get(key)
+        await kv.mark(key, 48 * 3600, str(sent.message_id))
+        if previous and previous.isdigit() and int(previous) not in {sent.message_id, message.message_id}:
+            await message.bot.delete_message(message.chat.id, int(previous))
+    except Exception:
+        # Cosmetic cleanup must not prevent the actual menu or checkout.
+        pass
     return True
 
 

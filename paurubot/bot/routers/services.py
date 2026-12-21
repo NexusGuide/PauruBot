@@ -266,6 +266,9 @@ async def services_entry(
     message: Message, session: AsyncSession, customer: Customer, t: Texts, state: FSMContext
 ) -> None:
     await state.clear()
+    from paurubot.bot.routers.foxima import send_section_banner
+
+    await send_section_banner(message, session, shop_id=customer.shop_id, section_id="services")
     await list_services(message, session, customer, t)
 
 

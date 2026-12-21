@@ -82,6 +82,9 @@ async def trial(message: Message, session: AsyncSession, customer: Customer, t: 
     if reason:
         await message.answer(t(reason))
         return
+    from paurubot.bot.routers.foxima import send_section_banner
+
+    await send_section_banner(message, session, shop_id=customer.shop_id, section_id="trial")
     _, rules = await trials.effective_rules(session, customer.shop_id)
     if rules.get("trial_choose_panel"):
         panels = await trials.options(session, customer)
@@ -306,6 +309,9 @@ async def tickets_entry(
     state: FSMContext,
 ) -> None:
     await state.clear()
+    from paurubot.bot.routers.foxima import send_section_banner
+
+    await send_section_banner(message, session, shop_id=customer.shop_id, section_id="support")
     await show_tickets(message, session, customer, t, cfg)
 
 

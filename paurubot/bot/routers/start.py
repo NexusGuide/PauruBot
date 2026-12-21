@@ -284,6 +284,10 @@ async def start(
     if arg.startswith("pay_wait_"):
         await home(message, t, cfg, staff, "payment_return_wait")
         return
+    if not cfg.get("start_media") and not arg.startswith("pay_failed_"):
+        from paurubot.bot.routers.foxima import send_section_banner
+
+        await send_section_banner(message, session, shop_id=customer.shop_id, section_id="start")
     if arg.startswith("pay_failed_"):
         await home(message, t, cfg, staff, "payment_return_failed")
         return
@@ -444,7 +448,17 @@ async def miniapp(message: Message, t: Texts, cfg: dict[str, Any], staff: StaffI
 
 @router.message(Btn("btn_guide"))
 @router.message(Command("help"))
-async def guide(message: Message, t: Texts, cfg: dict[str, Any]) -> None:
+async def guide(
+    message: Message,
+    t: Texts,
+    cfg: dict[str, Any],
+    session: AsyncSession | None = None,
+    customer: Customer | None = None,
+) -> None:
+    from paurubot.bot.routers.foxima import send_section_banner
+
+    if session is not None and customer is not None:
+        await send_section_banner(message, session, shop_id=customer.shop_id, section_id="help")
     items = cfg.get("help_items") or []
     await message.answer(t("guide_text"), reply_markup=help_kb(t, items), disable_web_page_preview=True)
 

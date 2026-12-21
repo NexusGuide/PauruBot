@@ -397,6 +397,9 @@ async def pay(
     if help_text:  # the shop's own words for this method, before how to pay (Foxima parity)
         await message.answer(esc(help_text))
     if payment.provider == "card":
+        from paurubot.bot.routers.foxima import send_section_banner
+
+        await send_section_banner(message, session, shop_id=customer.shop_id, section_id="card")
         accounts = "\n".join(
             t("card_line", number=esc(a["number"]), holder=esc(a["holder"]), bank=esc(a["bank"]))
             for a in checkout.instructions["accounts"]
