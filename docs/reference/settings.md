@@ -322,6 +322,10 @@ Each shop's settings, changed in the admin panel under Settings (appearance ones
 | `self_delete_require_approval` | bool | false | Require staff approval for self-delete. Customers submit a cancellation request instead of deleting the service immediately; staff approve or reject it on the Services page |
 | `ip_notice_enabled` | bool | true | Tell customers when a device is cut off. For plans with a device limit on 3x-ui and Rebecca panels: when a new device pushes an older one off, the customer gets a short notice (at most once an hour) |
 | `max_active_services` | int | 0 | Most active services per customer. Active services plus orders on their way. 0 is no cap; resellers have their own |
+| `service_import_paths` | str | "" | Allowed subscription paths e.g. /sub,/link (blank allows all, usernames independent) |
+| `service_import_owners` | str | "" | Allowed panel admins separated by commas (blank allows all) |
+| `service_import_limit` | int | 0 | Approved and pending imports per customer (0 unlimited) |
+| `service_import_first` | bool | false | Show import at the top of My services |
 | `service_import_enabled` | bool | false | Add a previous service. A button in My services lets a customer add a service they have on these panels by its subscription link or username |
 | `service_import_auto` | bool | true | Approve at once when the panel note has their Telegram id. Otherwise the request waits for staff on the Services page |
 | `service_import_panel_ids` | list | [] | Panels a previous service may come from |
