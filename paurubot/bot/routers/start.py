@@ -245,6 +245,7 @@ async def start(
     **data: Any,
 ) -> None:
     await state.clear()
+    customer.broadcast_unreachable = False
     arg = (command.args or "").strip()
     from paurubot.core import referral
 

@@ -2021,7 +2021,7 @@ def broadcast_copier(bot: Any, row: Broadcast) -> Callable[[int], Callable[[], A
 
 
 async def run_broadcast(session: AsyncSession, job: queue.Claimed) -> None:
-    from paurubot.core import broadcasts
+    from paurubot.core import broadcast_retry, broadcasts
 
     row = await session.get(Broadcast, int(job.payload["broadcast_id"]))
     run = int(job.payload.get("run") or 0)
@@ -2083,7 +2083,10 @@ async def run_broadcast(session: AsyncSession, job: queue.Claimed) -> None:
             except telegram.Undeliverable as exc:
                 customer.blocked_bot_at = utcnow()
                 row.failed += 1
-                if broadcasts.undeliverable_reason(exc) == "blocked":
+                customer.broadcast_unreachable = True
+                reason = broadcasts.undeliverable_reason(exc)
+                await broadcast_retry.failure(session, row, customer, reason)
+                if reason == "blocked":
                     row.blocked = (row.blocked or 0) + 1
                 else:
                     row.deleted = (row.deleted or 0) + 1
@@ -2093,6 +2096,11 @@ async def run_broadcast(session: AsyncSession, job: queue.Claimed) -> None:
                 if isinstance(exc, TelegramRetryAfter) or "retry after" in str(exc).lower():
                     await session.commit()
                     raise
+                from aiogram.exceptions import TelegramBadRequest
+
+                # A timeout may follow acceptance by Telegram.
+                reason = "failed" if isinstance(exc, TelegramBadRequest) else "unknown"
+                await broadcast_retry.failure(session, row, customer, reason)
                 row.failed += 1
             row.cursor = customer.id
             await asyncio.sleep(1 / BROADCAST_RATE)
@@ -2236,6 +2244,15 @@ def _audience(row: Broadcast) -> list[Any]:
     )
     # Do not put this in audience_conditions: wallet gifts are ledger operations, not ads.
     conditions.append(Customer.marketing_opt_out.is_(False))
+    conditions.append(Customer.broadcast_unreachable.is_(False))
+    if audience.get("retry_of"):
+        from paurubot.db.models.ops import BroadcastRecipient
+
+        conditions.append(
+            Customer.id.in_(
+                select(BroadcastRecipient.customer_id).where(BroadcastRecipient.broadcast_id == row.id)
+            )
+        )
     if audience.get("locale"):
         conditions.append(or_(Customer.locale == audience["locale"], Customer.locale.is_(None)))
     return conditions

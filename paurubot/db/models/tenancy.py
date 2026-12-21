@@ -123,6 +123,7 @@ class Customer(Base, TimestampMixin):
     hidden_panel_ids: Mapped[list[int]] = mapped_column(JSON, default=list, server_default="[]")
     last_seen_at: Mapped[datetime | None] = mapped_column()
     blocked_bot_at: Mapped[datetime | None] = mapped_column()
+    broadcast_unreachable: Mapped[bool] = mapped_column(default=False, server_default="false")
     # Loyalty (GRW-02): lifetime spend on completed orders and the tier discount it earns.
     total_spent: Mapped[int] = mapped_column(default=0, server_default="0")
     tier_percent: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
