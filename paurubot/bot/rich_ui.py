@@ -32,7 +32,7 @@ async def render(
 ) -> bool:
     if not message.bot or not await enabled(message):
         return False
-    payload = content(text, options)
+    payload = options.get("payload") or content(text, options)
     try:
         sent = await message.bot.send_rich_message(
             message.chat.id, payload, reply_markup=markup, message_thread_id=message.message_thread_id
