@@ -456,6 +456,9 @@ async def refund_order(
         db, order.shop_id, order.customer_id, order.amount, order_id=order.id, actor=f"staff:{ctx.staff.id}"
     )
     order.status = OrderStatus.REFUNDED
+    from paurubot.core.sale_points import reverse
+
+    await reverse(db, order)
     await record(
         db,
         shop_id=ctx.shop_id,

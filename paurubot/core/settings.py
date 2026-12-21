@@ -93,6 +93,7 @@ SPECS: dict[str, Spec] = {
     "referral_config_panel_id": Spec(int, None, "growth"),
     "start_gift_amount": Spec(int, 0, "growth"),
     "start_gift_referred_only": Spec(bool, True, "growth"),
+    "club_unit": Spec(int, 0, "growth"),
     # A time-limited discount for customers on the whole catalog, or only some categories
     # (ClockBot parity). 0 is off; an empty end means until turned off.
     "catalog_discount_percent": Spec(int, 0, "growth"),
@@ -674,6 +675,8 @@ def _check(key: str, value: Any) -> None:
         raise SettingError("service_import_panel_ids_invalid")
     if key == "warn_remaining_gb" and not 0 <= value <= 10_000:
         raise SettingError("warn_remaining_gb must be between 0 and 10000")
+    if key == "club_unit" and not 0 <= value <= 1000000000:
+        raise SettingError("club_unit_invalid")
     if key == "ticket_reminder_minutes" and not 0 <= value <= 10_080:
         raise SettingError("ticket_reminder_minutes must be between 0 and 10080")
     if key == "audit_retention_days" and value != 0 and not 7 <= value <= 3650:

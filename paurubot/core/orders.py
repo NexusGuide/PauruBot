@@ -959,6 +959,9 @@ async def refund_failed(session: AsyncSession, order: Order, reason: str, actor:
         session, order.shop_id, order.customer_id, order.amount, order_id=order.id, actor=actor
     )
     order.status = OrderStatus.REFUNDED
+    from paurubot.core.sale_points import reverse
+
+    await reverse(session, order)
     order.error = reason[:500]
     await release_holds(session, order)
     from paurubot.core import partner_bots as _pb

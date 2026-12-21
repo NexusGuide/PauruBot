@@ -82,6 +82,7 @@ for (const feature of FEATURES) for (const key of feature.keys ?? []) NAMED.set(
 
 /** The feature an option belongs to: named first, then by prefix, then by its server group. */
 export function featureOf(key: string, group: string): string {
+  if (key === "club_unit") return "loyalty";
   const named = NAMED.get(key);
   if (named) return named;
   for (const feature of FEATURES) if ((feature.prefixes ?? []).some((prefix) => key.startsWith(prefix))) return feature.key;
