@@ -2038,6 +2038,8 @@
   "setting_log_retention_days": "Keep logs (days)",
   "setting_lottery_enabled": "Lottery button",
   "setting_lottery_enabled_hint": "Shows the Lottery button in the bot. Lotteries themselves are set up on the Lotteries page.",
+  "setting_next_coupon_percent": "Next-order coupon after purchase or renewal",
+  "setting_next_coupon_percent_hint": "0 disables issuance. 1–90% off, one use per private code, valid for 7 days.",
   "setting_loyalty_enabled": "Loyalty levels",
   "setting_loyalty_enabled_hint": "Customers who spend more get a standing discount. Resellers keep their own discount.",
   "setting_loyalty_tiers": "Levels",
