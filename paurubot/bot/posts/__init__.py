@@ -1,0 +1,227 @@
+"""Private staff commands for active trust channels."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from importlib import import_module
+from importlib.util import find_spec
+from types import ModuleType
+from typing import Any
+from urllib.parse import urlsplit
+
+from aiogram import Bot, F, Router
+from aiogram.exceptions import TelegramAPIError
+from aiogram.filters import Command, CommandObject
+from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup, Message
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from paurubot.audit.log import Actor, record
+from paurubot.bot.context import StaffIdentity
+from paurubot.bot.utils import StaffOnly
+from paurubot.db.models import Shop, TrustChannel
+from paurubot.i18n import Texts
+
+router = Router(name="channel_posts")
+
+
+def extensions() -> dict[str, ModuleType]:
+    # A fixed list lets each action be installed independently.
+    modules = {}
+    for name in (
+        "send",
+        "buttons",
+        "edit",
+        "delete",
+        "pin",
+        "draft",
+        "schedule",
+        "expire",
+        "agenda",
+        "track",
+    ):
+        path = f"{__name__}.{name}"
+        if find_spec(path) is not None:
+            modules[name] = import_module(path)
+    return modules
+
+
+def number(value: str) -> int:
+    if not value.isdecimal() or not 0 < int(value) < 2**31:
+        raise ValueError
+    return int(value)
+
+
+def split_buttons(text: str) -> tuple[str, list[tuple[str, str]]]:
+    body = []
+    buttons = []
+    for line in text.splitlines():
+        if not line.startswith("+ "):
+            body.append(line)
+            continue
+        label, _, link = line[2:].partition("|")
+        label, link = label.strip(), link.strip()
+        parsed = urlsplit(link)
+        if (
+            not 1 <= len(label) <= 64
+            or parsed.scheme != "https"
+            or not parsed.hostname
+            or parsed.username is not None
+            or any(c.isspace() for c in link)
+            or len(link) > 1024
+            or len(buttons) >= 8
+        ):
+            raise ValueError
+        buttons.append((label, link))
+    return "\n".join(body).strip(), buttons
+
+
+def markup(buttons: list[tuple[str, str]]) -> InlineKeyboardMarkup | None:
+    return (
+        InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text=t, url=u)] for t, u in buttons])
+        if buttons
+        else None
+    )
+
+
+def content(text: str, reply: Message | None) -> dict[str, Any]:
+    body, buttons = split_buttons(text)
+    kind, file_id = "text", None
+    if reply:
+        if reply.photo:
+            kind, file_id = "photo", reply.photo[-1].file_id
+        elif reply.video:
+            kind, file_id = "video", reply.video.file_id
+        elif reply.document:
+            kind, file_id = "document", reply.document.file_id
+        if not body:
+            body = (reply.caption or reply.text or "").strip()
+    if (not body and not file_id) or len(body) > (1024 if file_id else 4096):
+        raise ValueError
+    return {"text": body, "buttons": buttons, "media": kind, "file": file_id}
+
+
+async def publish(bot: Bot, chat: int, data: dict[str, Any]) -> int:
+    keyboard = markup(data["buttons"])
+    if data["media"] == "text":
+        sent = await bot.send_message(chat, data["text"], parse_mode=None, reply_markup=keyboard)
+    else:
+        method = {"photo": bot.send_photo, "video": bot.send_video, "document": bot.send_document}[
+            data["media"]
+        ]
+        sent = await method(
+            chat, data["file"], caption=data["text"] or None, parse_mode=None, reply_markup=keyboard
+        )
+    return sent.message_id
+
+
+async def check_access(bot: Bot, chat: int, user: int, right: str) -> None:
+    if (await bot.get_chat(chat)).type != "channel":
+        raise PermissionError
+    for uid in (bot.id, user):
+        member = await bot.get_chat_member(chat, uid)
+        if member.status == "creator":
+            continue
+        if member.status != "administrator" or not getattr(member, right, False):
+            raise PermissionError
+
+
+@dataclass
+class Post:
+    db: AsyncSession
+    bot: Bot
+    shop: int
+    channel: TrustChannel
+    user: int
+    message: Message
+    fa: bool
+
+    def tr(self, fa: str, en: str) -> str:
+        return fa if self.fa else en
+
+    @property
+    def chat(self) -> int:
+        return self.channel.chat_id
+
+
+@router.message(
+    Command("post"), F.chat.type == "private", StaffOnly("broadcast.send"), StaffOnly("settings.write")
+)
+async def handle(
+    message: Message,
+    command: CommandObject,
+    session: AsyncSession,
+    shop: Shop,
+    staff: StaffIdentity,
+    t: Texts,
+    bot: Bot,
+) -> None:
+    if not message.from_user:
+        return
+    fa = t.locale == "fa"
+    actions = extensions()
+    parts = (command.args or "").split(maxsplit=2)
+    if not parts:
+        channels = await session.scalars(
+            select(TrustChannel)
+            .where(TrustChannel.shop_id == shop.id, TrustChannel.is_active.is_(True))
+            .order_by(TrustChannel.id)
+        )
+        lines = ["کانال‌های اعتماد فعال" if fa else "Active trust channels"]
+        lines.extend(f"{c.id} · {c.title or c.chat_id}" for c in channels)
+        lines.append(
+            "به‌جای ID شماره کانال بالا را بنویسید. برای رسانه روی عکس، ویدیو یا فایل ریپلای کنید."
+            if fa
+            else "Replace ID with the channel number above. Reply to a photo, video or file for media."
+        )
+        for key, module in actions.items():
+            lines.append(f"/post ID {key} " + module.HELP[0 if fa else 1])
+        lines.append("دکمه در خط جداگانه" if fa else "One button per line")
+        lines.append("+ label | https://example.org")
+        page = ""
+        for line in lines:
+            if len(page) + len(line) > 3800:
+                await message.answer(page, parse_mode=None)
+                page = ""
+            page += line + "\n"
+        await message.answer(page, parse_mode=None)
+        return
+    try:
+        if len(parts) < 2 or parts[1] not in actions:
+            raise ValueError
+        channel = await session.scalar(
+            select(TrustChannel).where(
+                TrustChannel.shop_id == shop.id,
+                TrustChannel.id == number(parts[0]),
+                TrustChannel.is_active.is_(True),
+            )
+        )
+        if not channel:
+            raise PermissionError
+        action = actions[parts[1]]
+        ctx = Post(session, bot, shop.id, channel, message.from_user.id, message, fa)
+        await check_access(bot, ctx.chat, ctx.user, action.RIGHT)
+        result = await action.run(ctx, parts[2] if len(parts) > 2 else "")
+        await record(
+            session,
+            shop_id=shop.id,
+            actor=Actor("staff", staff.id),
+            action="channel." + parts[1],
+            entity="trust_channel",
+            entity_id=channel.id,
+            after={"operator": ctx.user, "request": message.message_id},
+        )
+        await session.commit()
+    except ValueError:
+        result = "ورودی نامعتبر است. راهنما /post" if fa else "Invalid input. See /post"
+    except PermissionError:
+        result = (
+            "کانال فعال نیست یا دسترسی کافی نیست." if fa else "Inactive channel or insufficient permissions."
+        )
+    except TelegramAPIError:
+        result = (
+            "نتیجه قطعی نیست. پیش از تکرار، کانال را بررسی کنید."
+            if fa
+            else "Unconfirmed. Check the channel before retrying."
+        )
+    await message.answer(result, parse_mode=None)
