@@ -96,6 +96,14 @@ Each shop's settings, changed in the admin panel under Settings (appearance ones
 | `lottery_enabled` | bool | false | Lottery button. Shows the Lottery button in the bot. Lotteries themselves are set up on the Lotteries page |
 | `trust_channel_id` | int | — | Trust channel. ID of a public channel where the bot is an admin. Every paid purchase and renewal is posted there as a report with the buyer's id masked (for example 56943******), the plan, category, service and amount, plus a buy button. At most 20 posts go out per hour |
 
+## Loyalty
+
+| Key | Type | Default | Meaning |
+|---|---|---|---|
+| `rebate_purchase_percent` | int | 0 | Purchase cashback (%). Regular customers only. 0 to 100 percent. Zero disables this reward |
+| `rebate_renew_percent` | int | 0 | Renewal cashback (%). Regular customers only. 0 to 100 percent. Zero disables this reward |
+| `score_system_enabled` | bool | false | Score system |
+
 ## Payments
 
 | Key | Type | Default | Meaning |
@@ -459,12 +467,6 @@ Each shop's settings, changed in the admin panel under Settings (appearance ones
 | `wheel_resellers_enabled` | bool | false | Wheel for resellers |
 | `lottery_resellers_enabled` | bool | false | Lottery for resellers |
 | `first_wheel_free` | bool | false | First wheel spin free |
-
-## Loyalty
-
-| Key | Type | Default | Meaning |
-|---|---|---|---|
-| `score_system_enabled` | bool | false | Score system |
 
 ## Referrals
 
