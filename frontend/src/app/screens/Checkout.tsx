@@ -35,6 +35,7 @@ export function Checkout() {
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
   const [order, setOrder] = useState<Order | null>(null);
+  const [expiry, setExpiry] = useState<string | null>(null);
   const [previewedOrderId, setPreviewedOrderId] = useState<number | null>(null);
   const [due, setDue] = useState(0);
   const [balance, setBalance] = useState(0);
@@ -251,7 +252,7 @@ export function Checkout() {
         </>
       )}
 
-      {order.kind === "renew" && !order.params.national && <RenewalPreview order={order} onReady={setPreviewedOrderId} />}
+      {order.kind === "renew" && !order.params.national && <RenewalPreview onExpiry={setExpiry} order={order} onReady={setPreviewedOrderId} />}
       {order.kind === "renew" && !order.params.national && me.extras.renew_queue && (
         <div className="app-card mt-4 p-4">
           <p className="app-lbl mt-0">{t("renew_start_at_label")}</p>
@@ -265,6 +266,9 @@ export function Checkout() {
           />
           <p className="app-hint mt-2 text-xs">{t("renew_start_at_hint")}</p>
           <p className="app-hint mt-2 text-xs">{t("fixed_start_help")}</p>
+          {expiry && previewedOrderId === order.id && Date.parse(expiry) > Date.now() + 300000 && Date.parse(expiry) <= Date.now() + 365 * 86400000 && (
+            <Button tone="quiet" disabled={busy !== null} onClick={() => applyDraftEdit("start_at", expiry, true)}>{t("expiry_only")}</Button>
+          )}
           {params.get("fixed_start") === "1" && <p role="status">{t("fixed_start_active")}</p>}
           <div className="mt-3 flex flex-wrap gap-2">
             <Button tone="quiet" busy={busy === "start_at"} disabled={busy !== null} onClick={() => applyStartAt()}>
