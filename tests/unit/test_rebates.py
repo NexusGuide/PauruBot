@@ -30,3 +30,12 @@ async def test_cashback(session):  # type: ignore[no-untyped-def]
     assert await wallet_balance(session, c.shop_id, c.id) == 1999
     with pytest.raises(settings.SettingError):
         await settings.set_many(session, c.shop_id, {"rebate_purchase_percent": 101})
+
+
+async def test_net_price(session):  # type: ignore[no-untyped-def]
+    from paurubot.core.cancellation import net_paid
+
+    _, o = await paid(session)
+    assert await net_paid(session, o) == 1999
+    await rebates.award(session, o, {"rebate_purchase_percent": 10})
+    assert await net_paid(session, o) == 1800
