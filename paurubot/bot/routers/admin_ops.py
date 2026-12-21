@@ -46,11 +46,7 @@ async def retract_reply(
         return
     mid = await retract(session, shop.id, int(arg), staff.id)
     if mid is None:
-        await message.answer(
-            "فقط آخرین پاسخ خودتان تا پنج دقیقه قابل بازگشت است."
-            if t.locale == "fa"
-            else "Only your latest reply within five minutes can be retracted."
-        )
+        await message.answer(t("ops275_only_your_latest_reply_within_five_m"))
         return
     await record(
         session,
@@ -61,11 +57,7 @@ async def retract_reply(
         entity_id=int(arg),
         after={"message_id": mid},
     )
-    await message.answer(
-        "پاسخ از دید مشتری در تیکت پنهان شد. پیام تحویل‌شده در تلگرام باقی می‌ماند."
-        if t.locale == "fa"
-        else "Hidden in the ticket. Delivered Telegram messages remain visible."
-    )
+    await message.answer(t("ops275_hidden_in_the_ticket_delivered_teleg"))
 
 
 GROUPS = {"group", "supergroup"}
