@@ -25,6 +25,57 @@ router = Router(name="admin_ops")
 router.message.filter(StaffOnly())
 router.callback_query.filter(StaffOnly())
 
+
+@router.message(Command("resolveincident"), F.chat.type == "private", StaffOnly("tickets.reply"))
+async def resolve_group(
+    message: Message,
+    command: CommandObject,
+    session: AsyncSession,
+    shop: ShopRow,
+    staff: StaffIdentity,
+    t: Texts,
+) -> None:
+    from paurubot.core.resolve_incident import resolve
+
+    args = (command.args or "").split()
+    if (
+        len(args) not in (1, 3)
+        or not args[0].isdecimal()
+        or len(args[0]) > 18
+        or (len(args) == 3 and args[1] != "CLOSE")
+    ):
+        await message.answer("/resolveincident 123")
+        return
+    key = int(args[0])
+    ids, token = await resolve(session, shop.id, key, args[2] if len(args) == 3 else "")
+    fa = t.locale == "fa"
+    if not ids:
+        await message.answer(
+            "رخداد نامعتبر، تغییر کرده یا بیش از ۱۰۰ گزارش دارد."
+            if fa
+            else "Invalid, changed or over 100 reports."
+        )
+    elif token:
+        await message.answer(
+            ("تأیید بستن گزارش‌ها" if fa else "Confirm closing reports")
+            + f" ({len(ids)})\n"
+            + ", ".join(map(str, ids))
+            + f"\n/resolveincident {key} CLOSE {token}",
+            parse_mode=None,
+        )
+    else:
+        await record(
+            session,
+            shop_id=shop.id,
+            actor=actor(staff),
+            action="incident.close",
+            entity="ticket",
+            entity_id=key,
+            after={"tickets": ids},
+        )
+        await message.answer(("بسته شد" if fa else "Closed") + f" · {len(ids)}")
+
+
 LEVEL_ICON = {"ok": "🟢", "warn": "🟡", "fail": "🔴"}
 SHOWN_BACKUPS = 5
 GROUPS = {"group", "supergroup"}
