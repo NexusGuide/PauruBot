@@ -387,7 +387,7 @@ function Manager({ t, locale }: {
     {notice && <Notice text={notice}/>}{history.loading && <p role="status">{t("loading")}</p>}{history.error && <Notice text={t(history.data ? "stale" : "loadError")} error/>}
     {!history.loading && !history.error && history.data?.items.length === 0 && <p className="bc-card">{t("empty")}</p>}
     <div className="bc-list">{history.data?.items.map(row => <article className="bc-card" key={row.id} aria-label={`#${row.id}`}>
-      <header className="bc-top"><h2>#{row.id}</h2><span className="bc-badge">{statusKey(row.status) ? t(statusKey(row.status)!) : row.status}</span></header><pre dir="auto">{row.text}</pre>
+      <header className="bc-top"><h2>#{row.id}</h2><span className="bc-badge">{statusKey(row.status) ? t(statusKey(row.status)!) : row.status}</span></header><pre dir="auto">{row.text || (locale === "fa" ? "پیام اصلی تلگرام" : "Original Telegram message")}</pre>
       <p className="bc-muted">{t(audienceKey(row.audience))} · {typeof row.audience.locale === "string" ? row.audience.locale : t("anyLanguage")}</p>
       {Boolean(row.failed) && <FailureHistory row={row} fa={locale === "fa"} saved={() => saved("queued")} />}
       {Boolean(row.audience.retry_of) && <p>{locale === "fa" ? "ارسال مجدد پیام" : "Retry of"} #{String(row.audience.retry_of)}</p>}
