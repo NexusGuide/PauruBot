@@ -703,13 +703,12 @@ async def cashback_history(
         await message.answer("/cashback")
         return
     rows = await history(session, customer, int(arg))
-    fa = t.locale == "fa"
-    lines = ["گردش کش‌بک به تومان" if fa else "Cashback in toman"]
+    lines = [t("ui_cashback_in_toman")]
     if not rows:
-        lines.append("موردی ثبت نشده" if fa else "No entries")
+        lines.append(t("ui_no_entries"))
     for _, amount, key in rows[:10]:
         source, identity, *_ = key.split(":")
-        label = ("سفارش" if source == "order" else "شارژ") if fa else source
+        label = t("ui_order") if source == "order" else t("ui_top_up")
         lines.append(f"{label} #{identity} · {amount:+,}")
     if len(rows) > 10:
         lines.append(f"/cashback {rows[9][0]}")
