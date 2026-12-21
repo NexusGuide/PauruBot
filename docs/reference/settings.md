@@ -194,6 +194,10 @@ Each shop's settings, changed in the admin panel under Settings (appearance ones
 | `start_media` | dict | {} | — |
 | `buy_banner_file_id` | str | "" | — |
 | `menu_mode` | str | "reply" | — |
+| `start_reaction` | str | "" | Start reaction |
+| `start_effect` | str | "" | Welcome effect |
+| `keyboard_restart` | bool | false | Show a restart row on the reply keyboard |
+| `keyboard_persistent` | bool | false | Keep keyboard open |
 | `menu_cleanup` | bool | true | Keep only the latest menu in the chat. When the bot sends the home menu again it deletes the previous one in that chat, so stale buttons do not pile up. Other messages (orders, payments, configs) are left alone |
 | `connection_guides` | list | [] | — |
 | `help_items` | list | [] | — |
