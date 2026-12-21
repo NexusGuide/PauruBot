@@ -100,6 +100,7 @@ SPECS: dict[str, Spec] = {
     "catalog_discount_category_ids": Spec(list, [], "growth"),
     "rebate_purchase_percent": Spec(int, 0, "loyalty"),
     "loyalty_enabled": Spec(bool, False, "growth"),
+    "rebate_renew_percent": Spec(int, 0, "loyalty"),
     "loyalty_tiers": Spec(list, [], "growth"),
     "wheel_enabled": Spec(bool, False, "growth"),
     "wheel_every_hours": Spec(int, 24, "growth"),

@@ -2042,6 +2042,8 @@
   "setting_rebate_purchase_percent_hint": "برای مشتری عادی، از صفر تا ۱۰۰ درصد. صفر یعنی غیرفعال.",
   "setting_loyalty_enabled": "سطح‌های وفاداری",
   "setting_loyalty_enabled_hint": "مشتری‌ای که بیشتر خرید کرده تخفیف دائمی می‌گیرد. نماینده‌ها تخفیف خودشان را دارند.",
+  "setting_rebate_renew_percent": "درصد کش‌بک تمدید",
+  "setting_rebate_renew_percent_hint": "برای مشتری عادی، از صفر تا ۱۰۰ درصد. صفر یعنی غیرفعال.",
   "setting_loyalty_tiers": "سطح‌ها",
   "setting_loyalty_tiers_hint": "مجموع خرید لازم برای رسیدن به هر سطح و تخفیف آن (حداکثر ۵۰٪).",
   "setting_max_active_services": "حداکثر سرویس فعال هر مشتری",
