@@ -2286,6 +2286,8 @@
   "setting_warn_time_percent_hint": "Warn when remaining time drops to this percent of the service period; 0 is off.",
   "setting_wheel_buyers_only": "Wheel only for buyers",
   "setting_wheel_dice_prize": "Dice or slot prize",
+  "setting_return_coupon_percent": "Return coupon after 30 days of inactivity",
+  "setting_return_coupon_percent_hint": "0 disables issuance. 1–90% off, one use per private code, valid for 7 days.",
   "setting_wheel_enabled": "Lucky wheel",
   "setting_wheel_enabled_hint": "A Lucky wheel button in the bot gives a spin with a prize from the list below.",
   "setting_wheel_every_hours": "Hours between spins",

@@ -2286,6 +2286,8 @@
   "setting_warn_time_percent_hint": "وقتی زمان باقی‌مانده به این درصد از کل دورهٔ سرویس برسد هشدار ارسال شود؛ ۰ یعنی غیرفعال.",
   "setting_wheel_buyers_only": "گردونه فقط برای خریدارها",
   "setting_wheel_dice_prize": "جایزهٔ تاس یا اسلات (تومان)",
+  "setting_return_coupon_percent": "درصد کوپن بازگشت پس از ۳۰ روز غیبت",
+  "setting_return_coupon_percent_hint": "صفر خاموش، ۱ تا ۹۰ درصد. کد شخصی یک‌بارمصرف با اعتبار ۷ روز.",
   "setting_wheel_enabled": "گردونه شانس",
   "setting_wheel_enabled_hint": "دکمه‌ی «گردونه شانس» در ربات یک چرخش با یکی از جایزه‌های زیر می‌دهد.",
   "setting_wheel_every_hours": "فاصله‌ی دو چرخش (ساعت)",
