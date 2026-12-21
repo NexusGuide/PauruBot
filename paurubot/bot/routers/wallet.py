@@ -242,7 +242,7 @@ async def history(
     lines = [t("history_header")]
     from paurubot.bot.rich_table import table
 
-    grid = [["گردش حساب", "تومان", "زمان"] if t.locale == "fa" else ["Transaction", "Toman", "Time"]]
+    grid = [[t("ui_transaction"), t("ui_toman"), t("ui_time")]]
     for entry, journal in rows:
         sign = "+" if entry.amount > 0 else "−"
         kind = journal.kind.split(":")[-1]
@@ -284,11 +284,7 @@ async def my_orders(call: CallbackQuery, session: AsyncSession, customer: Custom
     lines = [t("orders_header")]
     from paurubot.bot.rich_table import table
 
-    grid = [
-        ["شماره", "سفارش", "تومان", "وضعیت", "زمان"]
-        if t.locale == "fa"
-        else ["ID", "Order", "Toman", "Status", "Time"]
-    ]
+    grid = [[t("ui_id"), t("ui_order"), t("ui_toman"), t("ui_status"), t("ui_time")]]
     for order in rows:
         grid.append(
             [
