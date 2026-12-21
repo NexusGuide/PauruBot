@@ -1,9 +1,11 @@
+from paurubot.i18n import catalog
+
 from . import Post, markup, number, split_buttons
 
 RIGHT = "can_edit_messages"
 HELP = (
-    "شماره پست و سطرهای دکمه یا remove برای پاک کردن همهٔ دکمه‌ها",
-    "message_id then button lines, or remove to clear all buttons",
+    catalog("fa")["post_buttons_message_id_then_button_lines_or_remo"],
+    catalog("en")["post_buttons_message_id_then_button_lines_or_remo"],
 )
 
 
@@ -16,4 +18,4 @@ async def run(ctx: Post, args: str) -> str:
     if not ((body == "remove" and not buttons) or (not body and buttons)):
         raise ValueError
     await ctx.bot.edit_message_reply_markup(chat_id=ctx.chat, message_id=mid, reply_markup=markup(buttons))
-    return ctx.tr("دکمه‌های پست به‌روز شدند.", "Post buttons updated.")
+    return catalog("fa" if ctx.fa else "en")["post_buttons_post_buttons_updated"]
