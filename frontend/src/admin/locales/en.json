@@ -2288,6 +2288,8 @@
   "setting_warn_time_percent_hint": "Warn when remaining time drops to this percent of the service period; 0 is off.",
   "setting_wheel_buyers_only": "Wheel only for buyers",
   "setting_wheel_dice_prize": "Dice or slot prize",
+  "setting_rebate_extra_volume_percent": "Extra traffic cashback (%)",
+  "setting_rebate_extra_volume_percent_hint": "Regular customers only. 0 to 100 percent. Zero disables this reward.",
   "setting_wheel_enabled": "Lucky wheel",
   "setting_wheel_enabled_hint": "A Lucky wheel button in the bot gives a spin with a prize from the list below.",
   "setting_wheel_every_hours": "Hours between spins",
