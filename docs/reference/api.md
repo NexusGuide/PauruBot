@@ -251,6 +251,7 @@ Every route the server answers, with who may call it. Staff routes accept the ad
 | PATCH | `/api/admin/partner-bots/{shop_id}` | `resellers.manage` | Update partner |
 | GET | `/api/admin/partner-bots` | `resellers.manage` | List partner bots |
 | POST | `/api/admin/partner-bots` | `resellers.manage` | Create partner |
+| POST | `/api/admin/payments/batch/old-receipts` | `payments.review` | Old receipts |
 | POST | `/api/admin/payments/{payment_id}/approve` | `payments.review` | Approve |
 | POST | `/api/admin/payments/{payment_id}/confirm-void` | `payments.refund` | Step one of a void (REF-01): type the amount to confirm, like a large refund. |
 | GET | `/api/admin/payments/{payment_id}/receipt` | `payments.read` | Receipt image |
