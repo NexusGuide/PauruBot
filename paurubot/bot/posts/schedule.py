@@ -1,12 +1,16 @@
 from datetime import timedelta
 
 from paurubot.db.base import utcnow
+from paurubot.i18n import catalog
 from paurubot.worker.queue import enqueue
 
 from . import Post, content, number
 
 RIGHT = "can_post_messages"
-HELP = ("تعداد دقیقه تا انتشار (۱ تا ۴۳۲۰۰) و متن", "minutes from now (1–43200) and content")
+HELP = (
+    catalog("fa")["post_schedule_minutes_from_now_1_43200_and_content"],
+    catalog("en")["post_schedule_minutes_from_now_1_43200_and_content"],
+)
 
 
 async def run(ctx: Post, args: str) -> str:
@@ -26,5 +30,5 @@ async def run(ctx: Post, args: str) -> str:
         dedupe_key=f"post:{ctx.shop}:{ctx.user}:{ctx.message.message_id}",
     )
     if job_id is None:
-        return ctx.tr("قبلاً ثبت شده.", "Already queued.")
-    return ctx.tr("شماره انتشار زمان‌دار ", "Publication job ") + str(job_id)
+        return catalog("fa" if ctx.fa else "en")["post_schedule_already_queued"]
+    return catalog("fa" if ctx.fa else "en")["post_schedule_publication_job"] + str(job_id)
