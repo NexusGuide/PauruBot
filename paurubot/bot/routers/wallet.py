@@ -99,6 +99,9 @@ async def my_codes(call: CallbackQuery, session: AsyncSession, customer: Custome
         await show(call, t("my_codes_empty"), keyboards.back(t, Wallet(action="home").pack()))
         return
     lines = [t("my_codes_title")]
+    from paurubot.bot.rich_table import table
+
+    grid = [["کد تخفیف", "ارزش", "اعتبار"] if t.locale == "fa" else ["Code", "Value", "Expires"]]
     for code in codes:
         value = (
             f"{code.value}%"
@@ -107,10 +110,12 @@ async def my_codes(call: CallbackQuery, session: AsyncSession, customer: Custome
         )
         until = jdate(code.expires_at) if code.expires_at else t("unlimited")
         lines.append(t("my_codes_line", code=esc(code.code), value=value, until=until))
+        grid.append([code.code, value, until])
     await show(
         call,
         "\n".join(lines),
         keyboards.copy_kb([(t("btn_copy_code", code=code.code), code.code) for code in codes[:5]]),
+        rich_options={"payload": table(grid, t.locale == "fa")},
     )
 
 
