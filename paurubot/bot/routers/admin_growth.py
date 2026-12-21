@@ -762,7 +762,7 @@ async def adjust_points(
         return
     customer = await customers.by_telegram(session, shop.id, int(parts[0]))
     if not customer:
-        await message.answer("مشتری پیدا نشد" if t.locale == "fa" else "Customer not found")
+        await message.answer(t("admin_growth_customer_not_found"))
         return
     delta = int(parts[1])
     if await club.post(
@@ -778,6 +778,4 @@ async def adjust_points(
             after={"delta": delta, "reason": parts[2]},
         )
         await session.commit()
-    await message.answer(
-        ("امتیاز مشتری " if t.locale == "fa" else "Customer points ") + str(customer.club_points)
-    )
+    await message.answer((t("admin_growth_customer_points")) + str(customer.club_points))
