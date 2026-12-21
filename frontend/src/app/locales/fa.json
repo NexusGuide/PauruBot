@@ -665,6 +665,7 @@
   "my_discounts_title": "تخفیف‌های من",
   "my_discounts_tier": "سطح {title}: {percent}٪ تخفیف روی همهٔ خریدها",
   "my_discounts_reseller": "تخفیف نمایندگی: {percent}٪ روی همهٔ خریدها",
+  "my_discounts_next_points": "با {amount} امتیاز دیگر به سطح {title} ({percent}٪) می‌رسید.",
   "my_discounts_next": "با {amount} تومان خرید دیگر به سطح {title} ({percent}٪) می‌رسید.",
   "my_codes_until": "تا {date}",
   "my_codes_sticky": "روی خریدهای بعدی خودکار",

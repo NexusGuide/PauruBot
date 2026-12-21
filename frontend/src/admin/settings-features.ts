@@ -69,7 +69,7 @@ export const FEATURES: Feature[] = [
   { key: "crypto", groups: ["crypto"] },
   { key: "referral", prefixes: ["referral_", "start_gift_"] },
   { key: "games", keys: ["lottery_enabled"], prefixes: ["wheel_"], groups: ["games"] },
-  { key: "loyalty", keys: ["loyalty_enabled", "loyalty_tiers"], groups: ["loyalty"] },
+  { key: "loyalty", keys: ["loyalty_enabled", "loyalty_tiers", "club_tiers"], groups: ["loyalty"] },
   { key: "discount", prefixes: ["catalog_discount_"] },
   { key: "resellers", groups: ["resellers"] },
   { key: "reports", groups: ["reports"] },

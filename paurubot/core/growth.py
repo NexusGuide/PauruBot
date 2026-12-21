@@ -90,7 +90,12 @@ async def refresh_tier(session: AsyncSession, customer: Customer, cfg: dict[str,
     )
     customer.total_spent = int(spent or 0)
     tier = (
-        tier_for(cfg.get("loyalty_tiers") or [], customer.total_spent) if cfg.get("loyalty_enabled") else None
+        tier_for(
+            cfg.get("loyalty_tiers") or [],
+            customer.club_points if cfg.get("club_tiers") else customer.total_spent,
+        )
+        if cfg.get("loyalty_enabled")
+        else None
     )
     percent = int(tier["percent"]) if tier else 0
     raised = percent > int(customer.tier_percent or 0)

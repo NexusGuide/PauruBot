@@ -357,7 +357,7 @@ async def write_settings(
     button_looks.forget(ctx.shop_id)
     after = shop_settings.public_view(await shop_settings.load(db, ctx.shop_id, fresh=True))
     changed = {k: after[k] for k in body.values}
-    if {"loyalty_enabled", "loyalty_tiers"} & set(body.values):
+    if {"loyalty_enabled", "loyalty_tiers", "club_tiers"} & set(body.values):
         await queue.enqueue(
             db,
             "ops",

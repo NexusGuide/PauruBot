@@ -665,6 +665,7 @@
   "my_discounts_title": "My discounts",
   "my_discounts_tier": "{title} tier: {percent}% off every purchase",
   "my_discounts_reseller": "Reseller discount: {percent}% off every purchase",
+  "my_discounts_next_points": "{amount} more points to reach {title} ({percent}%).",
   "my_discounts_next": "Spend {amount} Toman more to reach {title} ({percent}%).",
   "my_codes_until": "until {date}",
   "my_codes_sticky": "applies to your next orders",

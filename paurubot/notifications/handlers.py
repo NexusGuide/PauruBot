@@ -1663,7 +1663,10 @@ async def tier_up(session: AsyncSession, job: queue.Claimed) -> None:
     if customer is None:
         return
     cfg = await shop_settings.load(session, customer.shop_id)
-    tier = growth.tier_for(cfg.get("loyalty_tiers") or [], customer.total_spent)
+    tier = growth.tier_for(
+        cfg.get("loyalty_tiers") or [],
+        customer.club_points if cfg.get("club_tiers") else customer.total_spent,
+    )
     if tier is None:
         return
     t = await _texts(session, customer)

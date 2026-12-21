@@ -488,7 +488,7 @@ export interface MyDiscounts {
   standing_percent: number;
   reseller: boolean;
   tier: { title: string; percent: number } | null;
-  next_tier: { title: string; percent: number; remaining: number } | null;
+  next_tier: { points?: boolean; title: string; percent: number; remaining: number } | null;
   codes: MyCode[];
 }
 
