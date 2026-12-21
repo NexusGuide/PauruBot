@@ -904,6 +904,7 @@ async def has_queued(session: AsyncSession, service_id: int) -> bool:
             Order.service_id == service_id,
             Order.kind == OrderKind.RENEW,
             Order.status == OrderStatus.PAID,
+            Order.params["fixed_start"].as_boolean().is_not(True),
         )
         .limit(1)
     )
