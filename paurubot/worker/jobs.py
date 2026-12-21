@@ -17,7 +17,7 @@ from paurubot.db.session import session_scope
 from paurubot.panels import PanelError, PanelNotFound, PanelUnavailable
 from paurubot.payments import engine as payments
 from paurubot.provisioning import lifecycle, sync
-from paurubot.worker import queue
+from paurubot.worker import config_files, queue
 from paurubot.worker.runner import Defer, Permanent, QueueSpec, Retry, every, register_queue
 
 log = logging.getLogger(__name__)
@@ -128,6 +128,7 @@ async def stop_voided_service(session: AsyncSession, job: queue.Claimed) -> None
         raise Defer("service is being changed") from exc
 
 
+register_queue(config_files.QUEUE, QueueSpec({config_files.KIND: config_files.deliver}, batch=10))
 register_queue(
     "provision",
     QueueSpec(
