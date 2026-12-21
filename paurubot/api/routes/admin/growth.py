@@ -23,6 +23,8 @@ from paurubot.db.models import (
     GiftCode,
     GiftRedemption,
     JobStatus,
+    Order,
+    OrderStatus,
 )
 from paurubot.worker import queue
 
@@ -149,7 +151,28 @@ async def list_codes(
         select(DiscountCode).where(DiscountCode.shop_id == ctx.shop_id).order_by(DiscountCode.id.desc()),
         page,
     )
-    return {"items": [await _code_out(db, c) for c in rows], "total": total}
+    result: dict[str, Any] = {"items": [await _code_out(db, c) for c in rows], "total": total}
+    if ctx.can("orders.read") and not ctx.scoped:
+        used, completed, sales = (
+            await db.execute(
+                select(
+                    func.count(func.distinct(DiscountRedemption.code_id)),
+                    func.count(Order.id),
+                    func.coalesce(func.sum(Order.amount), 0),
+                )
+                .select_from(DiscountRedemption)
+                .join(Order, Order.id == DiscountRedemption.order_id)
+                .join(DiscountCode, DiscountCode.id == DiscountRedemption.code_id)
+                .where(
+                    DiscountRedemption.shop_id == ctx.shop_id,
+                    DiscountCode.shop_id == ctx.shop_id,
+                    Order.shop_id == ctx.shop_id,
+                    Order.status == OrderStatus.COMPLETED,
+                )
+            )
+        ).one()
+        result["summary"] = {"used": used, "completed": completed, "sales": int(sales)}
+    return result
 
 
 @router.post("/discounts")

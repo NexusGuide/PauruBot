@@ -745,6 +745,8 @@ function GiftCodes() {
   );
 }
 
+type DiscountPage = { items: Discount[]; total: number; summary?: { used: number; completed: number; sales: number } };
+
 export function Discounts() {
   const { t, locale } = useSession();
   const list = useList<Discount>("/api/admin/discounts", []);
@@ -805,8 +807,16 @@ export function Discounts() {
     >
       <Section flush>
         <Async data={list.data} error={list.error} reload={list.reload}>
-          {(data) => (
+          {(data: DiscountPage) => (
             <>
+              {data.summary && (
+                <div className="flex flex-wrap gap-4 p-4 text-sm">
+                  <span>{t("codes_issued")} <b>{money(data.total, locale)}</b></span>
+                  <span>{t("codes_used")} <b>{money(data.summary.used, locale)}</b></span>
+                  <span>{t("codes_completed")} <b>{money(data.summary.completed, locale)}</b></span>
+                  <span>{t("codes_sales")} <Money amount={data.summary.sales} /></span>
+                </div>
+              )}
               <Table columns={columns} rows={data.items} onRow={(c) => setEditing({ ...c })} />
               <Pager page={list.page} total={data.total} size={PAGE_SIZE} onPage={list.setPage} />
             </>

@@ -1,4 +1,8 @@
 {
+  "codes_issued": "Codes on file",
+  "codes_used": "Distinct codes used in completed orders",
+  "codes_completed": "Completed orders with codes",
+  "codes_sales": "Sales after discounts",
   "account": "My account",
   "account_audience_hint": "Who sees and buys this plan. 'Admin accounts for resellers only' in Settings still applies to every plan.",
   "account_bulk_done": "Done: {done} — failed: {failed}",
