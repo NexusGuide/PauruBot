@@ -1638,6 +1638,7 @@ async def wheel_info(ctx: WebApp) -> dict[str, Any]:
         "can_spin": can_spin,
         "reason": reason,
         "next_spin_at": next_at.isoformat() if next_at else None,
+        "bonus_spins": ctx.customer.bonus_spins if style == "wheel" else 0,
         "prizes": list(cfg.get("wheel_prizes") or []) if style == "wheel" else [],
         "dice_prize_amount": int(cfg.get("wheel_dice_prize") or 0) if style in ("dice", "slot") else 0,
         "last_spin": (
@@ -1683,9 +1684,10 @@ async def wheel_spin(ctx: WebApp) -> dict[str, Any]:
         "prize": outcome.prize,
         "code": outcome.code,
         "rolled": rolled,
-        "won": outcome.prize.get("kind") != "none",
+        "won": outcome.prize.get("kind") not in {"none", "nothing"},
         "balance": await wallet_balance(ctx.session, ctx.shop.id, ctx.customer.id),
         "next_spin_at": next_at.isoformat() if next_at else None,
+        "bonus_spins": ctx.customer.bonus_spins if style == "wheel" else 0,
     }
 
 

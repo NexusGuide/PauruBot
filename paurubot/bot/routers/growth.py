@@ -33,6 +33,8 @@ def _prize_text(t: Texts, prize: dict[str, Any]) -> str:
         return t("wheel_prize_wallet", amount=money(int(prize["value"])))
     if prize["kind"] == "discount":
         return t("wheel_prize_discount", percent=int(prize["value"]))
+    if prize["kind"] == "respin":
+        return t("wheel_prize_respin", amount=prize["value"])
     return t("wheel_prize_nothing")
 
 
@@ -66,6 +68,8 @@ async def wheel(
             await message.answer(t("wheel_off"))
             return
         lines = [t("wheel_intro")] + [f"• {esc(p['label'])}" for p in prizes]
+    if style == "wheel" and customer.bonus_spins:
+        lines.append(t("wheel_bonus_balance", amount=customer.bonus_spins))
     when = await growth.next_spin_at(session, customer, cfg)
     from paurubot.db.base import utcnow
 
@@ -108,6 +112,9 @@ async def do_spin(
     text = t("wheel_result", label=esc(result.prize["label"])) + "\n" + _prize_text(t, result.prize)
     if result.code:
         text += "\n" + t("wheel_code", code=esc(result.code))
+    if customer.bonus_spins and style == "wheel":
+        await show(call, text + "\n" + t("wheel_bonus_balance", amount=customer.bonus_spins), _spin_kb(t))
+        return
     await show(call, text)
 
 

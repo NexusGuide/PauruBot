@@ -109,7 +109,9 @@ def validate_prizes(value: Any) -> list[dict[str, Any]]:
         raise GrowthError("wheel_prizes_invalid")
     clean = []
     for item in value:
-        if not isinstance(item, dict) or item.get("kind") not in WHEEL_KINDS:
+        if not isinstance(item, dict) or item.get("kind") not in WHEEL_KINDS | {"respin"}:
+            raise GrowthError("wheel_prizes_invalid")
+        if item["kind"] == "respin" and (type(item.get("value")) is not int or not 1 <= item["value"] <= 50):
             raise GrowthError("wheel_prizes_invalid")
         label = str(item.get("label") or "").strip()[:64]
         try:
@@ -133,7 +135,14 @@ async def last_spin(session: AsyncSession, customer: Customer) -> WheelSpin | No
 
 
 async def next_spin_at(session: AsyncSession, customer: Customer, cfg: dict[str, Any]):  # type: ignore[no-untyped-def]
-    last = await last_spin(session, customer)
+    if cfg.get("wheel_style", "wheel") == "wheel" and customer.bonus_spins:
+        return None
+    last = await session.scalar(
+        select(WheelSpin)
+        .where(WheelSpin.customer_id == customer.id, WheelSpin.bonus.is_(False))
+        .order_by(WheelSpin.id.desc())
+        .limit(1)
+    )
     if last is None:
         return None
     return last.created_at + timedelta(hours=max(1, int(cfg.get("wheel_every_hours") or 24)))
@@ -164,6 +173,10 @@ async def _check_spin(
         raise GrowthError("wheel_off")
     if customer.is_reseller and not cfg.get("wheel_resellers_enabled"):
         raise GrowthError("wheel_off")
+    if lock:
+        await session.refresh(customer, ["bonus_spins"], with_for_update=True)
+    if cfg.get("wheel_style", "wheel") == "wheel" and customer.bonus_spins:
+        return
     if cfg.get("wheel_buyers_only"):
         bought = await session.scalar(
             select(func.count(Order.id)).where(
@@ -175,8 +188,7 @@ async def _check_spin(
             first_free = bool(cfg.get("first_wheel_free")) and await last_spin(session, customer) is None
             if not first_free:
                 raise GrowthError("wheel_buyers_only")
-    if lock:
-        await session.execute(select(Customer.id).where(Customer.id == customer.id).with_for_update())
+
     when = await next_spin_at(session, customer, cfg)
     if when is not None and when > utcnow():
         raise GrowthError("wheel_wait", at=when)
@@ -228,6 +240,10 @@ async def spin(session: AsyncSession, customer: Customer, cfg: dict[str, Any]) -
     if not cfg.get("wheel_enabled"):
         raise GrowthError("wheel_off")
     prizes = validate_prizes(cfg.get("wheel_prizes") or [])
+    if sum(p["weight"] * p["value"] for p in prizes if p["kind"] == "respin") >= sum(
+        p["weight"] for p in prizes
+    ):
+        raise GrowthError("wheel_prizes_invalid")
     await _check_spin(session, customer, cfg, lock=True)
     pick = _random.uniform(0, sum(p["weight"] for p in prizes))
     index = 0
@@ -236,7 +252,15 @@ async def spin(session: AsyncSession, customer: Customer, cfg: dict[str, Any]) -
         if pick <= 0 and prize["weight"] > 0:
             break
     prize = prizes[index]
+    bonus = bool(customer.bonus_spins)
+    if bonus:
+        customer.bonus_spins -= 1
+    if prize["kind"] == "respin":
+        actual = min(prize["value"], 50 - customer.bonus_spins)
+        prize = {**prize, "value": actual}
+        customer.bonus_spins += actual
     row = WheelSpin(
+        bonus=bonus,
         shop_id=customer.shop_id,
         customer_id=customer.id,
         label=prize["label"],

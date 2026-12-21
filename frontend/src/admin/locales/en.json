@@ -1692,6 +1692,7 @@
   "price_toman": "Price (Toman)",
   "prize_chance": "Chance: {percent}%",
   "prize_kind": "Prize",
+  "prize_kind_respin": "Bonus spins",
   "prize_kind_discount": "Discount code",
   "prize_kind_nothing": "Nothing",
   "prize_kind_wallet": "Wallet credit",

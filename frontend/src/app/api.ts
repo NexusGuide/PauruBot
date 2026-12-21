@@ -806,12 +806,13 @@ export interface PartnerApplication {
 
 export interface WheelPrize {
   label: string;
-  kind: "wallet" | "discount_percent" | "discount_fixed" | "none";
+  kind: "wallet" | "discount_percent" | "discount_fixed" | "none" | "points" | "respin" | "nothing" | "discount";
   value: number;
   weight?: number;
 }
 
 export interface WheelInfo {
+  bonus_spins?: number;
   enabled: boolean;
   style: "wheel" | "dice" | "slot" | string;
   buyers_only: boolean;
@@ -825,6 +826,7 @@ export interface WheelInfo {
 }
 
 export interface WheelSpinResult {
+  bonus_spins?: number;
   index: number;
   prize: WheelPrize;
   code: string | null;

@@ -35,7 +35,7 @@ export function FunCards() {
       const res = await api.spinWheel();
       setResult(res);
       setWheel((prev) =>
-        prev ? { ...prev, can_spin: false, reason: "wheel_cooldown", next_spin_at: res.next_spin_at } : prev,
+        prev ? { ...prev, bonus_spins: res.bonus_spins, can_spin: Boolean(res.bonus_spins), reason: res.bonus_spins ? null : "wheel_cooldown", next_spin_at: res.next_spin_at } : prev,
       );
       if (res.won) haptic("success");
       await reload();
@@ -106,6 +106,7 @@ export function FunCards() {
               {t("wheel_spin_btn")}
             </Button>
           </div>
+          {!!wheel.bonus_spins && <p>{locale === "fa" ? "دور جایزه" : "Bonus spins"} · {wheel.bonus_spins}</p>}
           {result && (
             <div className="mt-3 rounded-xl bg-[var(--surface-2,rgba(127,127,127,0.1))] px-3 py-2.5 text-[0.86rem]">
               <p className="font-bold">
