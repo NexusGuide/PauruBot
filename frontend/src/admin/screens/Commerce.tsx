@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { ApiError, call, type Order, type OrderDetails, type Payment } from "../api";
-import { PAGE_SIZE, useAction, useList } from "../hooks";
+import { PAGE_SIZE, useAction, useList, useLoad } from "../hooks";
 import { useSession } from "../session";
 import {
   Async,
@@ -202,6 +202,23 @@ export function Orders() {
   );
 }
 
+function ReceiptMatches({ id, close }: { id: number; close: () => void }) {
+  const { locale } = useSession();
+  const fa = locale === "fa";
+  const result = useLoad<{ items: { id: number; customer: string; created_at: string; provider: string }[] }>(
+    `/api/admin/payments/${id}/matches`,
+  );
+  return <Async {...result}>{({ items }) => items.length ? (
+    <section className="space-y-2 rounded-xl bg-[var(--bg)] p-3 text-sm">
+      <h3 className="font-semibold">{fa ? "پرداخت‌های منتظر هم‌مبلغ در ۱۲۰ دقیقهٔ اخیر (تا ۲۰ مورد)" : "Pending matches in the last 120 minutes (up to 20)"}</h3>
+      <p>{fa ? "یکسان بودن مبلغ به‌تنهایی تأیید پرداخت نیست." : "Matching amounts alone do not confirm payment."}</p>
+      {items.map(item => <Link key={item.id} to={`/payments?id=${item.id}`} onClick={close} className="block underline">
+        #{item.id} · <bdi>{item.customer}</bdi> · {item.provider} · <When iso={item.created_at} time />
+      </Link>)}
+    </section>
+  ) : <></>}</Async>;
+}
+
 export function PaymentSheet({
   payment,
   onClose,
@@ -341,6 +358,7 @@ export function PaymentSheet({
             [t("reviewed_at"), <When key="rv" iso={payment.reviewed_at} time />],
           ]}
         />
+        {reviewable && (payment.receipt_text || payment.has_receipt) && <ReceiptMatches key={payment.id} id={payment.id} close={onClose} />}
         {payment.receipt_text && (
           <div>
             <p className="mb-1 text-[0.78rem] text-[var(--hint)]">{t("receipt_text")}</p>

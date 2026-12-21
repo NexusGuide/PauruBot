@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import timedelta
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -22,6 +23,7 @@ from paurubot.api.admin_common import (
 from paurubot.api.confirmations import ConfirmFields, challenge, guard
 from paurubot.api.deps import DB, StaffContext, require
 from paurubot.audit.log import record
+from paurubot.db.base import utcnow
 from paurubot.db.models import (
     AccountPlan,
     Order,
@@ -278,6 +280,39 @@ async def list_payments(
         data["has_receipt"] = bool(payment.receipt_file_id)
         items.append(data)
     return {"items": items, "total": total}
+
+
+async def receipt_matches(db: DB, source: Payment, minutes: int) -> list[dict[str, Any]]:
+    now = utcnow()
+    rows = await db.scalars(
+        select(Payment)
+        .where(
+            Payment.shop_id == source.shop_id,
+            Payment.id != source.id,
+            Payment.amount == source.amount,
+            Payment.currency == source.currency,
+            Payment.status.in_([PaymentStatus.PENDING, PaymentStatus.VERIFYING]),
+            Payment.created_at.between(now - timedelta(minutes=minutes), now),
+            (Payment.expires_at.is_(None) | (Payment.expires_at > now)),
+        )
+        .order_by(Payment.created_at.desc(), Payment.id.desc())
+        .limit(20)
+    )
+    return [
+        {"id": p.id, "customer": p.customer.staff_label, "created_at": p.created_at, "provider": p.provider}
+        for p in rows
+    ]
+
+
+@router.get("/payments/{payment_id}/matches")
+async def payment_matches(
+    payment_id: int,
+    ctx: Annotated[StaffContext, Depends(require("payments.read"))],
+    db: DB,
+    minutes: Annotated[int, Query(ge=1, le=1440)] = 120,
+) -> dict[str, Any]:
+    source = await owned(db, Payment, payment_id, ctx)
+    return {"items": await receipt_matches(db, source, minutes)}
 
 
 @router.get("/payments/{payment_id}/receipt")
