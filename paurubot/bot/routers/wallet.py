@@ -4,6 +4,7 @@ import logging
 from typing import Any
 
 from aiogram import Bot, F, Router
+from aiogram.filters import Command, CommandObject
 from aiogram.fsm.context import FSMContext
 from aiogram.types import CallbackQuery, LabeledPrice, Message, PreCheckoutQuery
 from sqlalchemy import select
@@ -689,3 +690,27 @@ async def stars_paid(message: Message, session: AsyncSession, customer: Customer
     if ok:
         await payments.fulfill_one(session, payment.id)
         await message.answer(t("payment_received"))
+
+
+@router.message(Command("cashback"), F.chat.type == "private")
+async def cashback_history(
+    message: Message, session: AsyncSession, customer: Customer, t: Texts, command: CommandObject
+) -> None:
+    from paurubot.core.rebates import history
+
+    arg = (command.args or "0").strip()
+    if not arg.isdecimal() or len(arg) > 18:
+        await message.answer("/cashback")
+        return
+    rows = await history(session, customer, int(arg))
+    fa = t.locale == "fa"
+    lines = ["گردش کش‌بک به تومان" if fa else "Cashback in toman"]
+    if not rows:
+        lines.append("موردی ثبت نشده" if fa else "No entries")
+    for _, amount, key in rows[:10]:
+        source, identity, *_ = key.split(":")
+        label = ("سفارش" if source == "order" else "شارژ") if fa else source
+        lines.append(f"{label} #{identity} · {amount:+,}")
+    if len(rows) > 10:
+        lines.append(f"/cashback {rows[9][0]}")
+    await message.answer("\n".join(lines), parse_mode=None)
