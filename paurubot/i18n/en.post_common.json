@@ -1,0 +1,8 @@
+{
+  "post_common_active_trust_channels": "Active trust channels",
+  "post_common_replace_id_with_the_channel_number_a": "Replace ID with the channel number above. Reply to a photo, video or file for media.",
+  "post_common_one_button_per_line": "One button per line",
+  "post_common_invalid_input_see_post": "Invalid input. See /post",
+  "post_common_inactive_channel_or_insufficient_per": "Inactive channel or insufficient permissions.",
+  "post_common_unconfirmed_check_the_channel_before": "Unconfirmed. Check the channel before retrying."
+}
