@@ -72,7 +72,9 @@ SPECS: dict[str, Spec] = {
     # A newcomer must come with an inviter (a link or the inviter's code) before using the shop.
     "referral_required": Spec(bool, False, "growth"),
     "referral_percent": Spec(int, 10, "growth"),
+    "rebate_min_days": Spec(int, 0, "loyalty"),
     "referral_min_order": Spec(int, 0, "growth"),
+    "rebate_max_days": Spec(int, 0, "loyalty"),
     "referral_daily_max": Spec(int, 0, "growth"),
     "referral_monthly_max": Spec(int, 0, "growth"),
     # Foxima parity, against fake invites: an invite counts only once the friend shared a phone
@@ -592,6 +594,8 @@ def _check(key: str, value: Any) -> None:
         for tier in value
     ):
         raise SettingError("bulk_buy_tiers_invalid")
+    if key in {"rebate_min_days", "rebate_max_days"} and not 0 <= value <= 36500:
+        raise SettingError(f"{key}_invalid")
     if key == "delete_warn_days" and not 0 <= value <= 30:
         raise SettingError("delete_warn_days_invalid")
     if key == "warn_time_percent" and not 0 <= value <= 99:

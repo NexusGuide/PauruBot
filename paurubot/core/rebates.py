@@ -10,6 +10,12 @@ from paurubot.ledger import wallet
 
 
 async def eligible(db: AsyncSession, customer: Customer, order: Order, cfg: dict[str, Any]) -> bool:
+    from paurubot.db.base import utcnow
+
+    days = ((order.completed_at or utcnow()) - customer.created_at).days
+    maximum = cfg.get("rebate_max_days", 0)
+    if days < cfg.get("rebate_min_days", 0) or (maximum and days > maximum):
+        return False
     if customer.shop_id != order.shop_id or customer.is_reseller:
         return False
     return True
