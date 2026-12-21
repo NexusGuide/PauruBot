@@ -106,8 +106,10 @@ async def quote(session: AsyncSession, customer: Customer, service: Service) -> 
     if paid is None:
         return 0
     days = await period_days(session, service, paid)
-    value = paid.amount * unused_share(service, days) * percent / 100
-    return pricing.round_price(value) if value >= 100 else 0
+    net = await net_paid(session, paid)
+    value = net * unused_share(service, days) * percent / 100
+    rounded = pricing.round_price(value) if value >= 100 else 0
+    return min(net, rounded) if net < paid.amount else rounded
 
 
 async def cancel(
@@ -282,3 +284,21 @@ def view(row: CancellationRequest, customer: Customer | None, service: Service |
         "decided_at": row.decided_at.isoformat() if row.decided_at else None,
         "decided_by": row.decided_by,
     }
+
+
+async def net_paid(session: AsyncSession, order: Order) -> int:
+    """Self-service cancellation refunds the unused share of the net price."""
+    from paurubot.db.models import LedgerAccount, LedgerEntry, LedgerJournal
+
+    key = f"order:{order.id}:cashback"
+    credited = await session.scalar(
+        select(LedgerEntry.amount)
+        .join(LedgerJournal, LedgerJournal.id == LedgerEntry.journal_id)
+        .join(LedgerAccount, LedgerAccount.id == LedgerEntry.account_id)
+        .where(
+            LedgerJournal.shop_id == order.shop_id,
+            LedgerAccount.customer_id == order.customer_id,
+            LedgerJournal.idempotency_key == key,
+        )
+    )
+    return max(0, order.amount - int(credited or 0))
