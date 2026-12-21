@@ -563,3 +563,24 @@ async def set_language(
     await call.answer(new_t("language_changed"))
     if isinstance(call.message, Message):
         await home(call.message, new_t, cfg, staff)
+
+
+@router.message(Command("rich"), F.chat.type == "private")
+async def rich_mode(message: Message, command: CommandObject, bot: Bot, t: Texts) -> None:
+    from paurubot import kv
+    from paurubot.bot.rich_ui import preference
+
+    key = preference(bot.id, message.chat.id)
+    arg = (command.args or "").strip().lower()
+    if arg == "on":
+        await kv.mark(key, ttl=30 * 86400)
+        await message.answer(
+            "نمایش غنی برای ۳۰ روز فعال شد. لغو با /rich off"
+            if t.locale == "fa"
+            else "Rich screens enabled for 30 days. Disable with /rich off"
+        )
+    elif arg == "off":
+        await kv.unmark(key)
+        await message.answer("نمایش معمولی فعال شد." if t.locale == "fa" else "Standard screens enabled.")
+    else:
+        await message.answer("/rich on\n/rich off")
