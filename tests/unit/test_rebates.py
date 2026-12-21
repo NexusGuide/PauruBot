@@ -29,4 +29,4 @@ async def test_cashback(session):  # type: ignore[no-untyped-def]
         await wallet.refund(session, c.shop_id, c.id, o.amount, order_id=o.id)
     assert await wallet_balance(session, c.shop_id, c.id) == 1999
     with pytest.raises(settings.SettingError):
-        settings.coerce("rebate_purchase_percent", 101)
+        await settings.set_many(session, c.shop_id, {"rebate_purchase_percent": 101})
