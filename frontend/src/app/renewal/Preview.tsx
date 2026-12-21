@@ -56,7 +56,7 @@ export function RenewalPreview({ order, onReady }: { order: Order; onReady: (id:
           <p>{t(value.resets_usage ? "renew_preview_reset" : "renew_preview_keep_usage")}</p>
         </>}
         {view(value.before, t("renew_preview_before"))}
-        {value.after ? view(value.after, t("renew_preview_after")) : <p className="mt-3">{t("renew_preview_queued", { date: previewTime(value.queued_until!, locale) })}</p>}
+        {value.after ? view(value.after, t("renew_preview_after")) : <p className="mt-3">{t(order.params.fixed_start ? "fixed_receipt" : "renew_preview_queued", { date: previewTime(value.queued_until!, locale) })}</p>}
         <p className="app-hint mt-3 text-sm">{t("renew_preview_notice")}</p>
       </>}
     </div>
