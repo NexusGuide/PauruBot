@@ -1,6 +1,6 @@
+from datetime import datetime
 from importlib import import_module
 from importlib.util import find_spec
-from typing import Any
 
 from aiogram import F, Router
 from aiogram.filters import Command, CommandObject
@@ -15,7 +15,7 @@ router = Router(name="reservations")
 router.message.filter(F.chat.type == "private")
 
 
-def pending(shop: int, owner: int | None = None) -> Select[Any]:
+def pending(shop: int, owner: int | None = None) -> Select[int, int | None, int, datetime, bool]:
     q = (
         select(
             Order.id,
