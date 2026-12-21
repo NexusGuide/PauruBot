@@ -835,6 +835,13 @@ async def service_alert(session: AsyncSession, job: queue.Claimed) -> None:
     if customer is None:
         return
     alert = str(job.payload["alert"])
+    if alert == "connected":
+        if not customer.alerts_muted and service.status == ServiceStatus.ACTIVE:
+            t = await _texts(session, customer)
+            await _to_customer(
+                session, customer, t("alert_connected", name=esc(service.label or service.panel_username))
+            )
+        return
     if alert == "delete_soon" and (
         service.cleanup_warned_at is None or service.status == ServiceStatus.DELETED
     ):
