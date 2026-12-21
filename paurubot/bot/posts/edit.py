@@ -1,9 +1,11 @@
+from paurubot.i18n import catalog
+
 from . import Post, markup, number, split_buttons
 
 RIGHT = "can_edit_messages"
 HELP = (
-    "شماره پست، سپس text یا caption و متن جدید همراه دکمه‌های نهایی",
-    "message_id text|caption new content with final buttons",
+    catalog("fa")["post_edit_message_id_text_caption_new_content_"],
+    catalog("en")["post_edit_message_id_text_caption_new_content_"],
 )
 
 
@@ -24,4 +26,4 @@ async def run(ctx: Post, args: str) -> str:
         await ctx.bot.edit_message_text(
             body, chat_id=ctx.chat, message_id=mid, parse_mode=None, reply_markup=markup(buttons)
         )
-    return ctx.tr("پست ویرایش شد.", "Post edited.")
+    return catalog("fa" if ctx.fa else "en")["post_edit_post_edited"]
