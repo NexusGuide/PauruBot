@@ -403,6 +403,20 @@ function ThreadBody({
   const blocked = stale || requiresCheck !== null;
   const [proposal, setProposal] = useState<Proposal | null>(null);
   const name = detail.customer ?? `#${row.customer_id}`;
+  const [original, setOriginal] = useState("");
+  const [reason, setReason] = useState("");
+  const decide = (duplicate: boolean) => setProposal({
+    title: t(duplicate ? "duplicateTicket" : "rejectTicket"),
+    path: `/api/admin/tickets/${row.id}/resolve`,
+    method: "POST",
+    body: duplicate ? { duplicate_of: Number(original) } : { reason: reason.trim() },
+    validate: ok,
+    preview: <>
+      <p>#{row.id} — <bdi>{row.subject}</bdi></p>
+      <p>{t("finalVisible")}</p>
+      <p className="whitespace-pre-wrap break-words"><bdi>{duplicate ? "#" + original : reason.trim()}</bdi></p>
+    </>,
+  });
   const close = () =>
     setProposal({
       title: t("closeTicket"),
@@ -464,6 +478,26 @@ function ThreadBody({
           )}
         </div>
       </header>
+
+      {writable && known && row.status !== "closed" && (
+        <details className="mb-4 rounded-xl border border-[var(--line)] p-3">
+          <summary className="cursor-pointer font-semibold">{t("resolveTitle")}</summary>
+          <p className="my-2 text-sm">{t("finalVisible")}</p>
+          <div className="flex flex-wrap items-end gap-2">
+            <label className="flex flex-col gap-1">{t("originalNumber")}
+              <input className="rounded-lg border border-[var(--line)] bg-transparent p-2" inputMode="numeric" dir="ltr" value={original}
+                onChange={e => setOriginal(e.target.value.replace(/[۰-۹]/g, digit => String(digit.charCodeAt(0) - 1776)).trim())} />
+            </label>
+            <Button disabled={blocked || !/^[1-9][0-9]*$/.test(original) || !Number.isSafeInteger(Number(original)) || Number(original) === row.id} onClick={() => decide(true)}>
+              {t("duplicateTicket")}
+            </Button>
+          </div>
+          <label className="my-2 flex flex-col gap-1">{t("rejectReason")}
+            <Textarea value={reason} maxLength={1000} onChange={e => setReason(e.target.value)} />
+          </label>
+          <Button tone="danger" disabled={blocked || !reason.trim()} onClick={() => decide(false)}>{t("rejectTicket")}</Button>
+        </details>
+      )}
 
       {requiresCheck && (
         <div className="mb-4 flex flex-wrap items-center gap-3 rounded-2xl bg-saffron-100 px-4 py-3 text-[0.88rem] text-saffron-700">
@@ -546,6 +580,8 @@ function ThreadBody({
           }}
           onSaved={(message) => {
             setProposal(null);
+            setReason("");
+            setOriginal("");
             onSaved(message);
           }}
         />
