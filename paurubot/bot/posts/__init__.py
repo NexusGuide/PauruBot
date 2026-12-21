@@ -54,7 +54,7 @@ def number(value: str) -> int:
 
 def split_buttons(text: str) -> tuple[str, list[tuple[str, str]]]:
     body = []
-    buttons = []
+    buttons: list[tuple[str, str]] = []
     for line in text.splitlines():
         if not line.startswith("+ "):
             body.append(line)
@@ -106,12 +106,21 @@ async def publish(bot: Bot, chat: int, data: dict[str, Any]) -> int:
     if data["media"] == "text":
         sent = await bot.send_message(chat, data["text"], parse_mode=None, reply_markup=keyboard)
     else:
-        method = {"photo": bot.send_photo, "video": bot.send_video, "document": bot.send_document}[
-            data["media"]
-        ]
-        sent = await method(
-            chat, data["file"], caption=data["text"] or None, parse_mode=None, reply_markup=keyboard
-        )
+        caption = data["text"] or None
+        if data["media"] == "photo":
+            sent = await bot.send_photo(
+                chat, data["file"], caption=caption, parse_mode=None, reply_markup=keyboard
+            )
+        elif data["media"] == "video":
+            sent = await bot.send_video(
+                chat, data["file"], caption=caption, parse_mode=None, reply_markup=keyboard
+            )
+        elif data["media"] == "document":
+            sent = await bot.send_document(
+                chat, data["file"], caption=caption, parse_mode=None, reply_markup=keyboard
+            )
+        else:
+            raise KeyError(data["media"])
     return sent.message_id
 
 
