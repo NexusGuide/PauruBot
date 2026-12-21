@@ -33,6 +33,19 @@ async def render(
     if not message.bot or not await enabled(message):
         return False
     payload = options.get("payload") or content(text, options)
+    if edit and (message.rich_message is not None or message.text is not None):
+        try:
+            await message.bot.edit_message_text(
+                chat_id=message.chat.id,
+                message_id=message.message_id,
+                rich_message=payload,
+                reply_markup=markup,
+                parse_mode=None,
+            )
+            return True
+        except TelegramBadRequest as exc:
+            if "not modified" in str(exc):
+                return True
     try:
         sent = await message.bot.send_rich_message(
             message.chat.id, payload, reply_markup=markup, message_thread_id=message.message_thread_id
