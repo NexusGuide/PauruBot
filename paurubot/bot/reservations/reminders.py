@@ -15,6 +15,7 @@ async def handle_reminders(
     message: Message, command: CommandObject, session: AsyncSession, t: Texts, customer: Customer
 ) -> None:
 
+    from sqlalchemy import Interval, literal
     from sqlalchemy.orm import aliased
 
     from paurubot.db.models import JobStatus
@@ -28,7 +29,7 @@ async def handle_reminders(
             alert.status == JobStatus.QUEUED,
             alert.kind == "reserve_notice",
             alert.payload["customer_id"].as_integer() == customer.id,
-            alert.run_at == Job.run_at - timedelta(hours=1),
+            alert.run_at == Job.run_at - literal(timedelta(hours=1), type_=Interval()),
         )
     )
     page = number(command.args or "1")
