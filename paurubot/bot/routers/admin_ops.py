@@ -42,7 +42,6 @@ async def risk_command(
     from paurubot.core.customer_risk import LEVELS, risk
 
     args = (command.args or "").split()
-    fa = t.locale == "fa"
     if (
         len(args) not in {1, 2}
         or len(args[0]) > 18
@@ -52,13 +51,13 @@ async def risk_command(
         await message.answer("/risk 123456\n/risk 123456 low\nnone | low | medium | high")
         return
     if len(args) == 2 and not staff.can("customers.write"):
-        await message.answer("مجوز تغییر مشتری را ندارید." if fa else "Customer write permission required.")
+        await message.answer(t("ui_customer_write_permission_requir"))
         return
     value = await risk(session, shop.id, int(args[0]), actor(staff), args[1] if len(args) == 2 else None)
     if value is None:
-        await message.answer("مشتری پیدا نشد." if fa else "Customer not found.")
+        await message.answer(t("ui_customer_not_found"))
         return
-    await message.answer(("ریسک مشتری" if fa else "Customer risk") + f" · {args[0]} · {value}")
+    await message.answer((t("ui_customer_risk")) + f" · {args[0]} · {value}")
 
 
 def ops_buttons(t: Texts, staff: StaffIdentity) -> list[tuple[str, Admin]]:
