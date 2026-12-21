@@ -955,6 +955,16 @@ async def auto_renew_notice(session: AsyncSession, job: queue.Claimed) -> None:
     t = await _texts(session, customer)
     name = esc(service.label or service.panel_username)
     if job.payload.get("reason") == auto_renew.SHORT:
+        if job.payload.get("short_since"):
+            from paurubot.ledger.accounts import wallet_balance
+
+            current = auto_renew.rule(service) or {}
+            if not current.get("short") or job.payload["short_since"] != current.get("short_since"):
+                return
+            balance = await wallet_balance(session, service.shop_id, service.customer_id)
+            if balance >= int(job.payload["required"]):
+                return
+            job.payload["balance"] = balance
         text = t(
             "auto_renew_short",
             name=name,
