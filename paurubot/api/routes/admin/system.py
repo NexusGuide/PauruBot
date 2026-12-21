@@ -1241,7 +1241,7 @@ async def _sales(db: DB, ctx: StaffContext, lo: datetime, hi: datetime) -> dict[
     grouped: dict[tuple[str | None, str], list[int]] = {}
     svc_orders = svc_amount = acc_orders = acc_amount = 0
     for title, kind, amount, params in order_rows:
-        resolved = title
+        resolved: str | None = title
         if not resolved and isinstance(params, dict) and params.get("account_plan_id"):
             try:
                 resolved = account_titles.get(int(params["account_plan_id"]))
