@@ -52,4 +52,20 @@ async def render(
         )
     except TelegramBadRequest:
         return False
+    if edit and sent.message_id != message.message_id:
+        from contextlib import suppress
+
+        from aiogram.exceptions import TelegramAPIError
+
+        with suppress(RedisError, RuntimeError):
+            await kv.mark(
+                f"replacement:{message.bot.id}:{message.chat.id}:{message.message_id}",
+                ttl=86400,
+                value=str(sent.message_id),
+            )
+        if message.reply_markup:
+            with suppress(TelegramAPIError):
+                await message.bot.edit_message_reply_markup(
+                    chat_id=message.chat.id, message_id=message.message_id, reply_markup=None
+                )
     return bool(sent)
