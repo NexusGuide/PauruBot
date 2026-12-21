@@ -861,6 +861,7 @@
   "fixed_start_help": "Fixed date waits even if time or data runs out earlier. Service may be interrupted.",
   "fixed_start_active": "Fixed date selected",
   "renew_start_at_label": "Custom start date (optional)",
+  "earlier_only": "Earlier of chosen date and expiry, ignoring data usage",
   "renew_start_at_hint": "Leave blank to activate automatically when your current period or data ends.",
   "renew_start_at_clear": "Reset",
   "take_trial_custom": "Free trial ({duration}, {volume})",
