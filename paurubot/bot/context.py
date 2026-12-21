@@ -224,6 +224,9 @@ class ContextMiddleware(BaseMiddleware):
                     "ref_code": f"ref_{customer.telegram_id}",
                 },
             )
+            texts.location_settings = {
+                k: cfg[k] for k in ("location_show_prefix", "location_prefixes") if k in cfg
+            }
             data.update(
                 customer=customer,
                 is_new_customer=created,
