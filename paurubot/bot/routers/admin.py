@@ -539,7 +539,7 @@ async def ticket_canned(
         return
     customer = await session.get(Customer, ticket.customer_id)
     try:
-        await tickets.add_message(
+        sent = await tickets.add_message(
             session,
             ticket,
             author_type="staff",
@@ -549,7 +549,9 @@ async def ticket_canned(
     except tickets.TicketError as exc:
         await call.answer(t(exc.key), show_alert=True)
         return
-    await queue.enqueue(session, "notify", "ticket_reply", {"ticket_id": ticket.id}, shop_id=shop.id)
+    await queue.enqueue(
+        session, "notify", "ticket_reply", {"ticket_id": ticket.id, "message_id": sent.id}, shop_id=shop.id
+    )
     await call.answer(t("adm_ticket_replied"))
     text, kb = await _ticket_view(session, t, ticket, staff)
     await show(call, text, kb)
@@ -579,7 +581,7 @@ async def ticket_reply(
         else (message.document.file_id if message.document else None)
     )
     try:
-        await tickets.add_message(
+        sent = await tickets.add_message(
             session,
             ticket,
             author_type="staff",
@@ -595,7 +597,9 @@ async def ticket_reply(
     if note:  # staff-only: the customer is not told
         await message.answer(t("adm_ticket_noted"), reply_markup=menu(t, cfg, staff))
         return
-    await queue.enqueue(session, "notify", "ticket_reply", {"ticket_id": ticket.id}, shop_id=shop.id)
+    await queue.enqueue(
+        session, "notify", "ticket_reply", {"ticket_id": ticket.id, "message_id": sent.id}, shop_id=shop.id
+    )
     await message.answer(t("adm_ticket_replied"), reply_markup=menu(t, cfg, staff))
 
 

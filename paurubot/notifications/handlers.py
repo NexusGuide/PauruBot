@@ -1507,6 +1507,8 @@ async def ticket_reply(session: AsyncSession, job: queue.Claimed) -> None:
     caption = t("ticket_answered", id=ticket.id, subject=esc(ticket.subject))
     message_id = job.payload.get("message_id")
     msg = await session.get(TicketMessage, int(message_id)) if message_id else None
+    if message_id and (msg is None or msg.is_internal or msg.ticket_id != ticket.id):
+        return
     raw_data = (
         await session.scalar(select(TicketMessage.attachment_data).where(TicketMessage.id == msg.id))
         if msg is not None and not msg.attachment_expired

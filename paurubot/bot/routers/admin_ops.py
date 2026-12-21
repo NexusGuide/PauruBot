@@ -27,6 +27,47 @@ router.callback_query.filter(StaffOnly())
 
 LEVEL_ICON = {"ok": "🟢", "warn": "🟡", "fail": "🔴"}
 SHOWN_BACKUPS = 5
+
+
+@router.message(Command("retract"), F.chat.type == "private", StaffOnly("tickets.reply"))
+async def retract_reply(
+    message: Message,
+    command: CommandObject,
+    session: AsyncSession,
+    shop: ShopRow,
+    staff: StaffIdentity,
+    t: Texts,
+) -> None:
+    from paurubot.core.retract import retract
+
+    arg = (command.args or "").strip()
+    if not arg.isdecimal() or len(arg) > 18:
+        await message.answer("/retract 123")
+        return
+    mid = await retract(session, shop.id, int(arg), staff.id)
+    if mid is None:
+        await message.answer(
+            "فقط آخرین پاسخ خودتان تا پنج دقیقه قابل بازگشت است."
+            if t.locale == "fa"
+            else "Only your latest reply within five minutes can be retracted."
+        )
+        return
+    await record(
+        session,
+        shop_id=shop.id,
+        actor=actor(staff),
+        action="ticket.retract",
+        entity="ticket",
+        entity_id=int(arg),
+        after={"message_id": mid},
+    )
+    await message.answer(
+        "پاسخ از دید مشتری در تیکت پنهان شد. پیام تحویل‌شده در تلگرام باقی می‌ماند."
+        if t.locale == "fa"
+        else "Hidden in the ticket. Delivered Telegram messages remain visible."
+    )
+
+
 GROUPS = {"group", "supergroup"}
 
 
