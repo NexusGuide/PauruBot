@@ -23,6 +23,7 @@ from paurubot.db.models import (
     Panel,
     WheelSpin,
 )
+from paurubot.i18n import catalog
 from paurubot.ledger import wallet
 
 _random = secrets.SystemRandom()
@@ -255,7 +256,13 @@ async def spin(session: AsyncSession, customer: Customer, cfg: dict[str, Any]) -
     elif prize["kind"] == "points":
         from paurubot.core.club import post
 
-        await post(session, customer, prize["value"], f"wheel:{row.id}", "گردونه / Wheel")
+        await post(
+            session,
+            customer,
+            prize["value"],
+            f"wheel:{row.id}",
+            catalog(customer.locale or "fa")["growth_wheel"],
+        )
     elif prize["kind"] == "discount":
         code = f"W{row.id}{secrets.token_hex(2).upper()}"
         session.add(

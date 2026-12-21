@@ -19,7 +19,7 @@ async def points(
         await message.answer("/points")
         return
     entries = await history(session, customer, int(arg) if arg else None)
-    title = "امتیاز باشگاه" if t.locale == "fa" else "Club points"
+    title = t("club_club_points")
     lines = [f"{title} · {customer.club_points}"]
     for r in entries[:10]:
         lines.append(f"{r.created_at:%Y-%m-%d} · {r.delta:+} → {r.balance} · {r.reason}")
