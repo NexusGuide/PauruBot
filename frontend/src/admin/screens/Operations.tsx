@@ -69,8 +69,14 @@ export function Operations() {
   const [logContent, setLogContent] = useState("");
 
   // Quick-add form states
-  const [ruleFilename, setRuleFilename] = useState("config.txt");
-  const [ruleTemplate, setRuleTemplate] = useState("{sub_url}");
+  const [ruleFilename, setRuleFilename] = useState("{username}");
+  const [ruleTemplate, setRuleTemplate] = useState("");
+  const [ruleTarget, setRuleTarget] = useState("config");
+  const [ruleExtension, setRuleExtension] = useState("txt");
+  const cleanExtension = ruleExtension.trim().replace(/^\./, "").toLowerCase();
+  const stem = ruleFilename.trim().toLowerCase().endsWith("." + cleanExtension)
+    ? ruleFilename.trim().slice(0, -cleanExtension.length - 1) : ruleFilename.trim();
+  const validFile = !!stem && stem.length <= 160 && /^[a-z0-9]{1,12}$/.test(cleanExtension) && ruleTemplate.length <= 1024;
   const [shelfName, setShelfName] = useState("");
   const [shelfItemsRaw, setShelfItemsRaw] = useState("");
   const [shelfTargetId, setShelfTargetId] = useState<number | null>(null);
@@ -424,44 +430,69 @@ export function Operations() {
 
       {tab === "delivery" && (
         <div className="space-y-4">
-          <Section title={isFa ? "قوانین تحویل خودکار فایل کانفیگ" : "Auto Config File Delivery Rules"}>
+          <Section title={isFa ? "ارسال خودکار فایل" : "Automatic file delivery"} actions={
+            <Button tone="primary" busy={saving} onClick={() => void saveKeys(["auto_file_delivery_enabled"])}>
+              {isFa ? "ذخیره" : "Save"}
+            </Button>
+          }>
+            <Toggle checked={boolVal("auto_file_delivery_enabled")}
+              onChange={(v) => setVal("auto_file_delivery_enabled", v)}
+              label={isFa ? "ارسال فایل کانفیگ پس از خرید یا تست اشتراک تکی" : "Send a config file after an individual subscription purchase or trial"} />
+          </Section>
+          <Section title={isFa ? "قوانین فایل" : "File rules"}>
             <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-              <Field label={isFa ? "نام فایل خروجی" : "Filename"}>
-                {(id) => (
-                  <Input value={ruleFilename} onChange={(e) => setRuleFilename(e.target.value)} id={id} />
-                )}
+              <Field label={isFa ? "نوع فایل" : "File type"}>
+                {(id) => <Select id={id} value={ruleTarget} onChange={e => {
+                  setRuleTarget(e.target.value);
+                  setRuleExtension(e.target.value === "wireguard" ? "conf" : "txt");
+                }}>
+                  <option value="config">{isFa ? "ارسال خودکار" : "Automatic delivery"}</option>
+                  <option value="wireguard">WireGuard</option>
+                  <option value="all_links">{isFa ? "همه لینک‌ها" : "All links"}</option>
+                  <option value="all_configs">{isFa ? "همه کانفیگ‌ها" : "All configs"}</option>
+                  <option value="*">{isFa ? "همه انواع" : "All types"}</option>
+                </Select>}
               </Field>
-              <Field label={isFa ? "قالب محتوا" : "Template"}>
-                {(id) => (
-                  <Textarea value={ruleTemplate} onChange={(e) => setRuleTemplate(e.target.value)} id={id} />
-                )}
+              <Field label={isFa ? "نام فایل بدون پسوند" : "Filename without extension"}>
+                {(id) => <Input value={ruleFilename} maxLength={160} onChange={e => setRuleFilename(e.target.value)} id={id} />}
+              </Field>
+              <Field label={isFa ? "پسوند (۱ تا ۱۲ حرف لاتین یا رقم)" : "Extension (1–12 letters or digits)"}>
+                {(id) => <Input value={ruleExtension} onChange={e => setRuleExtension(e.target.value)} id={id} />}
+              </Field>
+              <Field label={isFa ? "توضیح زیر فایل" : "File caption"}>
+                {(id) => <Textarea value={ruleTemplate} maxLength={1024} onChange={e => setRuleTemplate(e.target.value)} id={id} />}
               </Field>
             </div>
-            <div className="mt-3">
-              <Button
-                tone="primary"
-                onClick={async () => {
-                  await call("/api/admin/foxima/file-rules", {
-                    method: "POST",
-                    body: { filename_template: ruleFilename, extension: ".txt", caption_template: ruleTemplate },
-                  });
-                  toast(isFa ? "قانون اضافه شد" : "Rule created", "ok");
-                  void loadAll();
-                }}
-              >
-                {isFa ? "افزودن قانون فایل" : "Add File Rule"}
-              </Button>
-            </div>
+            <p className="my-3 text-sm">{isFa ? "متغیرهای نام و توضیح" : "Name and caption variables"} <bdi>{"{username} · {panel} · {plan}"}</bdi></p>
+            <Button tone="primary" disabled={!validFile} busy={saving} onClick={async () => {
+              setSaving(true);
+              try {
+                const body = { target_key: ruleTarget, filename_template: stem, extension: cleanExtension, caption_template: ruleTemplate };
+                const created = await call<{ id: number }>("/api/admin/foxima/file-rules", { method: "POST", body });
+                setFileRules(prev => [{ ...body, id: created.id }, ...prev]);
+                toast(isFa ? "قانون اضافه شد" : "Rule created", "ok");
+              } catch (e) {
+                toast(String(e), "error");
+              } finally {
+                setSaving(false);
+              }
+            }}>
+              {isFa ? "افزودن قانون فایل" : "Add File Rule"}
+            </Button>
             <div className="mt-4 space-y-1 text-xs">
               {fileRules.map((r) => (
                 <div key={String(r.id)} className="flex items-center justify-between rounded-lg bg-[var(--bg)] px-3 py-2">
-                  <span>{String(r.filename_template ?? r.id)}{String(r.extension ?? "")}</span>
+                  <bdi>{String(r.target_key ?? "*")} · {String(r.filename_template ?? r.id)}.{String(r.extension ?? "")}</bdi>
                   <Button
                     small
                     tone="danger"
                     onClick={async () => {
-                      await call(`/api/admin/foxima/file-rules/${String(r.id)}`, { method: "DELETE" });
-                      void loadAll();
+                      try {
+                        await call(`/api/admin/foxima/file-rules/${String(r.id)}`, { method: "DELETE" });
+                        setFileRules(prev => prev.filter(item => item.id !== r.id));
+                      } catch (e) {
+                        toast(String(e), "error");
+                      }
                     }}
                   >
                     {isFa ? "حذف" : "Delete"}
