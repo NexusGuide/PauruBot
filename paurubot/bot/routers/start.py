@@ -28,6 +28,7 @@ from paurubot.bot.menu import (
     menu_mode,
     miniapp_button,
 )
+from paurubot.bot.posts import track
 from paurubot.bot.utils import Btn, show
 from paurubot.core import customers
 from paurubot.core.formatting import esc, money
@@ -35,6 +36,7 @@ from paurubot.db.models import Customer, Shop
 from paurubot.i18n import Texts
 
 router = Router(name="start")
+router.include_router(track.router)
 
 
 def menu(
@@ -246,6 +248,8 @@ async def start(
 ) -> None:
     await state.clear()
     arg = (command.args or "").strip()
+    if arg.startswith("post_"):
+        await track.visit(session, shop.id, customer.id, arg[5:], is_new_customer)
     from paurubot.core import referral
 
     pending, saved_ref = await referral.take_pending_start(shop.id, customer.id)
