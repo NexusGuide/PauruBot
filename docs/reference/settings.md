@@ -82,6 +82,7 @@ Each shop's settings, changed in the admin panel under Settings (appearance ones
 | `referral_config_panel_id` | int | — | Free config panel. Used when the source is “Custom size and days”: the config is made on this panel |
 | `start_gift_amount` | int | 0 | Welcome gift for new customers (Toman). Added to the wallet once, on first /start. 0 turns it off; keep it small |
 | `start_gift_referred_only` | bool | true | Welcome gift only for invited customers |
+| `club_unit` | int | 0 | Toman per club point. Completed purchases and renewals only. Zero disables awards. Refunds reverse the original points |
 | `catalog_discount_percent` | int | 0 | Time-limited shop discount (%). On plan prices for customers; resellers keep their own prices. 0 is off |
 | `catalog_discount_until` | str | "" | Discount ends. Empty: until you turn it off |
 | `catalog_discount_category_ids` | list | [] | Only these categories |
