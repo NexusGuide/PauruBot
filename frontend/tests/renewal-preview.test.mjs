@@ -59,7 +59,7 @@ test('checkout gates wallet and every external method on this order preview, wit
  assert(s.includes('if (!renewalReady) return;'));
  assert(s.includes('disabled={!renewalReady || (due > 0 && methods.length === 0)}'));
  assert(s.includes('disabled={busy !== null || !renewalReady} onClick={() => pay(option)}'));
- assert(s.includes('<RenewalPreview order={order} onReady={setPreviewedOrderId} />'));
+ assert(s.includes('<RenewalPreview onExpiry={setExpiry} order={order} onReady={setPreviewedOrderId} />'));
 });
 
 // Execute the actual React component's effects with controlled hooks/API/timer seams.
