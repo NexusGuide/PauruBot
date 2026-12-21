@@ -103,7 +103,7 @@ async def refresh_tier(session: AsyncSession, customer: Customer, cfg: dict[str,
 WHEEL_KINDS = {"wallet", "discount", "nothing"}
 
 
-def validate_prizes(value: Any) -> list[dict[str, Any]]:
+def validate_prizes(value: Any, *, single: bool = False) -> list[dict[str, Any]]:
     """[{label, kind: wallet|discount|nothing, value, weight}], 2..12 slices."""
     if not isinstance(value, list) or not 2 <= len(value) <= 12:
         raise GrowthError("wheel_prizes_invalid")
@@ -123,6 +123,10 @@ def validate_prizes(value: Any) -> list[dict[str, Any]]:
         if item["kind"] == "discount" and not 1 <= amount <= 100:
             raise GrowthError("wheel_prizes_invalid")
         clean.append({"label": label, "kind": item["kind"], "value": amount, "weight": weight})
+    if not single and sum(p["weight"] * p["value"] for p in clean if p["kind"] == "respin") >= sum(
+        p["weight"] for p in clean
+    ):
+        raise GrowthError("wheel_prizes_invalid")
     if sum(p["weight"] for p in clean) <= 0:
         raise GrowthError("wheel_prizes_invalid")
     return clean
@@ -240,10 +244,6 @@ async def spin(session: AsyncSession, customer: Customer, cfg: dict[str, Any]) -
     if not cfg.get("wheel_enabled"):
         raise GrowthError("wheel_off")
     prizes = validate_prizes(cfg.get("wheel_prizes") or [])
-    if sum(p["weight"] * p["value"] for p in prizes if p["kind"] == "respin") >= sum(
-        p["weight"] for p in prizes
-    ):
-        raise GrowthError("wheel_prizes_invalid")
     await _check_spin(session, customer, cfg, lock=True)
     pick = _random.uniform(0, sum(p["weight"] for p in prizes))
     index = 0
