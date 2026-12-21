@@ -257,6 +257,7 @@ async def void(
         for key, as_key in (
             (f"payment:{payment.id}:credit", f"payment:{payment.id}:void"),
             (f"payment:{payment.id}:bonus", f"payment:{payment.id}:void-bonus"),
+            (f"payment:{payment.id}:cashback", f"payment:{payment.id}:cashback:reverse"),
         ):
             if await _take_back(session, key, as_key=as_key, actor=who, memo=memo) is False:
                 raise VoidError("void_wallet_spent", balance=balance, amount=payment.amount)

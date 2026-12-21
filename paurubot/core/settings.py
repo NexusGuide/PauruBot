@@ -149,6 +149,7 @@ SPECS: dict[str, Spec] = {
     "card_sms_secret": Spec(str, "", "payments", secret=True),
     "card_verify_enabled": Spec(bool, False, "payments"),
     "card_verify_min_amount": Spec(int, 0, "payments"),
+    "rebate_topup_percent": Spec(int, 0, "loyalty"),
     "topup_bonus_rules": Spec(list, [], "payments"),
     "wallet_transfer_enabled": Spec(bool, False, "payments"),
     "wallet_transfer_min": Spec(int, 10_000, "payments"),

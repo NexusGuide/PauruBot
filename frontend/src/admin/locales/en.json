@@ -2224,6 +2224,8 @@
   "setting_tonpay_custom_review_window_hint": "Time Tonpay has to review a receipt. Above zero; e.g. 1800.",
   "setting_tonpay_enabled": "Tonpay (standard invoices)",
   "setting_tonpay_enabled_hint": "Disabled by default. Requires PUBLIC_URL and a Tonpay key. Only server-verified Toman payments settle; amount differences require review. Custom receipt mode is not supported.",
+  "setting_rebate_topup_percent": "Direct wallet top-up cashback (%)",
+  "setting_rebate_topup_percent_hint": "Adds to existing top-up bonuses for regular customers. 0 to 100 percent. Zero disables this reward.",
   "setting_topup_bonus_rules": "Top-up bonus",
   "setting_topup_bonus_rules_hint": "A share of each top-up added as a gift. The largest matching bonus applies.",
   "setting_trial_choose_panel": "Let customers choose trial server",
