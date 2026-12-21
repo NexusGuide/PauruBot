@@ -160,17 +160,17 @@ export function ClonePlanButton({ planId, onDone }: { planId: number; onDone: ()
 }
 
 export function SettingsFileButtons({ onImported }: { onImported: () => void }) {
-  const { t, can, toast, errorText } = useSession();
+  const { t, can, toast, errorText, locale } = useSession();
   const confirm = useConfirm();
   const [busy, run] = useAction();
   if (!can("settings.write")) return null;
-  const download = async () => {
+  const download = async (appearance = false) => {
     try {
-      const data = await run(() => call<unknown>("/api/admin/settings/export"));
+      const data = await run(() => call<unknown>(appearance ? "/api/admin/settings/export?appearance=true" : "/api/admin/settings/export"));
       const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
       const link = document.createElement("a");
       link.href = URL.createObjectURL(blob);
-      link.download = "paurubot-settings.json";
+      link.download = appearance ? "paurubot-appearance.json" : "paurubot-settings.json";
       link.click();
       URL.revokeObjectURL(link.href);
     } catch (err) {
@@ -193,6 +193,9 @@ export function SettingsFileButtons({ onImported }: { onImported: () => void }) 
     <div className="flex flex-wrap gap-2">
       <Button small tone="quiet" busy={busy} onClick={() => void download()}>
         {t("settings_export")}
+      </Button>
+      <Button small tone="quiet" busy={busy} onClick={() => void download(true)}>
+        {locale === "fa" ? "خروجی ظاهر و متن‌های ربات" : "Export bot appearance and texts"}
       </Button>
       <label className="inline-flex min-h-8 cursor-pointer items-center rounded-xl px-3 text-[0.82rem] font-semibold ring-1 ring-[var(--line)] hover:bg-[var(--bg)]">
         {t("settings_import")}

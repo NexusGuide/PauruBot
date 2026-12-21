@@ -1892,9 +1892,29 @@ def _portable(key: str) -> bool:
     )
 
 
+LOOK_FIELDS = frozenset(
+    {
+        "menu_layout",
+        "button_styles",
+        "button_looks",
+        "premium_emoji_enabled",
+        "premium_emojis",
+        "menu_mode",
+        "menu_cleanup",
+    }
+)
+
+
+def appearance_settings(cfg: dict[str, Any]) -> dict[str, Any]:
+    return {key: cfg[key] for key in sorted(LOOK_FIELDS) if key in cfg and _portable(key)}
+
+
 @router.get("/settings/export")
 async def export_settings(
-    ctx: Annotated[StaffContext, Depends(require("settings.write"))], response: Response, db: DB
+    ctx: Annotated[StaffContext, Depends(require("settings.write"))],
+    response: Response,
+    db: DB,
+    appearance: bool = False,
 ) -> dict[str, Any]:
     """The shop's settings and edited bot texts as one file, without any secret."""
     response.headers["Cache-Control"] = "no-store"
@@ -1913,7 +1933,9 @@ async def export_settings(
     return {
         "format": EXPORT_FORMAT,
         "version": 1,
-        "settings": {key: cfg[key] for key in sorted(cfg) if _portable(key)},
+        "settings": appearance_settings(cfg)
+        if appearance
+        else {key: cfg[key] for key in sorted(cfg) if _portable(key)},
         "texts": [{"locale": row.locale, "key": row.key, "value": row.value} for row in texts],
     }
 
