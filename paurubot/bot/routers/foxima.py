@@ -10,6 +10,7 @@ from aiogram.filters.callback_data import CallbackData
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
 from aiogram.types import CallbackQuery, Message, TelegramObject
+from aiogram.utils.keyboard import InlineKeyboardBuilder
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -17,6 +18,7 @@ from paurubot.db.models import Customer, Panel, Service
 from paurubot.foxima import security as fx_sec
 from paurubot.foxima import services_ext as fx_svc
 from paurubot.foxima import ux as fx_ux
+from paurubot.foxima.outages import OPERATORS, PROVINCES
 from paurubot.i18n import Texts
 from paurubot.panels import PanelError, PanelRef
 from paurubot.panels import registry as panel_registry
@@ -32,6 +34,8 @@ class FoximaCb(CallbackData, prefix="fx"):
 
 class FoximaStates(StatesGroup):
     service_note = State()
+    region = State()
+    networks = State()
     service_dispute = State()
     external_renewal_username = State()
     crypto_hash = State()
@@ -169,11 +173,65 @@ async def save_service_note(
 async def ask_service_dispute(
     call: CallbackQuery, callback_data: FoximaCb, state: FSMContext, t: Texts
 ) -> None:
-    await state.set_state(FoximaStates.service_dispute)
-    await state.update_data(fx_service_id=callback_data.id)
-    if call.message:
-        await call.message.answer(t("fx_dispute_prompt"))
+    if not isinstance(call.message, Message):
+        await call.answer()
+        return
+    kb = InlineKeyboardBuilder()
+    for i in range(len(PROVINCES)):
+        kb.button(
+            text=t(f"outage_region_{i}"), callback_data=FoximaCb(action=f"region{i}", id=callback_data.id)
+        )
+    kb.button(text=t("outage_skip"), callback_data=FoximaCb(action="region99", id=callback_data.id))
+    prompt = await call.message.answer(t("outage_region"), reply_markup=kb.adjust(2).as_markup())
+    await state.set_state(FoximaStates.region)
+    await state.set_data({"fx_service_id": callback_data.id, "prompt": prompt.message_id, "operators": []})
     await call.answer()
+
+
+@router.callback_query(FoximaStates.region, FoximaCb.filter(F.action.startswith("region")))
+@router.callback_query(FoximaStates.networks, FoximaCb.filter(F.action.startswith("network")))
+async def outage_selection(call: CallbackQuery, callback_data: FoximaCb, state: FSMContext, t: Texts) -> None:
+    data = await state.get_data()
+    await call.answer()
+    if (
+        not isinstance(call.message, Message)
+        or call.message.message_id != data.get("prompt")
+        or callback_data.id != data.get("fx_service_id")
+    ):
+        return
+    action = callback_data.action
+    chosen = list(data["operators"])
+    if action.startswith("region"):
+        regions = {f"region{i}": name for i, name in enumerate(PROVINCES)}
+        if action not in regions and action != "region99":
+            return
+        await state.update_data(province=regions.get(action))
+        await state.set_state(FoximaStates.networks)
+    elif action == "networkDone":
+        await call.message.edit_text(t("fx_dispute_prompt"))
+        await state.set_state(FoximaStates.service_dispute)
+        return
+    else:
+        options = {f"network{i}": name for i, name in enumerate(OPERATORS)}
+        if action not in options:
+            return
+        name = options[action]
+        if name in chosen:
+            chosen.remove(name)
+        else:
+            chosen.append(name)
+        await state.update_data(operators=chosen)
+    kb = InlineKeyboardBuilder()
+    for i, name in enumerate(OPERATORS):
+        kb.button(
+            text=("✅ " if name in chosen else "") + t(f"outage_network_{i}"),
+            callback_data=FoximaCb(action=f"network{i}", id=callback_data.id),
+        )
+    kb.button(
+        text=t("outage_next" if chosen else "outage_skip"),
+        callback_data=FoximaCb(action="networkDone", id=callback_data.id),
+    )
+    await call.message.edit_text(t("outage_networks"), reply_markup=kb.adjust(2).as_markup())
 
 
 @router.message(FoximaStates.service_dispute, F.text)
@@ -182,9 +240,14 @@ async def save_service_dispute(
 ) -> None:
     data = await state.get_data()
     service_id = int(data.get("fx_service_id") or 0)
+    if not 3 <= len((message.text or "").strip()) <= 2000:
+        await message.answer(t("outage_length"))
+        return
     await state.clear()
     svc = await session.scalar(
-        select(Service).where(Service.id == service_id, Service.customer_id == customer.id)
+        select(Service).where(
+            Service.shop_id == customer.shop_id, Service.id == service_id, Service.customer_id == customer.id
+        )
     )
     if svc is None:
         await message.answer(t("fx_service_not_found"))
@@ -195,8 +258,11 @@ async def save_service_dispute(
         service_id=svc.id,
         customer_id=customer.id,
         category="connection",
+        province=data.get("province"),
+        operators=data.get("operators"),
         message=message.text or "",
     )
+    await session.commit()
     await message.answer(t("fx_dispute_saved", id=dispute.id))
 
 

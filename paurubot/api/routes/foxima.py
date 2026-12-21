@@ -6,7 +6,7 @@ from datetime import datetime
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import select
 
 from paurubot.api.deps import DB, StaffContext, require
@@ -33,6 +33,7 @@ from paurubot.foxima import pricing as fx_pricing
 from paurubot.foxima import security as fx_sec
 from paurubot.foxima import services_ext as fx_svc
 from paurubot.foxima import ux as fx_ux
+from paurubot.foxima.outages import OPERATORS, PROVINCES
 from paurubot.panels import PanelError, PanelRef
 from paurubot.panels import registry as panel_registry
 from paurubot.payments.providers.foxima_gateways import (
@@ -795,6 +796,8 @@ async def list_service_disputes(
                 "id": r.id,
                 "service_id": r.service_id,
                 "customer_id": r.customer_id,
+                "province": r.province,
+                "operators": r.operators or [],
                 "category": r.category,
                 "message": r.message,
                 "status": r.status,
@@ -956,6 +959,23 @@ class NoteBody(BaseModel):
 
 
 class DisputeCreateBody(BaseModel):
+    province: str | None = None
+    operators: list[str] = Field(default_factory=list, max_length=len(OPERATORS))
+
+    @field_validator("province")
+    @classmethod
+    def valid_province(cls, value: str | None) -> str | None:
+        if value is not None and value not in PROVINCES:
+            raise ValueError("invalid_province")
+        return value
+
+    @field_validator("operators")
+    @classmethod
+    def valid_operators(cls, value: list[str]) -> list[str]:
+        if set(value).difference(OPERATORS):
+            raise ValueError("invalid_operator")
+        return list(dict.fromkeys(value))
+
     category: str = Field(default="connection", max_length=48)
     message: str = Field(min_length=3, max_length=2000)
 
@@ -1036,6 +1056,8 @@ async def create_webapp_dispute(
         service_id=service_id,
         customer_id=wa.customer.id,
         category=body.category,
+        province=body.province,
+        operators=body.operators,
         message=body.message,
     )
     return {"id": row.id, "status": row.status}

@@ -388,6 +388,9 @@ def service_kb(
         kb.button(text=t("btn_revoke"), callback_data=Svc(action="revoke", id=sid))
     kb.button(text=t("btn_rename"), callback_data=Svc(action="rename", id=sid))
     kb.button(text=t("btn_report_problem"), callback_data=Svc(action="report", id=sid))
+    from paurubot.bot.routers.foxima import FoximaCb
+
+    kb.button(text=t("outage_details"), callback_data=FoximaCb(action="dispute", id=sid))
     if cancel and not service.is_trial:
         kb.button(text=t("btn_cancel_service"), callback_data=Svc(action="cancel", id=sid))
     kb.adjust(2)

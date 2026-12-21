@@ -291,8 +291,12 @@ async def create_service_dispute(
     customer_id: int,
     category: str,
     message: str,
+    province: str | None = None,
+    operators: list[str] | None = None,
 ) -> ServiceDispute:
     row = ServiceDispute(
+        province=province,
+        operators=list(dict.fromkeys(operators or [])),
         shop_id=shop_id,
         service_id=service_id,
         customer_id=customer_id,
