@@ -2118,6 +2118,8 @@
   "setting_referral_config_source_plan": "A plan",
   "setting_referral_daily_max": "Referral rewards per inviter per day",
   "setting_referral_daily_max_hint": "Stops reward farming with fake accounts; 0 means no limit.",
+  "setting_inviter_coupon_percent": "Inviter coupon after first purchase",
+  "setting_inviter_coupon_percent_hint": "0 disables issuance. 1–90% off, one use per private code, valid for 7 days.",
   "setting_referral_enabled": "Referrals on",
   "setting_referral_every_purchase": "Referral reward on every purchase",
   "setting_referral_every_purchase_hint": "Off: only the invited customer's first purchase pays the inviter.",
