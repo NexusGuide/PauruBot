@@ -91,6 +91,7 @@ SPECS: dict[str, Spec] = {
     "referral_config_gb": Spec(int, 5, "growth"),
     "referral_config_days": Spec(int, 30, "growth"),
     "referral_config_panel_id": Spec(int, None, "growth"),
+    "welcome_coupon_percent": Spec(int, 0, "growth"),
     "start_gift_amount": Spec(int, 0, "growth"),
     "start_gift_referred_only": Spec(bool, True, "growth"),
     # A time-limited discount for customers on the whole catalog, or only some categories
@@ -607,6 +608,8 @@ def _check(key: str, value: Any) -> None:
             raise SettingError("qr_background_url_invalid")
     if key == "ticket_auto_close_days" and not 0 <= value <= 365:
         raise SettingError("ticket_auto_close_days_invalid")
+    if key.endswith("_coupon_percent") and not 0 <= value <= 90:
+        raise SettingError("event_coupon_invalid")
     if key == "catalog_discount_percent" and not 0 <= value <= 90:
         raise SettingError("catalog_discount_percent_invalid")
     if key == "catalog_discount_until" and value:
