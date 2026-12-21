@@ -1,0 +1,53 @@
+"""Wallet cashback on paid, fulfilled retail orders. All values in whole toman."""
+
+from typing import Any
+
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from paurubot.db.models import Customer, LedgerJournal, Order, OrderKind, OrderStatus
+from paurubot.ledger import wallet
+
+
+async def eligible(db: AsyncSession, customer: Customer, order: Order, cfg: dict[str, Any]) -> bool:
+    if customer.shop_id != order.shop_id or customer.is_reseller:
+        return False
+    return True
+
+
+async def award(db: AsyncSession, order: Order, cfg: dict[str, Any]) -> None:
+    if order.status != OrderStatus.COMPLETED or order.kind not in {
+        OrderKind.PURCHASE,
+        OrderKind.RENEW,
+        OrderKind.EXTRA_VOLUME,
+        OrderKind.EXTRA_DAYS,
+    }:
+        return
+    rate = cfg.get(f"rebate_{order.kind.value}_percent", 0)
+    if type(rate) is not int or not 1 <= rate <= 100 or order.amount <= 0:
+        return
+    amount = order.amount * rate // 100
+    if not amount:
+        return
+    customer = await db.scalar(
+        select(Customer)
+        .where(Customer.id == order.customer_id, Customer.shop_id == order.shop_id)
+        .with_for_update()
+    )
+    if not customer or not await eligible(db, customer, order, cfg):
+        return
+    prefix = f"order:{order.id}:"
+    key = prefix + "cashback"
+    keys = set(
+        await db.scalars(
+            select(LedgerJournal.idempotency_key).where(
+                LedgerJournal.shop_id == order.shop_id,
+                LedgerJournal.idempotency_key.in_([prefix + "charge", prefix + "refund", key]),
+            )
+        )
+    )
+    if keys != {prefix + "charge"}:
+        return
+    await wallet.reward(
+        db, order.shop_id, customer.id, amount, key=key, memo=f"Cashback · {order.kind.value} #{order.id}"
+    )

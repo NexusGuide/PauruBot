@@ -2038,6 +2038,8 @@
   "setting_log_retention_days": "Keep logs (days)",
   "setting_lottery_enabled": "Lottery button",
   "setting_lottery_enabled_hint": "Shows the Lottery button in the bot. Lotteries themselves are set up on the Lotteries page.",
+  "setting_rebate_purchase_percent": "Purchase cashback (%)",
+  "setting_rebate_purchase_percent_hint": "Regular customers only. 0 to 100 percent. Zero disables this reward.",
   "setting_loyalty_enabled": "Loyalty levels",
   "setting_loyalty_enabled_hint": "Customers who spend more get a standing discount. Resellers keep their own discount.",
   "setting_loyalty_tiers": "Levels",
