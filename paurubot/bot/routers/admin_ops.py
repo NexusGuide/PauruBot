@@ -30,6 +30,37 @@ SHOWN_BACKUPS = 5
 GROUPS = {"group", "supergroup"}
 
 
+@router.message(Command("risk"), F.chat.type == "private", StaffOnly("customers.read"))
+async def risk_command(
+    message: Message,
+    command: CommandObject,
+    session: AsyncSession,
+    shop: ShopRow,
+    staff: StaffIdentity,
+    t: Texts,
+) -> None:
+    from paurubot.core.customer_risk import LEVELS, risk
+
+    args = (command.args or "").split()
+    fa = t.locale == "fa"
+    if (
+        len(args) not in {1, 2}
+        or len(args[0]) > 18
+        or not args[0].isdecimal()
+        or (len(args) == 2 and args[1] not in LEVELS)
+    ):
+        await message.answer("/risk 123456\n/risk 123456 low\nnone | low | medium | high")
+        return
+    if len(args) == 2 and not staff.can("customers.write"):
+        await message.answer("مجوز تغییر مشتری را ندارید." if fa else "Customer write permission required.")
+        return
+    value = await risk(session, shop.id, int(args[0]), actor(staff), args[1] if len(args) == 2 else None)
+    if value is None:
+        await message.answer("مشتری پیدا نشد." if fa else "Customer not found.")
+        return
+    await message.answer(("ریسک مشتری" if fa else "Customer risk") + f" · {args[0]} · {value}")
+
+
 def ops_buttons(t: Texts, staff: StaffIdentity) -> list[tuple[str, Admin]]:
     from paurubot.bot.routers.admin_hub import hub_buttons
 
