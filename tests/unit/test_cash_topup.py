@@ -1,7 +1,10 @@
 from paurubot.core import settings
 from paurubot.ledger.accounts import wallet_balance
 from paurubot.payments import voids
+from tests.unit import test_provisioning
 from tests.unit.test_payment_void import STAFF, _card_shop, _topup_by_card
+
+fakes = test_provisioning.fakes
 
 
 async def test_topup(session, fakes):  # type: ignore[no-untyped-def]
