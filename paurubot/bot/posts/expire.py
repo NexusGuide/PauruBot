@@ -1,12 +1,16 @@
 from datetime import timedelta
 
 from paurubot.db.base import utcnow
+from paurubot.i18n import catalog
 from paurubot.worker.queue import enqueue
 
 from . import Post, number
 
 RIGHT = "can_delete_messages"
-HELP = ("شماره پست، دقیقه تا حذف (۱ تا ۲۸۷۹) و DELETE", "message_id minutes (1–2879) DELETE")
+HELP = (
+    catalog("fa")["post_expire_message_id_minutes_1_2879_delete"],
+    catalog("en")["post_expire_message_id_minutes_1_2879_delete"],
+)
 
 
 async def run(ctx: Post, args: str) -> str:
@@ -27,7 +31,5 @@ async def run(ctx: Post, args: str) -> str:
         dedupe_key=f"expire:{ctx.shop}:{ctx.user}:{ctx.message.message_id}",
     )
     if job_id is None:
-        return ctx.tr("قبلاً ثبت شده.", "Already queued.")
-    return ctx.tr(
-        "شماره حذف زمان‌دار، مشروط به محدودیت سنی تلگرام ", "Deletion job, subject to Telegram age limits "
-    ) + str(job_id)
+        return catalog("fa" if ctx.fa else "en")["post_expire_already_queued"]
+    return catalog("fa" if ctx.fa else "en")["post_expire_deletion_job_subject_to_telegram_age"] + str(job_id)

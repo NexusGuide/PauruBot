@@ -1,0 +1,5 @@
+{
+  "post_expire_message_id_minutes_1_2879_delete": "شماره پست، دقیقه تا حذف (۱ تا ۲۸۷۹) و DELETE",
+  "post_expire_already_queued": "قبلاً ثبت شده.",
+  "post_expire_deletion_job_subject_to_telegram_age": "شماره حذف زمان‌دار، مشروط به محدودیت سنی تلگرام "
+}
