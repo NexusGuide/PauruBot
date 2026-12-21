@@ -257,3 +257,33 @@ async def setup_logs(
             failed=len(res["failed"]),
         )
     )
+
+
+@router.message(Command("cashreport"), F.chat.type == "private", StaffOnly("reports.read"))
+async def cashback_summary(
+    message: Message, command: CommandObject, session: AsyncSession, shop: ShopRow, t: Texts
+) -> None:
+    from datetime import UTC, datetime
+
+    from paurubot.core.rebate_report import report
+
+    month = (command.args or datetime.now(UTC).strftime("%Y-%m")).strip()
+    try:
+        start = datetime.strptime(month, "%Y-%m").replace(tzinfo=UTC)
+        if start.year >= 9999:
+            raise ValueError
+    except ValueError:
+        await message.answer("/cashreport 2026-01")
+        return
+    totals = await report(session, shop.id, start)
+    fa = t.locale == "fa"
+    lines = [f"{month} UTC · " + ("کش‌بک به تومان" if fa else "Cashback in toman")]
+    labels = (
+        ["سفارش", "برگشت سفارش", "شارژ", "برگشت شارژ"]
+        if fa
+        else ["Order", "Order reversal", "Top-up", "Top-up reversal"]
+    )
+    for label, (count, total) in zip(labels, totals.values(), strict=True):
+        lines.append(f"{label} · {count} · {total:+,}")
+    lines.append(("خالص" if fa else "Net") + f" · {sum(v for _, v in totals.values()):+,}")
+    await message.answer("\n".join(lines), parse_mode=None)
