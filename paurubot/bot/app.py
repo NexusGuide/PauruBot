@@ -10,6 +10,7 @@ from aiogram.fsm.storage.base import BaseStorage
 from aiogram.fsm.storage.redis import DefaultKeyBuilder, RedisStorage
 from aiogram.types import BotCommand, CallbackQuery, Message
 
+from paurubot.bot import posts
 from paurubot.bot.context import ContextMiddleware, GateMiddleware, StaffIdentity
 from paurubot.bot.dedupe import UpdateDedupeMiddleware
 from paurubot.bot.routers import (
@@ -125,6 +126,7 @@ def build_dispatcher(storage: BaseStorage | None = None, shop_id: int | None = N
     dp.include_routers(
         business.router,
         start.router,
+        posts.router,
         admin_navigation.router,
         admin.router,
         admin_users.router,
