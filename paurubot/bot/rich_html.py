@@ -1,0 +1,52 @@
+from html.parser import HTMLParser
+
+from aiogram.types import (
+    InputRichBlockParagraph,
+    InputRichMessage,
+    RichTextBold,
+    RichTextCode,
+    RichTextItalic,
+    RichTextUnion,
+)
+
+
+class Paragraphs(HTMLParser):
+    def __init__(self) -> None:
+        super().__init__()
+        self.parts: list[RichTextUnion] = []
+        self.tags: list[str] = []
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if attrs or tag not in {"b", "i", "strong", "em", "code"} or len(self.tags) >= 8:
+            raise ValueError
+        self.tags.append(tag)
+
+    def handle_endtag(self, tag: str) -> None:
+        if not self.tags or self.tags.pop() != tag:
+            raise ValueError
+
+    def handle_data(self, data: str) -> None:
+        part: RichTextUnion = data
+        for tag in reversed(self.tags):
+            if tag in {"strong", "b"}:
+                part = RichTextBold(text=part)
+            elif tag == "code":
+                part = RichTextCode(text=part)
+            else:
+                part = RichTextItalic(text=part)
+        self.parts.append(part)
+
+
+def paragraphs(text: str, rtl: bool) -> InputRichMessage:
+    blocks = []
+    try:
+        for line in text.split("\n\n"):
+            parser = Paragraphs()
+            parser.feed(line)
+            parser.close()
+            if parser.tags or not parser.parts or "<!" in line or "<?" in line:
+                raise ValueError
+            blocks.append(InputRichBlockParagraph(text=parser.parts))
+    except (ValueError, AssertionError):
+        return InputRichMessage(html=text, is_rtl=rtl)
+    return InputRichMessage(blocks=[*blocks], is_rtl=rtl)
