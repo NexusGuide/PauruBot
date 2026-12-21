@@ -48,16 +48,11 @@ async def resolve_group(
         return
     key = int(args[0])
     ids, token = await resolve(session, shop.id, key, args[2] if len(args) == 3 else "")
-    fa = t.locale == "fa"
     if not ids:
-        await message.answer(
-            "رخداد نامعتبر، تغییر کرده یا بیش از ۱۰۰ گزارش دارد."
-            if fa
-            else "Invalid, changed or over 100 reports."
-        )
+        await message.answer(t("ops274_invalid_changed_or_over_100_reports"))
     elif token:
         await message.answer(
-            ("تأیید بستن گزارش‌ها" if fa else "Confirm closing reports")
+            (t("ops274_confirm_closing_reports"))
             + f" ({len(ids)})\n"
             + ", ".join(map(str, ids))
             + f"\n/resolveincident {key} CLOSE {token}",
@@ -73,7 +68,7 @@ async def resolve_group(
             entity_id=key,
             after={"tickets": ids},
         )
-        await message.answer(("بسته شد" if fa else "Closed") + f" · {len(ids)}")
+        await message.answer((t("ops274_closed")) + f" · {len(ids)}")
 
 
 LEVEL_ICON = {"ok": "🟢", "warn": "🟡", "fail": "🔴"}

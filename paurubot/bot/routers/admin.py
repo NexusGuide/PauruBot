@@ -1104,14 +1104,13 @@ async def incident_board(
         await message.answer("/incidents 1")
         return
     page = int(arg)
-    fa = t.locale == "fa"
-    lines = [("رخدادهای احتمالی باز" if fa else "Open suspected outages") + f" · {len(groups)}"]
+    lines = [(t("incidents_open_suspected_outages")) + f" · {len(groups)}"]
     kb = InlineKeyboardBuilder()
     for group in groups[(page - 1) * 10 : page * 10]:
         title = (
-            ("پنل" if fa else "Panel")
+            (t("incidents_panel"))
             + f" {group.panel} · #{group.tickets[0]} · {len(group.tickets)} "
-            + ("گزارش" if fa else "reports")
+            + (t("incidents_reports"))
         )
         lines.append(f"{title} · {group.latest:%Y-%m-%d %H:%M} UTC")
         kb.row(
