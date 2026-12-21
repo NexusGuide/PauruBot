@@ -124,6 +124,8 @@ class Customer(Base, TimestampMixin):
     last_seen_at: Mapped[datetime | None] = mapped_column()
     blocked_bot_at: Mapped[datetime | None] = mapped_column()
     # Loyalty (GRW-02): lifetime spend on completed orders and the tier discount it earns.
+    club_points: Mapped[int] = mapped_column(default=0, server_default="0")
+    bonus_spins: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     total_spent: Mapped[int] = mapped_column(default=0, server_default="0")
     tier_percent: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     # set while a customer exists only as a web guest (CAT-08); the key to their purchase page
