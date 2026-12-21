@@ -130,6 +130,15 @@ async def guide(call: CallbackQuery, callback_data: Svc, t: Texts, cfg: dict[str
             inline_keyboard=[[InlineKeyboardButton(text=t("guide_open_link"), url=str(item["link"]))]]
         )
     media, kind = str(item.get("media_url") or ""), str(item.get("media_type") or "photo")
+    if media:
+        from paurubot.bot.rich_guide import guide_content
+        from paurubot.bot.rich_ui import render
+
+        payload = guide_content(
+            str(item.get("title") or ""), str(item.get("text") or ""), media, kind, t.locale == "fa"
+        )
+        if await render(call.message, False, text, markup, {"payload": payload}):
+            return
     if media and len(text) <= 1024:
         if kind == "video":
             await call.message.answer_video(media, caption=text, reply_markup=markup)
