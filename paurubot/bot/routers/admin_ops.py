@@ -274,7 +274,6 @@ async def scenario(
     if shop.parent_id or staff.role not in {StaffRole.ADMIN, StaffRole.OWNER}:
         return
     args = (command.args or "").split()
-    fa = t.locale == "fa"
     if not args:
         row = await session.get(ShopSetting, (shop.id, scenarios.KEY))
         text = "/scenario 60 trial_enabled=off wheel_enabled=off\n/scenario restore\n" + ", ".join(
@@ -293,7 +292,7 @@ async def scenario(
         return
     if args == ["restore"]:
         restored = await scenarios.restore(session, shop.id, actor(staff))
-        text = ("تعداد گزینه‌های بازگردانده‌شده " if fa else "Restored switches ") + str(len(restored or {}))
+        text = (t("ops272_restored_switches")) + str(len(restored or {}))
     else:
         try:
             if not args[0].isdecimal() or len(args[0]) > 5:
@@ -305,11 +304,7 @@ async def scenario(
                     raise ValueError
                 values[key] = value == "on"
             changed = await scenarios.change(session, shop.id, actor(staff), int(args[0]), values)
-            text = (
-                ("اعمال شد" if fa else "Applied")
-                if changed
-                else ("سناریوی دیگری فعال است" if fa else "Another scenario is active")
-            )
+            text = (t("ops272_applied")) if changed else (t("ops272_another_scenario_is_active"))
         except ValueError:
             text = "/scenario 60 trial_enabled=off"
     await session.commit()
