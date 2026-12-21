@@ -563,3 +563,27 @@ async def set_language(
     await call.answer(new_t("language_changed"))
     if isinstance(call.message, Message):
         await home(call.message, new_t, cfg, staff)
+
+
+@router.callback_query(Nav.filter(F.to == "dismiss_notice"))
+async def dismiss_notice(call: CallbackQuery, t: Texts, cfg: dict[str, Any]) -> None:
+    from aiogram.exceptions import TelegramAPIError
+
+    msg = call.message
+    if (
+        not cfg.get("record_delete_button")
+        or not isinstance(msg, Message)
+        or msg.chat.type != "private"
+        or msg.chat.id != call.from_user.id
+        or not msg.from_user
+        or not call.bot
+        or msg.from_user.id != call.bot.id
+    ):
+        await call.answer(t("notice_delete_failed"), show_alert=True)
+        return
+    try:
+        await msg.delete()
+    except TelegramAPIError:
+        await call.answer(t("notice_delete_failed"), show_alert=True)
+        return
+    await call.answer()

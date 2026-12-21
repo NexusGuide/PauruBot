@@ -2047,6 +2047,8 @@
   "setting_max_daily_purchases": "حداکثر خرید هر مشتری در ۲۴ ساعت",
   "setting_max_daily_purchases_hint": "۰ یعنی بدون سقف. تمدید حساب نمی‌شود.",
   "setting_max_topup": "حداکثر شارژ",
+  "setting_record_delete_button": "دکمهٔ حذف زیر اعلان مشتری",
+  "setting_record_delete_button_hint": "مشتری می‌تواند پیام را از چت خصوصی پاک کند. سابقهٔ پرداخت، سفارش و تیکت حفظ می‌شود.",
   "setting_menu_cleanup": "فقط آخرین منو در چت بماند",
   "setting_menu_cleanup_hint": "وقتی ربات منوی اصلی را دوباره می‌فرستد، منوی قبلی همان چت را پاک می‌کند تا دکمه‌های کهنه در تاریخچه نمانند. پیام‌های دیگر (سفارش، پرداخت، کانفیگ) دست نمی‌خورند.",
   "setting_min_topup": "حداقل شارژ",
