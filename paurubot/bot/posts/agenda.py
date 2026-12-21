@@ -1,12 +1,13 @@
 from sqlalchemy import select
 
 from paurubot.db.models import Job, JobStatus
+from paurubot.i18n import catalog
 from paurubot.worker.queue import cancel_queued
 
 from . import Post, number
 
 RIGHT = "can_post_messages"
-HELP = ("list برای فهرست یا cancel و شماره کار", "list | cancel job_id")
+HELP = (catalog("fa")["post_agenda_list_cancel_job_id"], catalog("en")["post_agenda_list_cancel_job_id"])
 
 
 async def run(ctx: Post, args: str) -> str:
@@ -27,11 +28,11 @@ async def run(ctx: Post, args: str) -> str:
                 :60
             ].replace("\n", " ")
             lines.append(f"{row.id} · {row.run_at:%Y-%m-%d %H:%M} UTC · {row.kind} · {summary}")
-        return "\n".join(lines) or ctx.tr("کار منتظری ندارید.", "No queued operations.")
+        return "\n".join(lines) or catalog("fa" if ctx.fa else "en")["post_agenda_no_queued_operations"]
     verb, _, key = args.partition(" ")
     if verb != "cancel":
         raise ValueError
     job = await ctx.db.scalar(query.where(Job.id == number(key)).with_for_update(skip_locked=True))
     if not job or not await cancel_queued(ctx.db, job.id):
-        return ctx.tr("کار در صف شما نیست یا اجرا شروع شده.", "Not in your queue or already running.")
-    return ctx.tr("کار لغو شد.", "Operation canceled.")
+        return catalog("fa" if ctx.fa else "en")["post_agenda_not_in_your_queue_or_already_running"]
+    return catalog("fa" if ctx.fa else "en")["post_agenda_operation_canceled"]

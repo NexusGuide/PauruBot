@@ -1,0 +1,6 @@
+{
+  "post_agenda_list_cancel_job_id": "list برای فهرست یا cancel و شماره کار",
+  "post_agenda_operation_canceled": "کار لغو شد.",
+  "post_agenda_not_in_your_queue_or_already_running": "کار در صف شما نیست یا اجرا شروع شده.",
+  "post_agenda_no_queued_operations": "کار منتظری ندارید."
+}
