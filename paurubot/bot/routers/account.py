@@ -515,6 +515,9 @@ async def ticket_view(
         await call.answer(t("ticket_closed"), show_alert=True)
         return
     await call.answer()
+    from paurubot.bot.rich_ticket import conversation
+
+    entries: list[tuple[str, str]] = []
     lines = [
         t(
             "ticket_title",
@@ -526,9 +529,26 @@ async def ticket_view(
     for item in await tickets.messages(session, ticket.id):
         who = t("ticket_you") if item.author_type == "customer" else t("ticket_support")
         body = esc(item.text or "") + (" 📎" if item.attachment_file_id else "")
+        entries.append(
+            (
+                f"{who} · {jdate(item.created_at, with_time=True)}",
+                (item.text or "") + (" 📎" if item.attachment_file_id else ""),
+            )
+        )
         lines.append(f"<b>{who}</b> · {jdate(item.created_at, with_time=True)}\n{body}")
     await show(
-        call, "\n\n".join(lines)[-3900:], keyboards.ticket_kb(t, ticket.id, ticket.status.value == "closed")
+        call,
+        "\n\n".join(lines)[-3900:],
+        keyboards.ticket_kb(t, ticket.id, ticket.status.value == "closed"),
+        rich_options={
+            "payload": conversation(
+                f"#{ticket.id} · {ticket.subject} · {t(f'ticket_status_{ticket.status.value}')}",
+                entries,
+                t.locale == "fa",
+            )
+        }
+        if len("\n\n".join(lines)) <= 3900
+        else {},
     )
 
 
