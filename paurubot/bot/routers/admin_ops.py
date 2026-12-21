@@ -276,14 +276,9 @@ async def cashback_summary(
         await message.answer("/cashreport 2026-01")
         return
     totals = await report(session, shop.id, start)
-    fa = t.locale == "fa"
-    lines = [f"{month} UTC · " + ("کش‌بک به تومان" if fa else "Cashback in toman")]
-    labels = (
-        ["سفارش", "برگشت سفارش", "شارژ", "برگشت شارژ"]
-        if fa
-        else ["Order", "Order reversal", "Top-up", "Top-up reversal"]
-    )
+    lines = [f"{month} UTC · " + (t("ui_cashback_in_toman"))]
+    labels = [t("ui_order"), t("ui_order_reversal"), t("ui_top_up"), t("ui_top_up_reversal")]
     for label, (count, total) in zip(labels, totals.values(), strict=True):
         lines.append(f"{label} · {count} · {total:+,}")
-    lines.append(("خالص" if fa else "Net") + f" · {sum(v for _, v in totals.values()):+,}")
+    lines.append((t("ui_net")) + f" · {sum(v for _, v in totals.values()):+,}")
     await message.answer("\n".join(lines), parse_mode=None)
