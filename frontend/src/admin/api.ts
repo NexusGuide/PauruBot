@@ -297,6 +297,7 @@ export interface CustomerResellerSummary {
 }
 
 export interface CustomerDetail {
+  indicators?: { days: number; rejected: number } | null;
   customer: Customer;
   balance: number;
   total_spent?: number;
