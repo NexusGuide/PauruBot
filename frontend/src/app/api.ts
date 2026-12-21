@@ -695,6 +695,7 @@ export const api = {
     renew_package?: number;
     location_id?: number;
     start_at?: string;
+    fixed_start?: boolean;
   }) => post<{ order: Order; balance: number; due: number }>("/orders", body),
   resellerDesk: (days: number) => get<ResellerDesk>(`/reseller/desk?days=${days}`),
   renewMany: (ids: number[]) =>

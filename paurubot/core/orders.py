@@ -273,6 +273,7 @@ async def draft(
     wanted_username: str | None = None,
     package: int | None = None,
     start_at: datetime | None = None,
+    fixed_start: bool = False,
 ) -> Draft:
     from paurubot.core import own_panel, resale, usernames
 
@@ -338,6 +339,10 @@ async def draft(
     name = usernames.wanted(wanted_username) if kind == OrderKind.PURCHASE else None
     if name:
         d.params["wanted_username"] = name  # the customer's own service name (CAT-12)
+    if fixed_start:
+        if start_at is None:
+            raise OrderError("renew_start_at_invalid")
+        d.params["fixed_start"] = True
     if start_at is not None:
         if kind != OrderKind.RENEW or d.params.get("stock_plan_id"):
             raise OrderError("renew_start_at_invalid")
@@ -855,6 +860,8 @@ async def queued_until(session: AsyncSession, order: Order) -> datetime | None:
     cutoff = utcnow() + timedelta(minutes=5)
     custom_start = _parse_start_at((order.params or {}).get("queued_start_at"))
     if custom_start is not None:
+        if order.params.get("fixed_start"):
+            return custom_start if custom_start > utcnow() else None
         if custom_start <= cutoff:
             return None
         if service.status == ServiceStatus.ACTIVE:
@@ -911,6 +918,7 @@ async def release_queued(session: AsyncSession, service_id: int) -> int:
                 Order.service_id == service_id,
                 Order.kind == OrderKind.RENEW,
                 Order.status == OrderStatus.PAID,
+                Order.params["fixed_start"].as_boolean().is_not(True),
             )
         )
     )
