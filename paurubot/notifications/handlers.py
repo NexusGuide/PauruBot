@@ -941,6 +941,25 @@ async def bot_token_rejected(session: AsyncSession, job: queue.Claimed) -> None:
     await report(session, parent_id, "reports", text, markup=markup)
 
 
+async def reserve_notice(session: AsyncSession, job: queue.Claimed) -> None:
+    from paurubot.bot.reservations import pending
+    from paurubot.db.base import utcnow
+    from paurubot.db.models import Order
+
+    customer = await session.get(Customer, int(job.payload["customer_id"]))
+    if not customer or customer.shop_id != job.shop_id:
+        return
+    row = (
+        await session.execute(
+            pending(customer.shop_id, customer.id).where(Order.id == int(job.payload["order_id"]))
+        )
+    ).first()
+    if not row or row.run_at <= utcnow() or row.run_at.isoformat() != job.payload["time"]:
+        return
+    t = await _texts(session, customer)
+    await _to_customer(session, customer, t("reserve_due") + f" #{row.id} · {row.run_at:%Y-%m-%d %H:%M} UTC")
+
+
 async def auto_renew_notice(session: AsyncSession, job: queue.Claimed) -> None:
     """Auto-renewal could not run (F-02): a short wallet, or a rule that had to stop."""
     from paurubot.bot.callbacks import Svc
@@ -1930,6 +1949,7 @@ register_queue(
             "service_alert": service_alert,
             "bot_token_rejected": bot_token_rejected,
             "auto_renew_notice": auto_renew_notice,
+            "reserve_notice": reserve_notice,
             "referral_joined": simple_customer,
             "referral_reward": simple_customer,
             "referral_config_ready": simple_customer,
