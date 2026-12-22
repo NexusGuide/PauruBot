@@ -25,3 +25,15 @@ async def pause(
         return
     ok = await pauses.request(session, customer, num(args[0]), num(args[1]) if len(args) == 2 else 1)
     await message.answer(t("pause_pending" if ok else "pause_rejected"))
+
+
+@router.message(Command("resume"))
+async def resume(
+    message: Message, command: CommandObject, session: AsyncSession, customer: Customer, t: Texts
+) -> None:
+    sid = num((command.args or "").strip())
+    if not sid:
+        await message.answer("/resume 123")
+        return
+    ok = await pauses.resume(session, customer, sid)
+    await message.answer(t("pause_pending" if ok else "pause_rejected"))

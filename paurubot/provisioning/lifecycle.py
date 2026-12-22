@@ -1392,6 +1392,8 @@ async def set_enabled(
     panel = await session.get(Panel, service.panel_id)
     assert panel is not None
     info = await (await driver_for(panel)).update_user(ref(service), enabled=enabled)
+    if (service.pause_state or {}).get("until"):
+        service.pause_state = None
     cfg = await shop_settings.load(session, service.shop_id)
     apply_panel_user(service, info, coefficient=shop_settings.usage_coefficient(cfg))
     if enabled:

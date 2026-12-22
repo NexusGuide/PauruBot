@@ -161,3 +161,26 @@ async def process(db: AsyncSession, s: Service) -> None:
                 {"start": state["start"], "end": until, "remaining": state["remaining"]},
             ],
         }
+
+
+async def resume(db: AsyncSession, c: Customer, sid: int, *, staff: bool = False) -> bool:
+    s = await db.scalar(
+        select(Service)
+        .where(Service.shop_id == c.shop_id, Service.customer_id == c.id, Service.id == sid)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    if not s or c.is_banned or s.disabled_reason != "vacation":
+        return False
+    state = s.pause_state or {}
+    now = int(utcnow().timestamp())
+    if (
+        state.get("owner") != c.id
+        or not state.get("held")
+        or state["until"] <= now
+        or (state.get("reason") and not staff)
+    ):
+        return False
+    s.pause_state = {**state, "until": now}
+    await db.flush()
+    return True

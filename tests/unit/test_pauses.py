@@ -2,13 +2,16 @@ from datetime import timedelta
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
+import pytest
+
 from paurubot.core import pauses, settings
 from paurubot.db.base import utcnow
 from paurubot.db.models import Service, ServiceStatus
 from tests import factories
 
 
-async def test_cycle(session, monkeypatch):
+@pytest.mark.parametrize("early", [True, False])
+async def test_cycle(session, monkeypatch, early):
     shop = await factories.shop(session)
     panel = await factories.panel(session, shop)
     c = await factories.customer(session, shop)
@@ -42,6 +45,8 @@ async def test_cycle(session, monkeypatch):
     await pauses.process(session, s)
     await session.flush()
     assert s.disabled_reason == "vacation"
+    if early:
+        assert await pauses.resume(session, c, s.id)
     target = s.pause_state["until"] + s.pause_state["remaining"]
     tomorrow = utcnow() + timedelta(days=1)
     monkeypatch.setattr(pauses, "utcnow", lambda: tomorrow)
