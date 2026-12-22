@@ -102,6 +102,7 @@ Each shop's settings, changed in the admin panel under Settings (appearance ones
 |---|---|---|---|
 | `sale_gift_gb` | int | 0 | Purchase gift in GB. Zero disables the gift. Claim with /salegifts |
 | `sale_gift_days` | int | 0 | Gift days. Grant days when no GB gift is set. Zero disables |
+| `sale_gift_days_first` | bool | false | Prefer gift days. Grant only one gift when both are configured |
 | `score_system_enabled` | bool | false | Score system |
 
 ## Payments
