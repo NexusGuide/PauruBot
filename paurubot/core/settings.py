@@ -297,6 +297,7 @@ SPECS: dict[str, Spec] = {
     "extra_day_max": Spec(int, 0, "services"),
     "upgrade_enabled": Spec(bool, True, "services"),
     "pause_enabled": Spec(bool, False, "services"),
+    "pause_days": Spec(int, 1, "services"),
     "renew_queue_when_active": Spec(bool, False, "services"),
     "ban_disables_services": Spec(bool, True, "services"),
     "branded_sub_links": Spec(bool, True, "services"),
@@ -590,6 +591,8 @@ def _check(key: str, value: Any) -> None:
         for tier in value
     ):
         raise SettingError("bulk_buy_tiers_invalid")
+    if key == "pause_days" and not 1 <= value <= 90:
+        raise SettingError("pause_days_invalid")
     if key == "delete_warn_days" and not 0 <= value <= 30:
         raise SettingError("delete_warn_days_invalid")
     if key == "warn_time_percent" and not 0 <= value <= 99:

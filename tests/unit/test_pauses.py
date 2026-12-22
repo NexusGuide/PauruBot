@@ -54,3 +54,9 @@ async def test_cycle(session, monkeypatch, early):
     await session.flush()
     assert s.status == ServiceStatus.ACTIVE and int(s.expire_at.timestamp()) == target
     assert not await pauses.request(session, c, s.id)
+
+
+def test_pause_days():
+    settings._check("pause_days", 90)
+    with pytest.raises(settings.SettingError):
+        settings._check("pause_days", 91)
