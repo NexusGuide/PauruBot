@@ -101,6 +101,7 @@ Each shop's settings, changed in the admin panel under Settings (appearance ones
 | Key | Type | Default | Meaning |
 |---|---|---|---|
 | `sale_gift_gb` | int | 0 | Purchase gift in GB. Zero disables the gift. Claim with /salegifts |
+| `sale_gift_days` | int | 0 | Gift days. Grant days when no GB gift is set. Zero disables |
 | `score_system_enabled` | bool | false | Score system |
 
 ## Payments

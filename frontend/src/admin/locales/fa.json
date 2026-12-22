@@ -2042,6 +2042,8 @@
   "setting_sale_gift_gb_hint": "صفر غیرفعال است. مشتری با دستور /salegifts هدیه را دریافت می‌کند.",
   "setting_loyalty_enabled": "سطح‌های وفاداری",
   "setting_loyalty_enabled_hint": "مشتری‌ای که بیشتر خرید کرده تخفیف دائمی می‌گیرد. نماینده‌ها تخفیف خودشان را دارند.",
+  "setting_sale_gift_days": "روز هدیه خرید",
+  "setting_sale_gift_days_hint": "در نبود هدیه حجم، روز اضافه بدهید. صفر غیرفعال است.",
   "setting_loyalty_tiers": "سطح‌ها",
   "setting_loyalty_tiers_hint": "مجموع خرید لازم برای رسیدن به هر سطح و تخفیف آن (حداکثر ۵۰٪).",
   "setting_max_active_services": "حداکثر سرویس فعال هر مشتری",

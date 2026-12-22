@@ -2042,6 +2042,8 @@
   "setting_sale_gift_gb_hint": "Zero disables the gift. Claim with /salegifts.",
   "setting_loyalty_enabled": "Loyalty levels",
   "setting_loyalty_enabled_hint": "Customers who spend more get a standing discount. Resellers keep their own discount.",
+  "setting_sale_gift_days": "Gift days",
+  "setting_sale_gift_days_hint": "Grant days when no GB gift is set. Zero disables.",
   "setting_loyalty_tiers": "Levels",
   "setting_loyalty_tiers_hint": "Total spent on completed orders to reach each level, and its discount (up to 50%).",
   "setting_max_active_services": "Most active services per customer",
