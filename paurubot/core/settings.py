@@ -98,6 +98,7 @@ SPECS: dict[str, Spec] = {
     "catalog_discount_percent": Spec(int, 0, "growth"),
     "catalog_discount_until": Spec(str, "", "growth"),
     "catalog_discount_category_ids": Spec(list, [], "growth"),
+    "sale_gift_gb": Spec(int, 0, "loyalty"),
     "loyalty_enabled": Spec(bool, False, "growth"),
     "loyalty_tiers": Spec(list, [], "growth"),
     "wheel_enabled": Spec(bool, False, "growth"),
@@ -589,6 +590,20 @@ def _check(key: str, value: Any) -> None:
         for tier in value
     ):
         raise SettingError("bulk_buy_tiers_invalid")
+    if (
+        key.startswith("sale_gift_")
+        and type(value) is int
+        and not 0
+        <= value
+        <= {
+            "sale_gift_gb": 100000,
+            "sale_gift_days": 3650,
+            "sale_gift_cap": 10000,
+            "sale_gift_min": 10**11,
+            "sale_gift_valid": 3650,
+        }.get(key, 0)
+    ):
+        raise SettingError(f"{key}_invalid")
     if key == "delete_warn_days" and not 0 <= value <= 30:
         raise SettingError("delete_warn_days_invalid")
     if key == "warn_time_percent" and not 0 <= value <= 99:

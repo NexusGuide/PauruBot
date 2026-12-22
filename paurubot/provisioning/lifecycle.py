@@ -1216,6 +1216,9 @@ async def after_sale(session: AsyncSession, order: Order) -> None:
     if customer is None:
         return
     if order.amount > 0 and order.kind not in {OrderKind.TRIAL, OrderKind.MOVE}:
+        from paurubot.core.sale_gifts import issue
+
+        await issue(session, order, customer, cfg)
         if (cfg.get("loyalty_enabled") or customer.tier_percent) and not customer.is_reseller:
             if await growth.refresh_tier(session, customer, cfg):
                 await queue.enqueue(

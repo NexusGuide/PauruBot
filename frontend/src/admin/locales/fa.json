@@ -2038,6 +2038,8 @@
   "setting_log_retention_days": "نگهداری گزارش‌ها (روز)",
   "setting_lottery_enabled": "دکمه‌ی قرعه‌کشی",
   "setting_lottery_enabled_hint": "دکمه‌ی «قرعه‌کشی» را در ربات نشان می‌دهد. خود قرعه‌کشی‌ها در صفحه‌ی «قرعه‌کشی» ساخته می‌شوند.",
+  "setting_sale_gift_gb": "هدیه خرید به گیگابایت",
+  "setting_sale_gift_gb_hint": "صفر غیرفعال است. مشتری با دستور /salegifts هدیه را دریافت می‌کند.",
   "setting_loyalty_enabled": "سطح‌های وفاداری",
   "setting_loyalty_enabled_hint": "مشتری‌ای که بیشتر خرید کرده تخفیف دائمی می‌گیرد. نماینده‌ها تخفیف خودشان را دارند.",
   "setting_loyalty_tiers": "سطح‌ها",
