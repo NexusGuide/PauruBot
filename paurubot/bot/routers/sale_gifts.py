@@ -4,9 +4,11 @@ from aiogram.types import Message
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from paurubot.bot.context import StaffIdentity
+from paurubot.bot.utils import StaffOnly
 from paurubot.core.sale_gifts import claim
 from paurubot.db.base import utcnow
-from paurubot.db.models import Customer, Order, OrderStatus
+from paurubot.db.models import Customer, Order, OrderStatus, Shop
 from paurubot.i18n import Texts
 
 router = Router(name="sale_gifts")
@@ -107,4 +109,40 @@ async def gifthistory(
                 else "archived"
             )
         lines.append(f"#{o.id} · {gift['value']} {gift['mode']} · {status}")
+    await message.answer("\n".join(lines), parse_mode=None)
+
+
+@router.message(Command("giftstats"), StaffOnly("reports.read"))
+async def giftstats(
+    message: Message,
+    command: CommandObject,
+    session: AsyncSession,
+    t: Texts,
+    shop: Shop,
+    staff: StaffIdentity,
+) -> None:
+    from sqlalchemy import func
+
+    from paurubot.db.models import StaffRole
+
+    if staff.role not in (StaffRole.ADMIN, StaffRole.OWNER):
+        return
+    g = Order.params["sale_gift"]
+    lines = [t("sg_stats")]
+    for mode in ("gb", "days"):
+        count, total, assigned = (
+            await session.execute(
+                select(
+                    func.count(Order.id),
+                    func.sum(g["value"].as_integer()),
+                    func.count(g["target"].as_integer()),
+                ).where(
+                    Order.shop_id == shop.id,
+                    Order.status == OrderStatus.COMPLETED,
+                    g["month"].as_string() == utcnow().strftime("%Y-%m"),
+                    g["mode"].as_string() == mode,
+                )
+            )
+        ).one()
+        lines.append(f"{mode} · {count} · {total or 0} · {assigned}")
     await message.answer("\n".join(lines), parse_mode=None)
