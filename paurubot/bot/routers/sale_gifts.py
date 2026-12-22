@@ -74,3 +74,37 @@ async def gifttargets(
     await message.answer(
         "\n".join([t("sg_targets"), *choices]) if choices else t("sg_unavailable"), parse_mode=None
     )
+
+
+@router.message(Command("gifthistory"))
+async def gifthistory(
+    message: Message, command: CommandObject, session: AsyncSession, t: Texts, customer: Customer
+) -> None:
+    from paurubot.core.sale_gifts import available
+    from paurubot.db.models import Job
+
+    rows = await session.scalars(
+        select(Order)
+        .where(
+            Order.shop_id == customer.shop_id,
+            Order.customer_id == customer.id,
+            Order.params["sale_gift"]["mode"].as_string().is_not(None),
+        )
+        .order_by(Order.id.desc())
+        .limit(30)
+    )
+    lines = [t("sg_history")]
+    for o in rows:
+        gift = o.params["sale_gift"]
+        status = (
+            "available" if available(o) else "expired" if o.status == OrderStatus.COMPLETED else "revoked"
+        )
+        if gift.get("job"):
+            job = await session.get(Job, gift["job"])
+            status = (
+                str(job.payload.get("outcome") or job.status.value)
+                if job and job.shop_id == customer.shop_id
+                else "archived"
+            )
+        lines.append(f"#{o.id} · {gift['value']} {gift['mode']} · {status}")
+    await message.answer("\n".join(lines), parse_mode=None)
