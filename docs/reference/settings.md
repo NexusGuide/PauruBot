@@ -311,6 +311,7 @@ Each shop's settings, changed in the admin panel under Settings (appearance ones
 | `extra_day_min` | int | 0 | Least extra days in one order (0: no bound) |
 | `extra_day_max` | int | 0 | Most extra days in one order (0: no bound) |
 | `upgrade_enabled` | bool | true | Plan upgrades |
+| `pause_enabled` | bool | false | Temporary service pause. Active timed subscriptions only. Use /pause with the service ID |
 | `renew_queue_when_active` | bool | false | Reserve renewals for active services. Renewing a service that still has time and data applies when the current period ends |
 | `ban_disables_services` | bool | true | Banning disables services. Banning a customer turns their services off; unbanning turns them back on |
 | `branded_sub_links` | bool | true | Subscription links on your domain. Customers see a /s/... link on the bot's domain and the panel address stays hidden |

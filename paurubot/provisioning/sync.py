@@ -423,7 +423,7 @@ async def _cleanup_one(session: AsyncSession, shop_id: int, service_id: int, rul
     if service is None:
         return False
     # Decide again on the locked, current row: it may have been renewed since the page was read.
-    if not rule.deletable(service):
+    if (service.pause_state or {}).get("until") or not rule.deletable(service):
         await session.commit()
         return False
     await delete_service(session, service, "expired")

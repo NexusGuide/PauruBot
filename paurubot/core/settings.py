@@ -296,6 +296,7 @@ SPECS: dict[str, Spec] = {
     "extra_day_min": Spec(int, 0, "services"),
     "extra_day_max": Spec(int, 0, "services"),
     "upgrade_enabled": Spec(bool, True, "services"),
+    "pause_enabled": Spec(bool, False, "services"),
     "renew_queue_when_active": Spec(bool, False, "services"),
     "ban_disables_services": Spec(bool, True, "services"),
     "branded_sub_links": Spec(bool, True, "services"),

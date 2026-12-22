@@ -2145,6 +2145,8 @@
   "setting_renew_mode_follow": "طبق گزینهٔ «تمدید مصرف را صفر کند»",
   "setting_renew_mode_hint": "extend_reset، extend_carry، restart_reset یا restart_carry؛ خالی یعنی طبق «صفر شدن مصرف با تمدید». هر پلن می‌تواند حالت خودش را داشته باشد.",
   "setting_renew_mode_pick_hint": "هر پلن می‌تواند حالت خودش را داشته باشد؛ این پیش‌فرض فروشگاه است.",
+  "setting_pause_enabled": "توقف موقت سرویس",
+  "setting_pause_enabled_hint": "سرویس عادی فعال و زمان‌دار، با دستور /pause و شماره سرویس.",
   "setting_renew_queue_when_active": "رزرو تمدید برای سرویس فعال",
   "setting_renew_queue_when_active_hint": "تمدید سرویسی که هنوز وقت و حجم داره، بعد از تموم شدن دوره‌ی فعلی اعمال می‌شه.",
   "setting_renew_resets_usage": "تمدید مصرف را صفر کند",

@@ -1442,3 +1442,31 @@ async def partner_network_maintenance() -> None:
                 await session.commit()
         except Exception:
             log.exception("partner_network_maintenance failed for parent=%s", parent_id)
+
+
+@every(60, "services.pause")
+async def process_pauses() -> None:
+    import logging
+
+    from paurubot.core.pauses import process
+
+    async with session_scope() as db:
+        ids = list(
+            await db.scalars(
+                select(Service.id).where(
+                    Service.status != ServiceStatus.DELETED,
+                    Service.pause_state["until"].as_integer().is_not(None),
+                    (Service.pause_state["held"].as_boolean().is_not(True))
+                    | (Service.pause_state["until"].as_integer() <= int(utcnow().timestamp())),
+                )
+            )
+        )
+    for sid in ids:
+        try:
+            async with session_scope() as db:
+                service = await db.get(Service, sid)
+                if service:
+                    await process(db, service)
+                    await db.commit()
+        except Exception:
+            logging.getLogger(__name__).exception("pause processing failed for service %s", sid)
