@@ -2151,6 +2151,8 @@
   "setting_pause_days_hint": "1 to 90",
   "setting_pause_count": "Pauses per expiry period",
   "setting_pause_count_hint": "1 to 10",
+  "setting_pause_min_days": "Days required before expiry",
+  "setting_pause_min_days_hint": "0 to 30",
   "setting_renew_queue_when_active": "Reserve renewals for active services",
   "setting_renew_queue_when_active_hint": "Renewing a service that still has time and data applies when the current period ends.",
   "setting_renew_resets_usage": "Renewal resets usage",

@@ -2151,6 +2151,8 @@
   "setting_pause_days_hint": "1 تا 90",
   "setting_pause_count": "دفعات توقف در دوره",
   "setting_pause_count_hint": "1 تا 10",
+  "setting_pause_min_days": "حداقل روزهای باقی‌مانده برای توقف",
+  "setting_pause_min_days_hint": "0 تا 30",
   "setting_renew_queue_when_active": "رزرو تمدید برای سرویس فعال",
   "setting_renew_queue_when_active_hint": "تمدید سرویسی که هنوز وقت و حجم داره، بعد از تموم شدن دوره‌ی فعلی اعمال می‌شه.",
   "setting_renew_resets_usage": "تمدید مصرف را صفر کند",
