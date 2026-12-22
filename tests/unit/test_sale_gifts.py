@@ -21,3 +21,26 @@ async def test_issue(session):  # type: ignore[no-untyped-def]
     assert sale_gifts.available(o)
     o.status = OrderStatus.REFUNDED
     assert not sale_gifts.available(o)
+
+
+async def test_claim(session, monkeypatch):  # type: ignore[no-untyped-def]
+    from paurubot.db.models import Service, ServiceStatus, Shop
+
+    c, o = await paid(session)
+    await sale_gifts.issue(session, o, c, {"sale_gift_gb": 3})
+    p = await factories.panel(session, await session.get(Shop, c.shop_id))
+    s = Service(
+        shop_id=c.shop_id,
+        customer_id=c.id,
+        panel_id=p.id,
+        panel_username="gift",
+        status=ServiceStatus.ACTIVE,
+        data_limit=100000,
+    )
+    session.add(s)
+    await session.flush()
+    monkeypatch.setattr(sale_gifts, "can_change", lambda *a: True)
+    other = await factories.customer(session, await factories.shop(session))
+    assert not await sale_gifts.claim(session, other, o.id, s.id)
+    assert await sale_gifts.claim(session, c, o.id, s.id)
+    assert not await sale_gifts.claim(session, c, o.id, s.id)
