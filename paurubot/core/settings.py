@@ -71,6 +71,7 @@ SPECS: dict[str, Spec] = {
     "referral_enabled": Spec(bool, True, "growth"),
     # A newcomer must come with an inviter (a link or the inviter's code) before using the shop.
     "referral_required": Spec(bool, False, "growth"),
+    "sale_gift_cap": Spec(int, 0, "loyalty"),
     "referral_percent": Spec(int, 10, "growth"),
     "referral_min_order": Spec(int, 0, "growth"),
     "referral_daily_max": Spec(int, 0, "growth"),
