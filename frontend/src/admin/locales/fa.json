@@ -2194,6 +2194,8 @@
   "setting_service_import_panel_ids": "پنل‌های مجاز برای افزودن سرویس قبلی",
   "setting_stars_enabled": "استارز تلگرام",
   "setting_stars_rate": "ارزش هر استار (تومان)",
+  "setting_sale_gift_valid": "مهلت دریافت هدیه به روز",
+  "setting_sale_gift_valid_hint": "از زمان خرید. صفر بدون انقضا.",
   "setting_start_gift_amount": "هدیهٔ خوش‌آمد مشتری جدید (تومان)",
   "setting_start_gift_amount_hint": "یک بار، در اولین استارت، به کیف پول اضافه می‌شود. ۰ یعنی خاموش؛ کم نگهش دارید.",
   "setting_start_gift_referred_only": "هدیهٔ خوش‌آمد فقط برای دعوت‌شده‌ها",

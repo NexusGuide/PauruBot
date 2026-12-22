@@ -2194,6 +2194,8 @@
   "setting_service_import_panel_ids": "Panels a previous service may come from",
   "setting_stars_enabled": "Telegram Stars",
   "setting_stars_rate": "Toman per Star",
+  "setting_sale_gift_valid": "Gift claim window in days",
+  "setting_sale_gift_valid_hint": "From award time. Zero disables expiry.",
   "setting_start_gift_amount": "Welcome gift for new customers (Toman)",
   "setting_start_gift_amount_hint": "Added to the wallet once, on first /start. 0 turns it off; keep it small.",
   "setting_start_gift_referred_only": "Welcome gift only for invited customers",
