@@ -6,8 +6,11 @@ from aiogram.types import Message
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from paurubot.audit.log import Actor, record
+from paurubot.bot.context import StaffIdentity
+from paurubot.bot.utils import StaffOnly
 from paurubot.core import pauses
-from paurubot.db.models import Customer, Service, ServiceStatus
+from paurubot.db.models import Customer, Service, ServiceStatus, Shop, StaffRole
 from paurubot.i18n import Texts
 
 router = Router(name="pause")
@@ -73,3 +76,49 @@ async def status(message: Message, session: AsyncSession, customer: Customer, t:
         "\n".join(line(s, t) for s in rows if (s.pause_state or {}).get("owner") == customer.id)
         or t("pause_empty")
     )
+
+
+@router.message(Command("staffpause", "staffresume"), StaffOnly("services.write"))
+async def manage(
+    message: Message,
+    command: CommandObject,
+    session: AsyncSession,
+    shop: Shop,
+    staff: StaffIdentity,
+    t: Texts,
+) -> None:
+    if staff.role not in (StaffRole.ADMIN, StaffRole.OWNER):
+        return
+    release = command.command == "staffresume"
+    args = (command.args or "").split(maxsplit=1 if release else 2)
+    if len(args) != (2 if release else 3) or not num(args[0]) or len(args[-1]) > 240:
+        await message.answer("/staffpause 123 1 reason\n/staffresume 123 reason")
+        return
+    sid = num(args[0])
+    c = await session.scalar(
+        select(Customer)
+        .join(Service, Service.customer_id == Customer.id)
+        .where(Customer.shop_id == shop.id, Service.shop_id == shop.id, Service.id == sid)
+    )
+    ok = False
+    if c:
+        ok = (
+            await pauses.resume(session, c, sid, staff=True)
+            if release
+            else await pauses.request(session, c, sid, num(args[1]), args[-1])
+        )
+    if ok:
+        await record(
+            session,
+            shop_id=shop.id,
+            actor=Actor("staff", staff.id),
+            action="service.resume_requested" if release else "service.pause_requested",
+            entity="service",
+            entity_id=sid,
+            after={
+                "reason": args[-1],
+                "days": 0 if release else num(args[1]),
+                "telegram_id": message.from_user.id if message.from_user else None,
+            },
+        )
+    await message.answer(t("pause_pending" if ok else "pause_rejected"))
