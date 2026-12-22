@@ -60,3 +60,9 @@ def test_pause_days():
     settings._check("pause_days", 90)
     with pytest.raises(settings.SettingError):
         settings._check("pause_days", 91)
+
+
+def test_pause_count():
+    settings._check("pause_count", 10)
+    with pytest.raises(settings.SettingError):
+        settings._check("pause_count", 11)
