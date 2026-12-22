@@ -3,7 +3,7 @@ from datetime import UTC, datetime
 from aiogram import F, Router
 from aiogram.filters import Command, CommandObject
 from aiogram.types import Message
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from paurubot.audit.log import Actor, record
@@ -122,3 +122,30 @@ async def manage(
             },
         )
     await message.answer(t("pause_pending" if ok else "pause_rejected"))
+
+
+@router.message(Command("pauselist"), StaffOnly("services.write"))
+async def listing(
+    message: Message,
+    command: CommandObject,
+    session: AsyncSession,
+    shop: Shop,
+    staff: StaffIdentity,
+    t: Texts,
+) -> None:
+    if staff.role not in (StaffRole.ADMIN, StaffRole.OWNER):
+        return
+    filters = (
+        Service.shop_id == shop.id,
+        Service.status != ServiceStatus.DELETED,
+        Service.pause_state["until"].as_integer().is_not(None),
+    )
+    total = await session.scalar(select(func.count(Service.id)).where(*filters)) or 0
+    page = min(max(1, num((command.args or "").strip())), max(1, (total + 9) // 10))
+    rows = await session.scalars(
+        select(Service).where(*filters).order_by(Service.id).offset(10 * (page - 1)).limit(10)
+    )
+    lines = [t("pause_list", total=total, page=page), *(line(s, t) for s in rows)]
+    if page * 10 < total:
+        lines.append(f"/pauselist {page + 1}")
+    await message.answer("\n".join(lines))
