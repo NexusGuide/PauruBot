@@ -75,6 +75,7 @@ SPECS: dict[str, Spec] = {
     "referral_percent": Spec(int, 10, "growth"),
     "sale_gift_min": Spec(int, 0, "loyalty"),
     "referral_min_order": Spec(int, 0, "growth"),
+    "sale_gift_renew": Spec(bool, False, "loyalty"),
     "referral_daily_max": Spec(int, 0, "growth"),
     "referral_monthly_max": Spec(int, 0, "growth"),
     # Foxima parity, against fake invites: an invite counts only once the friend shared a phone

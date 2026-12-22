@@ -2120,6 +2120,8 @@
   "setting_referral_config_source_custom": "حجم و روز دلخواه",
   "setting_referral_config_source_hint": "یکی از پلن‌های فروشگاه، یا حجم و روز دلخواه روی یک پنل.",
   "setting_referral_config_source_plan": "یکی از پلن‌ها",
+  "setting_sale_gift_renew": "هدیه برای تمدید",
+  "setting_sale_gift_renew_hint": "همان قواعد خرید برای تمدید پرداخت‌شده.",
   "setting_referral_daily_max": "حداکثر پاداش دعوت هر معرف در روز",
   "setting_referral_daily_max_hint": "جلوی پاداش‌گرفتن با حساب‌های جعلی را می‌گیرد؛ ۰ یعنی بدون سقف.",
   "setting_referral_enabled": "زیرمجموعه‌گیری فعال است",
