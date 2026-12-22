@@ -79,7 +79,7 @@ async def request(db: AsyncSession, c: Customer, sid: int, days: int = 1, reason
         "expiry": int(s.expire_at.timestamp()),
         "count": count + 1,
         "reason": reason,
-        "history": old.get("history", []),
+        "history": old.get("history", []) if old.get("owner") == c.id else [],
     }
     await db.flush()
     return True
@@ -156,6 +156,7 @@ async def process(db: AsyncSession, s: Service) -> None:
         s.pause_state = {
             "expiry": int(s.expire_at.timestamp()),
             "count": state["count"],
+            "owner": s.customer_id,
             "history": [
                 *state["history"][-19:],
                 {"start": state["start"], "end": until, "remaining": state["remaining"]},

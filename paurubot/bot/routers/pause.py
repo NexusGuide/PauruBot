@@ -149,3 +149,31 @@ async def listing(
     if page * 10 < total:
         lines.append(f"/pauselist {page + 1}")
     await message.answer("\n".join(lines))
+
+
+@router.message(Command("pausehistory"))
+async def history(
+    message: Message, command: CommandObject, session: AsyncSession, customer: Customer, t: Texts
+) -> None:
+    sid = num((command.args or "").strip())
+    if not sid:
+        await message.answer("/pausehistory 123")
+        return
+    data = await session.scalar(
+        select(Service.pause_state).where(
+            Service.shop_id == customer.shop_id, Service.customer_id == customer.id, Service.id == sid
+        )
+    )
+    rows = data.get("history", []) if data and data.get("owner") == customer.id else []
+    await message.answer(
+        "\n".join(
+            t(
+                "pause_past",
+                start=stamp(row["start"]),
+                end=stamp(row["end"]),
+                hours=round(row["remaining"] / 3600, 2),
+            )
+            for row in reversed(rows[-20:])
+        )
+        or t("pause_empty")
+    )

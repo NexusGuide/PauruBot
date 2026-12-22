@@ -52,6 +52,7 @@ async def test_cycle(session, monkeypatch, early):
     monkeypatch.setattr(pauses, "utcnow", lambda: tomorrow)
     await pauses.process(session, s)
     await session.flush()
+    assert s.pause_state["owner"] == c.id and len(s.pause_state["history"]) == 1
     assert s.status == ServiceStatus.ACTIVE and int(s.expire_at.timestamp()) == target
     assert not await pauses.request(session, c, s.id)
 
