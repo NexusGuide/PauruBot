@@ -43,3 +43,34 @@ async def gifts(
         gift = o.params["sale_gift"]
         lines.append(f"#{o.id} · {gift['value']} {gift['mode']}")
     await message.answer("\n".join(lines), parse_mode=None)
+
+
+@router.message(Command("gifttargets"))
+async def gifttargets(
+    message: Message, command: CommandObject, session: AsyncSession, t: Texts, customer: Customer
+) -> None:
+    from paurubot.core.sale_gifts import available, target
+    from paurubot.db.models import Service
+
+    raw = (command.args or "").strip()
+    if not raw.isdecimal() or len(raw) > 18:
+        await message.answer("/gifttargets 123")
+        return
+    o = await session.scalar(
+        select(Order).where(
+            Order.id == int(raw), Order.customer_id == customer.id, Order.shop_id == customer.shop_id
+        )
+    )
+    if not o or not available(o):
+        await message.answer(t("sg_unavailable"))
+        return
+    rows = await session.scalars(
+        select(Service)
+        .where(Service.customer_id == customer.id, Service.shop_id == customer.shop_id)
+        .order_by(Service.id.desc())
+        .limit(100)
+    )
+    choices = [f"/salegifts {o.id} {s.id}" for s in rows if target(s, o.params["sale_gift"])]
+    await message.answer(
+        "\n".join([t("sg_targets"), *choices]) if choices else t("sg_unavailable"), parse_mode=None
+    )
