@@ -101,6 +101,7 @@ Each shop's settings, changed in the admin panel under Settings (appearance ones
 | Key | Type | Default | Meaning |
 |---|---|---|---|
 | `sale_gift_cap` | int | 0 | Monthly gift count per customer. UTC calendar month including used or refunded awards. Zero is unlimited |
+| `sale_gift_min` | int | 0 | Minimum paid amount for gift. Toman after discounts |
 | `sale_gift_gb` | int | 0 | Purchase gift in GB. Zero disables the gift. Claim with /salegifts |
 | `sale_gift_days` | int | 0 | Gift days. Grant days when no GB gift is set. Zero disables |
 | `sale_gift_days_first` | bool | false | Prefer gift days. Grant only one gift when both are configured |
