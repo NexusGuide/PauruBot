@@ -72,3 +72,9 @@ def test_pause_min_days():
     settings._check("pause_min_days", 30)
     with pytest.raises(settings.SettingError):
         settings._check("pause_min_days", 31)
+
+
+def test_pause_plans():
+    settings._check("pause_plans", [1, 2])
+    with pytest.raises(settings.SettingError):
+        settings._check("pause_plans", [True])

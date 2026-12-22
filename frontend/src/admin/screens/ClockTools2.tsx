@@ -84,14 +84,14 @@ export function DateTimeInput({ value, onChange }: { value: string; onChange: (v
   return <Input type="datetime-local" dir="ltr" value={toLocal(value)} onChange={(e) => onChange(toIso(e.target.value))} />;
 }
 
-export function IdPicker({ source, value, onChange }: { source: "panels" | "categories"; value: number[]; onChange: (value: number[]) => void }) {
+export function IdPicker({ source, value, onChange }: { source: "panels" | "categories" | "plans"; value: number[]; onChange: (value: number[]) => void }) {
   const { t } = useSession();
   const panels = useLoad<{ items: { id: number; name: string }[] }>(source === "panels" ? "/api/admin/panels" : null);
-  const catalog = useLoad<{ categories: { id: number; title: string }[] }>(source === "categories" ? "/api/admin/catalog" : null);
+  const catalog = useLoad<{ plans: { id: number; title: string }[]; categories: { id: number; title: string }[] }>(source !== "panels" ? "/api/admin/catalog" : null);
   const options =
     source === "panels"
       ? (panels.data?.items ?? []).map((p) => ({ id: p.id, title: p.name }))
-      : (catalog.data?.categories ?? []).map((c) => ({ id: c.id, title: c.title }));
+      : (catalog.data?.[source] ?? []).map((c) => ({ id: c.id, title: c.title }));
   return (
     <div className="flex flex-col gap-1.5">
       <p className="text-[0.78rem] text-[var(--hint)]">{t("ids_none_means_all")}</p>

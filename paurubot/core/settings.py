@@ -300,6 +300,7 @@ SPECS: dict[str, Spec] = {
     "pause_days": Spec(int, 1, "services"),
     "pause_count": Spec(int, 1, "services"),
     "pause_min_days": Spec(int, 0, "services"),
+    "pause_plans": Spec(list, [], "services"),
     "renew_queue_when_active": Spec(bool, False, "services"),
     "ban_disables_services": Spec(bool, True, "services"),
     "branded_sub_links": Spec(bool, True, "services"),
@@ -599,6 +600,8 @@ def _check(key: str, value: Any) -> None:
         raise SettingError("pause_count_invalid")
     if key == "pause_min_days" and not 0 <= value <= 30:
         raise SettingError("pause_min_days_invalid")
+    if key == "pause_plans" and not all(type(x) is int and x > 0 for x in value):
+        raise SettingError("pause_plans_invalid")
     if key == "delete_warn_days" and not 0 <= value <= 30:
         raise SettingError("delete_warn_days_invalid")
     if key == "warn_time_percent" and not 0 <= value <= 99:
