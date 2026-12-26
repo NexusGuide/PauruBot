@@ -86,6 +86,8 @@ Each shop's settings, changed in the admin panel under Settings (appearance ones
 | `catalog_discount_draw_high` | int | 0 | Maximum surprise amount. Zero disables. The draw stays fixed per customer and plan each month |
 | `catalog_discount_draw_min_pct` | int | 0 | Minimum surprise percentage. Range 0 to 90 |
 | `catalog_discount_draw_max_pct` | int | 0 | Maximum surprise percentage. Zero disables. The larger eligible saving wins |
+| `catalog_discount_draw_fixed_budget` | int | 0 | Monthly fixed discount budget. Zero means unlimited. Open orders reserve funds |
+| `catalog_discount_draw_percent_budget` | int | 0 | Monthly percentage discount budget. Calendar month in bot time. Zero means unlimited |
 | `catalog_discount_percent` | int | 0 | Time-limited shop discount (%). On plan prices for customers; resellers keep their own prices. 0 is off |
 | `catalog_discount_until` | str | "" | Discount ends. Empty: until you turn it off |
 | `catalog_discount_category_ids` | list | [] | Only these categories |

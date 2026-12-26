@@ -36,3 +36,25 @@ async def test_best(session, env):
     )
     o = await orders.create(session, c, d)
     assert o.amount == 85000 and o.params["surprise"]["rule"] == "percent"
+
+
+async def test_budget(session, env):
+    shop, c, d = env
+    await settings.set_many(
+        session,
+        shop.id,
+        {
+            P + "low": 2000,
+            P + "high": 2000,
+            P + "fixed_budget": 2000,
+            P + "min_pct": 1,
+            P + "max_pct": 1,
+            P + "percent_budget": 1000,
+        },
+    )
+    a = await orders.create(session, c, d)
+    assert a.code_discount == 2000
+    assert (await orders.create(session, c, d)).code_discount == 1000
+    assert (await orders.create(session, c, d)).code_discount == 0
+    assert await orders.cancel(session, a.id)
+    assert (await orders.create(session, c, d)).code_discount == 2000

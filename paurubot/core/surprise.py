@@ -1,14 +1,15 @@
 """Store the award with the order so retries always use the checkout price."""
 
 import secrets
+from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from paurubot.config import get_settings
 from paurubot.core import settings
 from paurubot.db.base import utcnow
-from paurubot.db.models import Customer, Order, OrderKind, Shop
+from paurubot.db.models import Customer, Order, OrderKind, OrderStatus, Shop
 
 PREFIX = "catalog_discount_draw_"
 
@@ -55,6 +56,16 @@ async def apply(db: AsyncSession, c: Customer, o: Order) -> None:
     fixed = draw(seed, cfg[PREFIX + "low"], cfg[PREFIX + "high"])
     rate = draw(seed, cfg[PREFIX + "min_pct"], cfg[PREFIX + "max_pct"])
     choices = {"fixed": fixed if fixed < o.amount else 0, "percent": o.amount * rate // 100}
+    for name, value in choices.items():
+        cap = cfg[PREFIX + name + "_budget"]
+        if cap and value:
+            used = await db.scalar(
+                select(func.sum(Order.code_discount)).where(
+                    *active(c.shop_id, month), Order.params["surprise"]["rule"].as_string() == name
+                )
+            )
+            if (used or 0) + value > cap:
+                choices[name] = 0
     rule = max(choices, key=lambda k: choices[k])
     amount = choices[rule]
     o.params = {**o.params, "draw_seed": {"month": month, "seed": seed}}
@@ -63,3 +74,13 @@ async def apply(db: AsyncSession, c: Customer, o: Order) -> None:
     o.params = {**o.params, "surprise": {"month": month, "rule": rule, "amount": amount}}
     o.amount -= amount
     o.code_discount = amount
+
+
+def active(shop_id: int, month: str) -> tuple[Any, ...]:
+    # Do not release awaiting payments. The provider can still confirm them.
+    return (
+        Order.shop_id == shop_id,
+        Order.params["surprise"]["month"].as_string() == month,
+        Order.status.not_in([OrderStatus.CANCELED, OrderStatus.FAILED, OrderStatus.REFUNDED]),
+        or_(Order.status != OrderStatus.PENDING, Order.expires_at.is_(None), Order.expires_at > utcnow()),
+    )
