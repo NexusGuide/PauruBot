@@ -2132,6 +2132,8 @@
   "setting_referral_min_order": "حداقل اولین خرید برای پاداش دعوت (تومان)",
   "setting_referral_monthly_max": "حداکثر پاداش دعوت هر معرف در ۳۰ روز",
   "setting_referral_monthly_max_hint": "۰ یعنی بدون سقف.",
+  "setting_sale_gift_shop_cap": "سقف ماهانه هدیه کل فروشگاه",
+  "setting_sale_gift_shop_cap_hint": "ماه میلادی UTC، صفر بدون محدودیت. مستقل از کش‌بک.",
   "setting_sale_gift_cap": "سقف ماهانه تعداد هدایا",
   "setting_sale_gift_cap_hint": "ماه میلادی UTC، شامل هدیه‌های مصرف‌شده یا برگشتی. صفر نامحدود.",
   "setting_referral_percent": "درصد پاداش",

@@ -41,6 +41,20 @@ async def issue(db: AsyncSession, o: Order, c: Customer, cfg: dict[str, Any]) ->
     ):
         return
     now = utcnow()
+    shop_cap = int(cfg.get("sale_gift_shop_cap") or 0)
+    if shop_cap:
+        from paurubot.core.shops import lock_shop
+
+        await lock_shop(db, c.shop_id)
+        await db.flush()
+        issued = await db.scalar(
+            select(func.count(Order.id)).where(
+                Order.shop_id == c.shop_id,
+                Order.params["sale_gift"]["month"].as_string() == now.strftime("%Y-%m"),
+            )
+        )
+        if (issued or 0) >= shop_cap:
+            return
     cap = int(cfg.get("sale_gift_cap") or 0)
     if cap:
         await db.scalar(select(Customer.id).where(Customer.id == c.id).with_for_update())

@@ -100,6 +100,7 @@ Each shop's settings, changed in the admin panel under Settings (appearance ones
 
 | Key | Type | Default | Meaning |
 |---|---|---|---|
+| `sale_gift_shop_cap` | int | 0 | Monthly shop gift count. UTC month. Zero is unlimited. Independent of cashback |
 | `sale_gift_cap` | int | 0 | Monthly gift count per customer. UTC calendar month including used or refunded awards. Zero is unlimited |
 | `sale_gift_gb` | int | 0 | Purchase gift in GB. Zero disables the gift. Claim with /salegifts |
 | `rebate_purchase_percent` | int | 0 | Purchase cashback (%). Regular customers only. 0 to 100 percent. Zero disables this reward |

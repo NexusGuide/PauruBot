@@ -2132,6 +2132,8 @@
   "setting_referral_min_order": "Smallest first order that earns a referral reward (Toman)",
   "setting_referral_monthly_max": "Referral rewards per inviter per 30 days",
   "setting_referral_monthly_max_hint": "0 means no limit.",
+  "setting_sale_gift_shop_cap": "Monthly shop gift count",
+  "setting_sale_gift_shop_cap_hint": "UTC month. Zero is unlimited. Independent of cashback.",
   "setting_sale_gift_cap": "Monthly gift count per customer",
   "setting_sale_gift_cap_hint": "UTC calendar month including used or refunded awards. Zero is unlimited.",
   "setting_referral_percent": "Reward percent",
