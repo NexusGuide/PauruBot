@@ -37,6 +37,8 @@ ONLINE_GATEWAY_SETTINGS: tuple[str, ...] = (
     "aqayepardakht_enabled",
     "tetra98_enabled",
     "variza_enabled",
+    "bbc_enabled",
+    "cardpay_enabled",
     "abangateway_enabled",
     "blupal_enabled",
     "tronado_enabled",

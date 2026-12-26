@@ -545,8 +545,11 @@ async def pay(
         )
     elif checkout.redirect_url:
         cfg = await shop_settings.load(session, payment.shop_id)
+        exact = payments.exact_rial(payment)
         gw_text = t(
-            "gateway_instructions", amount=money(payments.amount_to_pay(payment)), payment_id=payment.id
+            "gateway_rial_exact" if exact else "gateway_instructions",
+            amount=money(exact or payments.amount_to_pay(payment)),
+            payment_id=payment.id,
         )
         if bool(cfg.get("gateway_vpn_off_reminder", True)):
             gw_text += "\n\n" + t("gateway_vpn_off_note")

@@ -4,6 +4,8 @@
   "err_ticket_files_disabled": "Attachments are disabled in this shop.",
   "err_ticket_rate_limited": "Message limit reached. Please try again later.",
   "err_ticket_file_too_large": "The file is too large.",
+  "method_cardpay": "CardPay",
+  "method_bbc": "BezanBeCard",
   "all": "All",
   "apply": "Apply",
   "balance": "Balance",

@@ -4,6 +4,8 @@
   "err_ticket_files_disabled": "پیوست برای این فروشگاه غیرفعال است.",
   "err_ticket_rate_limited": "تعداد پیام‌ها زیاد است. کمی بعد تلاش کنید.",
   "err_ticket_file_too_large": "فایل بیش از حد بزرگ است.",
+  "method_cardpay": "کارت‌پی",
+  "method_bbc": "بزن به کارت",
   "all": "همه",
   "apply": "اعمال",
   "balance": "موجودی",

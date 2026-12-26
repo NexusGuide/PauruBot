@@ -101,6 +101,12 @@ REQUIRES: dict[str, tuple[str, ...]] = {
     "aqayepardakht_enabled": ("aqayepardakht_pin",),
     "tetra98_enabled": ("tetra98_api_key",),
     "variza_enabled": ("variza_api_token",),
+    "bbc_enabled": ("bbc_api_key",),
+    "cardpay_enabled": (
+        "cardpay_api_key",
+        "cardpay_url",
+        "cardpay_secret",
+    ),
     "abangateway_enabled": ("abangateway_api_key",),
     "blupal_enabled": ("blupal_api_key",),
     "tronado_enabled": ("tronado_api_key",),

@@ -415,11 +415,19 @@ def review_filter() -> ColumnElement[bool]:
             Payment.status == PaymentStatus.VERIFYING,
             or_(Payment.provider == "card", Payment.meta["late_tx"].as_string().is_not(None)),
         ),
-        and_(Payment.status == PaymentStatus.DISPUTED, Payment.meta["disputed_tx"].as_string().is_not(None)),
+        and_(
+            Payment.status == PaymentStatus.DISPUTED,
+            or_(
+                Payment.meta["disputed_tx"].as_string().is_not(None),
+                Payment.failure_reason == "rial_order_mismatch",
+            ),
+        ),
     )
 
 
 def awaiting_review(payment: Payment) -> bool:
+    if payment.status == PaymentStatus.DISPUTED and payment.failure_reason == "rial_order_mismatch":
+        return True
     if disputed_credit(payment) is not None:
         return True
     return payment.status == PaymentStatus.VERIFYING and manually_reviewable(payment)
@@ -557,6 +565,13 @@ async def verify(session: AsyncSession, payment_id: int, params: dict[str, Any])
     if allowed is not None and payment.provider not in allowed:
         return False
     result = await prov.verify(payment, cfg, params)
+    if result.detail == "rial_order_mismatch":
+        await session.execute(
+            update(Payment)
+            .where(Payment.id == payment_id, Payment.status.in_([*OPEN_STATUSES, PaymentStatus.EXPIRED]))
+            .values(status=PaymentStatus.DISPUTED, failure_reason=result.detail)
+        )
+        return False
     if result.paid and result.provider_tx_id and late:
         # The gateway confirms the money arrived after our deadline: still the customer's money.
         reopened = await session.execute(
@@ -745,6 +760,12 @@ async def poll_gateways(session: AsyncSession) -> int:
             confirmed += 1
             await fulfill_one(session, payment_id)
     return confirmed
+
+
+def exact_rial(payment: Payment) -> int | None:
+    if payment.provider in {"bbc", "cardpay"} and payment.provider_currency == "IRR":
+        return payment.provider_amount
+    return None
 
 
 def amount_to_pay(payment: Payment) -> int:
