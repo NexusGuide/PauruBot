@@ -444,15 +444,22 @@ async def ticket_department(
     await _ask_subject(call, t, state)
 
 
+def _ticket_prompt(t: Texts, cfg: dict[str, Any]) -> str:
+    limit = cfg.get("ticket_body_max", 4000)
+    if not cfg.get("ticket_files_enabled", True):
+        return t("ticket_prompt_text", limit=limit)
+    return t("ticket_prompt_media", limit=limit, size=cfg.get("ticket_file_mb", 4))
+
+
 @router.message(TicketStates.subject, F.text)
-async def ticket_subject(message: Message, t: Texts, state: FSMContext) -> None:
+async def ticket_subject(message: Message, t: Texts, state: FSMContext, cfg: dict[str, Any]) -> None:
     subject = (message.text or "").strip()
     if not 1 <= len(subject) <= 128:
         await message.answer(t("ticket_bad_subject"))
         return
     await state.update_data(subject=subject)
     await state.set_state(TicketStates.message)
-    await message.answer(t("ticket_ask_message"))
+    await message.answer(_ticket_prompt(t, cfg))
 
 
 async def _own_ticket(session: AsyncSession, customer: Customer, ticket_id: int) -> Ticket | None:
@@ -482,7 +489,7 @@ async def ticket_message(
     file_id, kind = _attachment(message)
     text = (message.text or message.caption or "").strip() or None
     if not text and not file_id:
-        await message.answer(t("ticket_ask_message"))
+        await message.answer(_ticket_prompt(t, cfg))
         return
     data = await state.get_data()
     try:
@@ -592,7 +599,7 @@ async def ticket_reply(
     await state.set_state(TicketStates.reply)
     await state.update_data(ticket_id=ticket.id)
     if isinstance(call.message, Message):
-        await call.message.answer(t("ticket_ask_message"), reply_markup=keyboards.cancel(t))
+        await call.message.answer(_ticket_prompt(t, cfg), reply_markup=keyboards.cancel(t))
 
 
 @router.callback_query(TicketCb.filter(F.action == "close"))

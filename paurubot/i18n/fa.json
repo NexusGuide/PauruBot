@@ -298,6 +298,8 @@
   "terms_text": "📜 <b>قوانین استفاده</b>\n\nبا استفاده از این سرویس، قوانین فروشگاه رو می‌پذیری.",
   "ticket_answered": "💬 پشتیبانی به تیکت #{id} ({subject}) پاسخ داد.",
   "ticket_bad_subject": "موضوع را در ۱ تا ۱۲۸ نویسه بنویس.",
+  "ticket_prompt_text": "پیام متنی تا {limit} نویسه بفرست. پیوست غیرفعال است.",
+  "ticket_prompt_media": "متن تا {limit} نویسه یا عکس و سند تا {size} مگابایت بفرست.",
   "ticket_ask_message": "پیامت رو بفرست (متن یا عکس):",
   "ticket_ask_subject": "موضوع تیکت رو بنویس:",
   "ticket_button": "#{id} · {subject} · {status}",

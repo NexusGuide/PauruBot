@@ -128,4 +128,12 @@ async def test_read_closed_history(session, env) -> None:  # type: ignore[no-unt
     await send(callback_update(CUSTOMER, TicketCb(action="view", id=ticket.id).pack()))
     assert any("Old message" in msg for msg in _texts(fake))
     await send(callback_update(CUSTOMER, TicketCb(action="reply", id=ticket.id).pack()))
-    assert FA("ticket_ask_message") not in _texts(fake)
+    assert not any("Old message" not in msg and "مگابایت" in msg for msg in _texts(fake))
+
+
+def test_disabled_attachments_prompt() -> None:
+    from paurubot.bot.routers.account import _ticket_prompt
+
+    assert _ticket_prompt(FA, {"ticket_files_enabled": False, "ticket_body_max": 250}) == FA(
+        "ticket_prompt_text", limit=250
+    )
