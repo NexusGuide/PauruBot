@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import secrets
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field, HttpUrl
@@ -424,6 +424,28 @@ async def rotate_webhook(
     return {"secret": secret, "url": f"{base}/api/webhooks/panel/{panel.id}"}
 
 
+USER_ORDERS = {
+    "newest": {"sort": "-created_at"},
+    "expiry": {"sort": "expire", "status": "active"},
+    "usage": {"sort": "-used_traffic"},
+    "name": {"sort": "username"},
+}
+
+
+async def read_users(driver: PasarGuardDriver, params: dict[str, Any], order: str) -> dict[str, Any]:
+    query = {**params, **USER_ORDERS[order]}
+    try:
+        return {"data": await driver.admin_read("users", query), "fallback": False}
+    except PanelError as exc:
+        if exc.status != 422:
+            raise
+    # Retain the active-only filter even on older servers.
+    return {
+        "data": await driver.admin_read("users", {k: v for k, v in query.items() if k != "sort"}),
+        "fallback": True,
+    }
+
+
 @router.get("/panels/{panel_id}/pasarguard/{resource}")
 async def pasarguard_view(
     panel_id: int,
@@ -433,6 +455,7 @@ async def pasarguard_view(
     offset: int = 0,
     limit: int = 50,
     search: str | None = None,
+    order: Literal["newest", "expiry", "usage", "name"] | None = None,
 ) -> dict[str, Any]:
     """Read-only window into PasarGuard admin data (PNL-01)."""
     if resource not in ADMIN_READ_PATHS:
@@ -444,6 +467,11 @@ async def pasarguard_view(
         driver = await registry.driver_for(panel)
         if not isinstance(driver, PasarGuardDriver):
             raise HTTPException(status_code=400, detail="not_pasarguard")
+        if order and resource == "users":
+            params: dict[str, Any] = {"offset": max(0, offset), "limit": max(1, min(limit, 200))}
+            if search:
+                params["search"] = search
+            return await read_users(driver, params, order)
         data = await driver.admin_read(
             resource, {"offset": offset, "limit": min(limit, 200), "search": search}
         )

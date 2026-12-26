@@ -848,6 +848,50 @@ interface Node {
   message?: string | null;
 }
 
+type LiveUser = { username: string; status: string; used_traffic?: number; created_at?: string; expire?: string | number };
+function LiveUsers({ panel, onClose }: { panel: PanelRow; onClose: () => void }) {
+  const { locale, t } = useSession();
+  const fa = locale === "fa";
+  const [order, setOrder] = useState("newest");
+  const [page, setPage] = useState(0);
+  const limit = 25;
+  const request = useLoad<{ data: LiveUser[] | { users: LiveUser[]; total?: number }; fallback: boolean }>(
+    `/api/admin/panels/${panel.id}/pasarguard/users?order=${order}&offset=${page * limit}&limit=${limit}`,
+  );
+  const date = (value?: string | number) => {
+    if (!value) return "—";
+    const d = new Date(typeof value === "number" ? value * 1000 : value);
+    return Number.isNaN(d.getTime()) ? "—" : d.toLocaleDateString(fa ? "fa-IR" : "en-US");
+  };
+  return <Sheet open onClose={onClose} title={panel.name}>
+    <Select aria-label={fa ? "مرتب‌سازی" : "Sort"} value={order} onChange={e => { setOrder(e.target.value); setPage(0); }}>
+      <option value="newest">{fa ? "جدیدترین کاربران" : "Newest users"}</option>
+      <option value="expiry">{fa ? "نزدیک‌ترین انقضا (فعال)" : "Expiring soon (active)"}</option>
+      <option value="usage">{fa ? "بیشترین مصرف" : "Most traffic"}</option>
+      <option value="name">{fa ? "نام کاربری" : "Username"}</option>
+    </Select>
+    <Async {...request}>{({ data, fallback }) => {
+      const rows = Array.isArray(data) ? data : data.users ?? [];
+      const total = Array.isArray(data) ? undefined : data.total;
+      return <div className="space-y-3 py-3">
+        {fallback && <p role="status">{fa ? "پنل این ترتیب را نپذیرفت. ترتیب پیش‌فرض نمایش داده می‌شود." : "Panel rejected sorting. Showing its default order."}</p>}
+        {!rows.length && <Empty title={fa ? "کاربری پیدا نشد" : "No users found"} />}
+        {rows.map(user => <div key={user.username} className="border-b border-current/10 pb-2">
+          <bdi>{user.username}</bdi> · {user.status}
+          <div className="text-xs text-[var(--hint)]">
+            {fa ? "ایجاد" : "Created"} {date(user.created_at)} · {fa ? "انقضا" : "Expires"} {date(user.expire)} · {size(user.used_traffic ?? 0, locale, t("size_units").split(","))}
+          </div>
+        </div>)}
+        <div className="flex items-center justify-between">
+          <Button disabled={!page} onClick={() => setPage(page - 1)}>{fa ? "قبلی" : "Previous"}</Button>
+          {page + 1}
+          <Button disabled={total == null ? rows.length < limit : (page + 1) * limit >= total} onClick={() => setPage(page + 1)}>{fa ? "بعدی" : "Next"}</Button>
+        </div>
+      </div>;
+    }}</Async>
+  </Sheet>;
+}
+
 function NodesSheet({ panel, onClose }: { panel: PanelRow; onClose: () => void }) {
   const { t, can, toast, errorText } = useSession();
   const { data, error, reload } = useLoad<{ data: Node[] | { nodes?: Node[] } }>(
@@ -1263,13 +1307,14 @@ function PanelCard({
 }
 
 export function Panels() {
-  const { t, can, toast, errorText } = useSession();
+  const { t, can, toast, errorText, locale } = useSession();
   const panels = useLoad<{ items: PanelRow[] }>("/api/admin/panels");
   const catalog = useLoad<CatalogData>(can("catalog.read") ? "/api/admin/catalog" : null);
   const [capabilities, setCapabilities] = useState<PanelRow | null>(null);
   const [editing, setEditing] = useState<PanelRow | "new" | null>(null);
   const [nodes, setNodes] = useState<PanelRow | null>(null);
   const [importing, setImporting] = useState<PanelRow | null>(null);
+  const [live, setLive] = useState<PanelRow | null>(null);
   const [transferring, setTransferring] = useState<PanelRow | null>(null);
   const [checking, setChecking] = useState<number | null>(null);
   const [actions, setActions] = useState<PanelRow | null>(null);
@@ -1353,9 +1398,14 @@ export function Panels() {
         <Sheet open onClose={() => setActions(null)} title={actions.name}>
           <div className="flex flex-col gap-2 [&>button]:w-full [&>button]:justify-start">
             {actions.kind === "pasarguard" && (
+              <>
+              <Button icon="users" onClick={() => { setLive(actions); setActions(null); }}>
+                {locale === "fa" ? "کاربران زندهٔ پنل" : "Live panel users"}
+              </Button>
               <Button icon="panels" onClick={() => { setNodes(actions); setActions(null); }}>
                 {t("nodes")}
               </Button>
+              </>
             )}
             {writable && (
               <Button icon="users" onClick={() => { setImporting(actions); setActions(null); }}>
@@ -1394,6 +1444,7 @@ export function Panels() {
       {capabilities && <CapabilitySheet key={capabilities.id} panel={capabilities} onClose={() => setCapabilities(null)} />}
       {nodes && <NodesSheet panel={nodes} onClose={() => setNodes(null)} />}
       {importing && <ImportSheet panel={importing} onClose={() => setImporting(null)} />}
+      {live && <LiveUsers panel={live} onClose={() => setLive(null)} />}
       {transferring && <TransferSheet panel={transferring} onClose={() => setTransferring(null)} />}
     </Page>
   );
