@@ -274,8 +274,10 @@ async def outage_configs(
         }
         if action != "pickSkip" and action not in choices:
             return
-        await call.message.edit_text(t("fx_dispute_prompt"))
-        await state.update_data(config=choices.get(action))
+        selected = choices.get(action)
+        hint = t("outage_chosen", label=selected, limit=1997 - len(selected)) + "\n" if selected else ""
+        await call.message.edit_text(hint + t("fx_dispute_prompt"))
+        await state.update_data(config=selected)
         await state.set_state(FoximaStates.service_dispute)
         return
     else:

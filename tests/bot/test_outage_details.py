@@ -47,6 +47,9 @@ async def test_outage_flow(session, env, monkeypatch, pick):  # type: ignore[no-
         object.__setattr__(update.callback_query.message, "message_id", prompt)
         await send(update)
         assert "secret" not in str(await ctx.get_data())
+    if pick == "pick0":
+        await send(message_update(uid, "z" * 2000))
+        assert (await ctx.get_data())["config"] == "#1 vless"
     await send(message_update(uid, "x"))
     await send(message_update(uid, "no connection"))
     row = await session.scalar(select(ServiceDispute).where(ServiceDispute.service_id == svc.id))
