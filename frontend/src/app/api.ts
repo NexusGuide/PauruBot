@@ -521,6 +521,7 @@ export interface Order {
     credit?: number;
     label?: string;
     custom?: { gb: number; days: number };
+    volume_only?: boolean;
     queued?: boolean;
     queued_until?: string;
     queued_start_at?: string;
@@ -695,6 +696,7 @@ export const api = {
     renew_package?: number;
     location_id?: number;
     start_at?: string;
+    volume_only?: boolean;
     fixed_start?: boolean;
   }) => post<{ order: Order; balance: number; due: number }>("/orders", body),
   resellerDesk: (days: number) => get<ResellerDesk>(`/reseller/desk?days=${days}`),

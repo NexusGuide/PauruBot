@@ -166,3 +166,58 @@ async def test_fixed_renewal_waits_on_early_exhaustion(session, monkeypatch):  #
     order.params = {"queued": True}
     await session.flush()
     assert await orders.release_queued(session, svc.id) == 1
+
+
+async def test_volume_waits_after_expiry(session, monkeypatch):  # type: ignore[no-untyped-def]
+    from paurubot.core.formatting import processing_key
+    from paurubot.db.models import Order, OrderStatus, Service
+    from tests import factories
+
+    shop = await factories.shop(session)
+    customer = await factories.customer(session, shop)
+    panel = await factories.panel(session, shop)
+    now = orders.utcnow()
+
+    svc = Service(
+        shop_id=shop.id,
+        customer_id=customer.id,
+        panel_id=panel.id,
+        panel_username="reserve",
+        status=ServiceStatus.ACTIVE,
+        expire_at=now + timedelta(days=1),
+        data_limit=100,
+        used_bytes=70,
+    )
+    session.add(svc)
+    await session.flush()
+    monkeypatch.setattr(orders.shop_settings, "get", AsyncMock(return_value=True))
+    order = Order(
+        shop_id=shop.id,
+        customer_id=customer.id,
+        service_id=svc.id,
+        kind=OrderKind.RENEW,
+        status=OrderStatus.PAID,
+        amount=500,
+        params={"volume_only": True},
+    )
+    session.add(order)
+    await session.flush()
+    from paurubot.provisioning import sync
+
+    await orders.enqueue_provision(session, order)
+    assert processing_key(order.params)[0] == "renew_volume_wait"
+    svc.status = ServiceStatus.EXPIRED
+    await session.flush()
+    monkeypatch.setattr(sync.shop_settings, "load", AsyncMock(return_value={}))
+    await sync.evaluate_alerts(session, svc, ServiceStatus.ACTIVE)
+    assert await orders.release_queued(session, svc.id) == 0
+    from sqlalchemy import select
+
+    from paurubot.db.models import Job, JobStatus
+
+    query = select(Job.status).where(Job.dedupe_key == f"order:{order.id}:provision")
+    assert await session.scalar(query) == JobStatus.PAUSED
+    svc.status = ServiceStatus.LIMITED
+    await sync.evaluate_alerts(session, svc, ServiceStatus.EXPIRED)
+    assert await session.scalar(query) == JobStatus.QUEUED
+    assert await orders.release_volume(session, svc.id) == 0

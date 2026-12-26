@@ -857,6 +857,8 @@
   "err_renew_start_at_invalid": "Choose a valid future date and time (at least 5 minutes ahead).",
   "err_renew_start_at_unavailable": "Custom renewal start dates are not enabled for this shop.",
   "fixed_start_apply": "Use fixed date",
+  "volume_choose": "Wait for data exhaustion only",
+  "volume_wait": "Expiry alone will not renew. To start manually send /volumenow {id} confirm to the bot.",
   "fixed_start_help": "Fixed date waits even if time or data runs out earlier. Service may be interrupted.",
   "fixed_start_active": "Fixed date selected",
   "renew_start_at_label": "Custom start date (optional)",

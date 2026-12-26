@@ -73,6 +73,7 @@ export function Checkout() {
         location_id: Number(params.get("loc")) || undefined,
         code: params.get("draft_code") || undefined,
         label: params.get("draft_label") || undefined,
+        volume_only: params.get("volume_only") === "1",
         fixed_start: params.get("fixed_start") === "1",
         start_at: params.get("draft_start_at") || undefined,
       };
@@ -157,6 +158,8 @@ export function Checkout() {
       setOrder(null);
       const next = reviseDraft(params, appliedCode ?? "", label.trim(), undefined, nextStartAt);
       if (nextStartAt !== undefined) {
+        if (busyKey === "volume") next.set("volume_only", "1");
+        else next.delete("volume_only");
         if (fixed && nextStartAt) next.set("fixed_start", "1");
         else next.delete("fixed_start");
       }
@@ -264,6 +267,9 @@ export function Checkout() {
             className="w-full text-left"
           />
           <p className="app-hint mt-2 text-xs">{t("renew_start_at_hint")}</p>
+          <Button tone="quiet" disabled={busy !== null} onClick={() => { setStartAtLocal(""); void applyDraftEdit(params.has("volume_only") ? "start_at" : "volume", ""); }}>
+            {t(params.has("volume_only") ? "renew_start_at_clear" : "volume_choose")}
+          </Button>
           <p className="app-hint mt-2 text-xs">{t("fixed_start_help")}</p>
           {params.get("fixed_start") === "1" && <p role="status">{t("fixed_start_active")}</p>}
           <div className="mt-3 flex flex-wrap gap-2">
@@ -396,12 +402,14 @@ export function Done() {
   const { t, locale } = useApp();
   const navigate = useNavigate();
   const { id } = useParams();
+  const [volumeId, setVolumeId] = useState<number | null>(null);
   const [queuedUntil, setQueuedUntil] = useState<string | null>(null);
   const [target, setTarget] = useState<{ path: string; label: string } | null>(null);
   useEffect(() => {
     api
       .order(Number(id))
       .then((r) => {
+        setVolumeId(r.order.params.volume_only && r.order.params.queued ? r.order.service_id : null);
         setQueuedUntil(r.order.params.queued ? (r.order.params.queued_until ?? null) : null);
         setTarget(
           r.order.kind.startsWith("account")
@@ -421,7 +429,7 @@ export function Done() {
           </svg>
         </div>
         <h1 className="mt-2 text-2xl font-extrabold">{t("paid_title")}</h1>
-        <p>{queuedUntil ? t("renew_queued_hint", { date: dateTime(queuedUntil, locale) }) : t("paid_hint")}</p>
+        <p>{volumeId ? t("volume_wait", { id: volumeId }) : queuedUntil ? t("renew_queued_hint", { date: dateTime(queuedUntil, locale) }) : t("paid_hint")}</p>
         <div className="mt-3 w-full max-w-xs">
           <Button onClick={() => navigate(target?.path ?? "/services", { replace: true })}>
             {target?.label ?? t("go_services")}

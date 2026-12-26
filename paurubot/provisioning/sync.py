@@ -67,6 +67,10 @@ async def evaluate_alerts(
         # A renewal was already paid for; it runs now instead of at the planned end date (SVC-02).
         return []
     if await orders.has_queued(session, service.id):
+        if service.status == ServiceStatus.LIMITED or (
+            service.data_limit and service.used_bytes >= service.data_limit
+        ):
+            await orders.release_volume(session, service.id)
         return []
 
     def once(kind: str, marker: str, payload: dict[str, object]) -> None:

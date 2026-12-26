@@ -272,6 +272,7 @@ def order_view(order: Order) -> dict[str, Any]:
                 "queued",
                 "queued_until",
                 "queued_start_at",
+                "volume_only",
                 "fixed_start",
                 "national",
                 # admin account orders: what they add, the renewal they give, whether codes apply
@@ -694,6 +695,7 @@ class OrderBody(BaseModel):
     location_id: int | None = None
     # Optional custom UTC start date/time for a reserved renewal (SVC-02).
     start_at: datetime | None = None
+    volume_only: bool = False
     fixed_start: bool = False
 
 
@@ -779,6 +781,7 @@ async def _create_order(body: OrderBody, ctx: WebApp) -> Order:
             custom_gb=body.custom_gb if body.kind == "purchase" and not plan else 0,
             custom_days=body.custom_days if body.kind == "purchase" and not plan else 0,
             move_to=await _move_panel(ctx, service, body.location_id) if body.kind == "move" else None,
+            volume_only=body.volume_only,
             fixed_start=body.fixed_start,
             start_at=body.start_at if body.kind == "renew" else None,
         )
