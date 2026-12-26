@@ -27,3 +27,12 @@ async def test_stable(session, env):
     b = await orders.create(session, c, d)
     assert b.params["surprise"] == a.params["surprise"]
     assert (await orders.create(session, c, d, source="bulk")).code_discount == 0
+
+
+async def test_best(session, env):
+    shop, c, d = env
+    await settings.set_many(
+        session, shop.id, {P + "low": 1000, P + "high": 1000, P + "min_pct": 15, P + "max_pct": 15}
+    )
+    o = await orders.create(session, c, d)
+    assert o.amount == 85000 and o.params["surprise"]["rule"] == "percent"

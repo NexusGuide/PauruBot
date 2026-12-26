@@ -30,14 +30,16 @@ async def apply(db: AsyncSession, c: Customer, o: Order) -> None:
     ):
         return
     cfg = await settings.load(db, c.shop_id)
-    if not cfg.get("discounts_enabled", True) or not cfg.get(PREFIX + "high"):
+    if not cfg.get("discounts_enabled", True) or not (
+        cfg.get(PREFIX + "high") or cfg.get(PREFIX + "max_pct")
+    ):
         return
     # Serialize concurrent quotes before reading earlier draws and reservations.
     shop = await db.scalar(select(Shop).where(Shop.id == c.shop_id).with_for_update())
     if not shop or shop.reseller_profile_id or shop.own_account_id:
         return
     month = utcnow().astimezone(get_settings().tz).strftime("%Y-%m")
-    data = Order.params["surprise"]
+    data = Order.params["draw_seed"]
     prior = await db.scalar(
         select(Order.params)
         .where(
@@ -49,11 +51,15 @@ async def apply(db: AsyncSession, c: Customer, o: Order) -> None:
         .order_by(Order.id)
         .limit(1)
     )
-    seed = prior["surprise"]["seed"] if prior else secrets.randbelow(10**12)
+    seed = prior["draw_seed"]["seed"] if prior else secrets.randbelow(10**12)
     fixed = draw(seed, cfg[PREFIX + "low"], cfg[PREFIX + "high"])
-    amount = fixed if fixed < o.amount else 0
+    rate = draw(seed, cfg[PREFIX + "min_pct"], cfg[PREFIX + "max_pct"])
+    choices = {"fixed": fixed if fixed < o.amount else 0, "percent": o.amount * rate // 100}
+    rule = max(choices, key=lambda k: choices[k])
+    amount = choices[rule]
+    o.params = {**o.params, "draw_seed": {"month": month, "seed": seed}}
     if not amount:
         return
-    o.params = {**o.params, "surprise": {"seed": seed, "month": month, "rule": "fixed", "amount": amount}}
+    o.params = {**o.params, "surprise": {"month": month, "rule": rule, "amount": amount}}
     o.amount -= amount
     o.code_discount = amount
