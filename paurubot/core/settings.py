@@ -471,6 +471,8 @@ SPECS: dict[str, Spec] = {
     "bulk_buy_resellers_only": Spec(bool, True, "resellers"),
     # Quantity discounts on a bulk buy (ClockBot's wholesale tiers): [{"min": 5, "percent": 10}].
     "bulk_buy_tiers": Spec(list, [], "resellers"),
+    "credit_monthly": Spec(bool, False, "resellers"),
+    "credit_due_days": Spec(int, 7, "resellers"),
     "reseller_web_access": Spec(bool, True, "resellers"),
     "reseller_membership_price": Spec(int, 0, "resellers"),
     "reseller_membership_group_id": Spec(int, None, "resellers"),
@@ -763,6 +765,8 @@ def _check(key: str, value: Any) -> None:
         raise SettingError("staff_self_quota_invalid")
     if key == "ticket_live_seconds" and not 0 <= value <= 3600:
         raise SettingError("ticket_live_seconds_invalid")
+    if key == "credit_due_days" and not 0 <= value <= 90:
+        raise SettingError("credit_due_days_invalid")
     if key == "delete_warn_days" and not 0 <= value <= 30:
         raise SettingError("delete_warn_days_invalid")
     if key == "warn_time_percent" and not 0 <= value <= 99:

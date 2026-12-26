@@ -13,7 +13,7 @@ from sqlalchemy import and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from paurubot import kv
-from paurubot.core import pricing
+from paurubot.core import credit_month, pricing
 from paurubot.core.formatting import local
 from paurubot.db.base import utcnow
 from paurubot.db.models import (
@@ -191,6 +191,10 @@ async def check_purchase(
     profile = customer.reseller_profile
     if profile is None or not profile.is_current:
         return
+    if getattr(profile, "billing_debt", 0) and await credit_month.blocked(
+        session, profile, kind.value, utcnow()
+    ):
+        raise ResellerError("credit_overdue")
     if profile.suspended_at is not None:
         raise ResellerError("reseller_suspended_error")
     if bot_shop_id is None:
@@ -264,6 +268,7 @@ async def _collect(session: AsyncSession, profile: ResellerProfile, amount: int,
         posted = await wallet.usage_charge(session, profile.shop_id, profile.customer_id, take, key=key)
         if posted is None or not posted.created:
             return 0  # this period was already collected
+    await credit_month.allocate(session, profile, take)
     profile.billing_debt = due - take
     return take
 
@@ -313,9 +318,10 @@ async def settle_debt(
         select(ResellerProfile).where(ResellerProfile.id == profile.id).with_for_update()
     )
     target = locked or profile
+    await credit_month.close(session, target, now)
     start = target.last_billed_at or target.created_at
     charged, snapshot = await _debt_collect(session, target, now, start)
-    _suspended, resumed = await _apply_suspension(session, target)
+    _suspended, resumed = await _apply_suspension(session, target, now)
     return SettleResult(charged, int(target.billing_debt or 0), resumed, snapshot)
 
 
@@ -328,6 +334,7 @@ async def bill_now(
         select(ResellerProfile).where(ResellerProfile.id == profile.id).with_for_update()
     )
     target = locked or profile
+    await credit_month.close(session, target, now)
     start = target.last_billed_at or target.created_at
     if now - start >= BILL_EVERY:
         return await bill(session, target, now=now)
@@ -354,7 +361,7 @@ async def bill_now(
     else:
         amount = 0
     if amount <= 0 and target.billing_debt <= 0:
-        return BillResult(None, *await _apply_suspension(session, target))
+        return BillResult(None, *await _apply_suspension(session, target, now))
     key = f"reseller:{target.id}:manual:{int(now.timestamp())}:{amount}:{target.billing_debt}"
     charged = await _collect(session, target, amount, key)
     target.last_billed_at = now
@@ -372,16 +379,17 @@ async def bill_now(
     )
     session.add(snapshot)
     await session.flush()
-    return BillResult(snapshot, *await _apply_suspension(session, target))
+    return BillResult(snapshot, *await _apply_suspension(session, target, now))
 
 
 async def bill(session: AsyncSession, profile: ResellerProfile, now: datetime | None = None) -> BillResult:
     """One billing step for a metered reseller. Idempotent per period; the caller commits."""
     now = now or utcnow()
+    await credit_month.close(session, profile, now)
     start = profile.last_billed_at or profile.created_at
     if now - start < BILL_EVERY:
         _charged, snap = await _debt_collect(session, profile, now, start)
-        return BillResult(snap, *await _apply_suspension(session, profile))
+        return BillResult(snap, *await _apply_suspension(session, profile, now))
     hours = int((now - start) // BILL_EVERY)
     end = start + hours * BILL_EVERY
     services = list(
@@ -421,12 +429,16 @@ async def bill(session: AsyncSession, profile: ResellerProfile, now: datetime | 
     )
     session.add(snapshot)
     await session.flush()
-    suspended, resumed = await _apply_suspension(session, profile)
+    suspended, resumed = await _apply_suspension(session, profile, now)
     return BillResult(snapshot, suspended, resumed)
 
 
-async def _apply_suspension(session: AsyncSession, profile: ResellerProfile) -> tuple[bool, bool]:
-    over = profile.billing_debt > max(0, profile.credit_limit)
+async def _apply_suspension(
+    session: AsyncSession, profile: ResellerProfile, now: datetime
+) -> tuple[bool, bool]:
+    await credit_month.notify(session, profile, now)
+    _, ceiling = await credit_month.restrictions(session, profile, now)
+    over = profile.billing_debt > max(0, ceiling)
     if over and profile.suspended_at is None:
         await suspend(session, profile, "debt")
         await _audit_auto(session, profile, "reseller.suspend_auto")
