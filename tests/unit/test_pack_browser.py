@@ -23,3 +23,12 @@ def test_pack_pages() -> None:
     assert buttons.inline_keyboard[0][0].callback_data
     pack.sticker_type = "regular"
     assert not extract(pack)
+
+
+def test_navigation_edges() -> None:
+    rows = [[str(i), "🔥"] for i in range(11)]
+    for index in (0, 1):
+        text, kb = page(Texts("fa"), "pack", rows, index, 123)
+        assert f"{index + 1}/2" in text
+        assert "noop" in (kb.inline_keyboard[0][index].callback_data or "")
+        assert "page" in (kb.inline_keyboard[0][1 - index].callback_data or "")

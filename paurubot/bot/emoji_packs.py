@@ -47,6 +47,8 @@ def page(
     for label, dest in (("‹", index - 1), ("›", index + 1)):
         if 0 <= dest < count:
             kb.button(text=label, callback_data=Admin(section="pack", action="page", id=token, page=dest))
+        else:
+            kb.button(text="·", callback_data=Admin(section="pack", action="noop"))
     kb.button(text=t("btn_back"), callback_data=Admin(section="pack", action="back"))
     kb.adjust(2, 1)
     return "\n".join(lines), kb.as_markup()

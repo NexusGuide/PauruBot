@@ -2188,6 +2188,9 @@ async def browse_pack(
     from paurubot.bot.emoji_packs import page
 
     data = await state.get_data()
+    if callback_data.action == "noop":
+        await call.answer()
+        return
     if callback_data.action == "page":
         if data.get("pack_token") != callback_data.id or not data.get("pack_rows"):
             await call.answer(t("pack_expired"), show_alert=True)
