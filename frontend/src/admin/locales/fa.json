@@ -2040,6 +2040,8 @@
   "setting_lottery_enabled_hint": "دکمه‌ی «قرعه‌کشی» را در ربات نشان می‌دهد. خود قرعه‌کشی‌ها در صفحه‌ی «قرعه‌کشی» ساخته می‌شوند.",
   "setting_sale_gift_gb": "هدیه خرید به گیگابایت",
   "setting_sale_gift_gb_hint": "صفر غیرفعال است. مشتری با دستور /salegifts هدیه را دریافت می‌کند.",
+  "setting_rebate_purchase_percent": "درصد کش‌بک خرید اشتراک",
+  "setting_rebate_purchase_percent_hint": "برای مشتری عادی، از صفر تا ۱۰۰ درصد. صفر یعنی غیرفعال.",
   "setting_loyalty_enabled": "سطح‌های وفاداری",
   "setting_loyalty_enabled_hint": "مشتری‌ای که بیشتر خرید کرده تخفیف دائمی می‌گیرد. نماینده‌ها تخفیف خودشان را دارند.",
   "setting_sale_gift_days": "روز هدیه خرید",

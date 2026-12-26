@@ -100,6 +100,7 @@ SPECS: dict[str, Spec] = {
     "catalog_discount_until": Spec(str, "", "growth"),
     "catalog_discount_category_ids": Spec(list, [], "growth"),
     "sale_gift_gb": Spec(int, 0, "loyalty"),
+    "rebate_purchase_percent": Spec(int, 0, "loyalty"),
     "loyalty_enabled": Spec(bool, False, "growth"),
     "sale_gift_days": Spec(int, 0, "loyalty"),
     "loyalty_tiers": Spec(list, [], "growth"),
@@ -584,6 +585,8 @@ def _check(key: str, value: Any) -> None:
     """Values a type alone cannot rule out."""
     if value is None:
         return
+    if key.startswith("rebate_") and key.endswith("_percent") and not 0 <= value <= 100:
+        raise SettingError(f"{key}_invalid")
     if key == "bulk_buy_tiers" and not all(
         isinstance(tier, dict)
         and isinstance(tier.get("min"), int)

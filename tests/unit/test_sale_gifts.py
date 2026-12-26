@@ -44,3 +44,21 @@ async def test_claim(session, monkeypatch):  # type: ignore[no-untyped-def]
     assert not await sale_gifts.claim(session, other, o.id, s.id)
     assert await sale_gifts.claim(session, c, o.id, s.id)
     assert not await sale_gifts.claim(session, c, o.id, s.id)
+
+
+async def test_cash_and_priority_gift(session) -> None:  # type: ignore[no-untyped-def]
+    from paurubot.core import rebates
+    from paurubot.ledger.accounts import wallet_balance
+
+    c, o = await paid(session)
+    cfg = {
+        "rebate_purchase_percent": 10,
+        "sale_gift_days": 3,
+        "sale_gift_gb": 5,
+        "sale_gift_days_first": True,
+    }
+    for _ in range(2):
+        await rebates.award(session, o, cfg)
+        await sale_gifts.issue(session, o, c, cfg)
+    assert o.params["sale_gift"]["mode"] == "days" and o.params["sale_gift"]["value"] == 3
+    assert await wallet_balance(session, c.shop_id, c.id) == 199

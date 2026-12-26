@@ -104,6 +104,7 @@ Each shop's settings, changed in the admin panel under Settings (appearance ones
 | `sale_gift_gb` | int | 0 | Purchase gift in GB. Zero disables the gift. Claim with /salegifts |
 | `sale_gift_days` | int | 0 | Gift days. Grant days when no GB gift is set. Zero disables |
 | `sale_gift_days_first` | bool | false | Prefer gift days. Grant only one gift when both are configured |
+| `rebate_purchase_percent` | int | 0 | Purchase cashback (%). Regular customers only. 0 to 100 percent. Zero disables this reward |
 | `score_system_enabled` | bool | false | Score system |
 
 ## Payments
