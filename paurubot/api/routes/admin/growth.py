@@ -187,7 +187,12 @@ async def list_codes(
         by_code = {key: {"completed": count, "sales": int(amount or 0)} for key, count, amount in totals}
         for item in result["items"]:
             item["performance"] = by_code.get(item["id"], {"completed": 0, "sales": 0})
-        result["summary"] = {"used": used, "completed": completed, "sales": int(sales)}
+        result["summary"] = {
+            "used": used,
+            "completed": completed,
+            "sales": int(sales),
+            "unused": total - used,
+        }
     return result
 
 
