@@ -1532,8 +1532,34 @@ async def ticket_reply(session: AsyncSession, job: queue.Claimed) -> None:
         and await ticket_live.customer_active(ticket, customer.telegram_id)
     )
     options = {"disable_notification": bool(cfg.get("ticket_live_silent"))} if live else {}
-    if live and msg and msg.text and not raw_data:
-        caption = ticket_live.preview(caption, msg.text)
+    if live and msg and msg.text:
+        caption = ticket_live.preview(caption, msg.text, 980 if raw_data or msg.attachment_file_id else 3900)
+    if live and msg and msg.attachment_file_id and not raw_data and not msg.attachment_expired:
+        try:
+            if msg.attachment_kind == "photo":
+                await telegram.send_photo(
+                    customer.telegram_id,
+                    msg.attachment_file_id,
+                    caption=caption,
+                    reply_markup=markup,
+                    shop_id=customer.shop_id,
+                    **options,
+                )
+            else:
+                await telegram.send_document(
+                    customer.telegram_id,
+                    msg.attachment_file_id,
+                    caption=caption,
+                    reply_markup=markup,
+                    shop_id=customer.shop_id,
+                    **options,
+                )
+            return
+        except telegram.Undeliverable:
+            customer.blocked_bot_at = utcnow()
+            return
+        except Exception:
+            log.warning("could not forward staff attachment %s", msg.id)
     if msg is not None and raw_data:
         mime = (msg.attachment_mime or "").lower()
         filename = msg.attachment_name or ("attachment.jpg" if mime.startswith("image/") else "attachment")
