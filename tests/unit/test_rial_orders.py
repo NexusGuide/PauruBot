@@ -94,3 +94,39 @@ def test_bbc_admin_labels():
 
     for lang in ("fa", "en"):
         assert catalog(lang)["adm_cfg_group_bbc"] and catalog(lang)["adm_f_gateway_bbc"]
+
+
+CP = {
+    "cardpay_enabled": True,
+    "cardpay_url": "https://pay.example.org/shop",
+    "cardpay_api_key": "test-key",
+    "cardpay_secret": "test-secret",
+    "cardpay_bank_card_id": "13",
+}
+REMOTE = {
+    "payment_id": "PAY_12345678",
+    "payment_url": "https://pay.example.org/order",
+    "original_amount": 100000,
+    "payable_amount": 100123,
+    "status": "pending",
+    "currency": "IRR",
+}
+
+
+async def test_cardpay_request():
+    import hashlib
+    import hmac
+
+    def reply(req):
+        assert req.url.path == "/shop/api/v1/payments"
+        assert json.loads(req.content)["bank_card_id"] == 13
+        h = req.headers
+        expected = f"POST\n/api/v1/payments\n\n{hashlib.sha256(req.content).hexdigest()}\n{h['X-CardPay-Timestamp']}\n{h['X-CardPay-Nonce']}"
+        assert h["X-CardPay-Signature"] == hmac.digest(b"test-secret", expected.encode(), "sha256").hex()
+        assert h["Idempotency-Key"] == "cardpay-1-7"
+        return httpx.Response(200, json={"success": True, "data": REMOTE})
+
+    provider = gw.CardPay(httpx.MockTransport(reply))
+    assert (await provider.create(payment(), CP)).provider_amount == 100123
+    assert not await provider.enabled({**CP, "cardpay_bank_card_id": "-1"})
+    assert not await provider.enabled({**CP, "cardpay_url": "http://pay.example.org"})

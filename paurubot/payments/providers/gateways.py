@@ -18,7 +18,9 @@ import json
 import logging
 import math
 import re
+import secrets
 import ssl
+import time
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 from urllib.parse import quote, urlsplit
@@ -916,6 +918,130 @@ class BezanBeCard(Gateway):
         ):
             return Verification(False, detail="rial_order_mismatch")
         return Verification(True, provider_tx_id=token, amount=payment.amount, currency="IRT")
+
+
+class CardPay(Gateway):
+    name = "cardpay"
+    polls = True
+    required = ("cardpay_url", "cardpay_api_key", "cardpay_secret")
+    path = "/api/v1/payments"
+
+    @staticmethod
+    def base(cfg: dict[str, Any]) -> str:
+        url = str(cfg.get("cardpay_url") or "").strip().rstrip("/")
+        try:
+            ssrf.check_static(url)
+            parts = urlsplit(url)
+            if (
+                not url.startswith("https://")
+                or parts.query
+                or parts.fragment
+                or httpx.URL(url).host != parts.hostname
+            ):
+                raise ValueError
+        except (ValueError, httpx.InvalidURL) as exc:
+            raise PaymentError("gateway_error") from exc
+        return url
+
+    def _request_client(self, url: str) -> httpx.AsyncClient:
+        if self._transport is not None:
+            return super()._request_client(url)
+        return httpx.AsyncClient(
+            transport=ValidatedTransport(url, context=ssl.create_default_context(), allow_private=False),
+            timeout=httpx.Timeout(20, connect=5),
+            trust_env=False,
+            follow_redirects=False,
+        )
+
+    async def enabled(self, cfg: dict[str, Any]) -> bool:
+        if not await super().enabled(cfg) or not self.public_url().startswith("https://"):
+            return False
+        try:
+            self.base(cfg)
+        except PaymentError:
+            return False
+        card = str(cfg.get("cardpay_bank_card_id") or "").strip()
+        return (not card or 0 < _rial(card) <= 2147483647) and all(
+            8 <= len(cfg[k].strip()) <= 190 for k in self.required[1:]
+        )
+
+    async def post_order(
+        self, cfg: dict[str, Any], path: str, body: bytes = b"", key: str = ""
+    ) -> dict[str, Any]:
+        base = self.base(cfg)
+        public = str(cfg.get("cardpay_api_key") or "").strip()
+        secret = str(cfg.get("cardpay_secret") or "").strip()
+        if not (8 <= len(public) <= 190 and 8 <= len(secret) <= 190):
+            raise PaymentError("method_disabled")
+        stamp = str(int(time.time()))
+        nonce = secrets.token_hex(16)
+        payload = "\n".join(("POST", path, "", hashlib.sha256(body).hexdigest(), stamp, nonce))
+        headers = {
+            "Content-Type": "application/json",
+            "Accept": "application/json",
+            "X-CardPay-Key": public,
+            "X-CardPay-Nonce": nonce,
+            "X-CardPay-Timestamp": stamp,
+            "X-CardPay-Signature": hmac.new(secret.encode(), payload.encode(), "sha256").hexdigest(),
+        }
+        if key:
+            headers["Idempotency-Key"] = key
+        try:
+            async with self._request_client(base + path) as client:
+                response = await client.post(base + path, headers=headers, content=body)
+                response.raise_for_status()
+                result = response.json()
+        except (httpx.HTTPError, ValueError) as exc:
+            raise PaymentError("gateway_error") from exc
+        if (
+            not isinstance(result, dict)
+            or result.get("success") is not True
+            or not isinstance(result.get("data"), dict)
+        ):
+            raise PaymentError("gateway_error")
+        data: dict[str, Any] = result["data"]
+        return data
+
+    async def create(self, payment: Payment, cfg: dict[str, Any]) -> Checkout:
+        if not await self.enabled(cfg):
+            raise PaymentError("method_disabled")
+        if not 1000 <= payment.amount <= 10_000_000_000:
+            raise PaymentError("amount_out_of_range", low=1000, high=10_000_000_000)
+        callback = self.callback_url(payment)
+        payload: dict[str, Any] = {
+            "external_order_id": str(payment.id),
+            "amount": payment.amount * 10,
+            "currency": "IRR",
+            "callback_url": callback,
+            "return_url": callback,
+            "description": f"Payment {payment.id}",
+        }
+        card = _rial(str(cfg.get("cardpay_bank_card_id") or "").strip())
+        if card:
+            payload["bank_card_id"] = card
+        data = await self.post_order(
+            cfg,
+            self.path,
+            json.dumps(payload, separators=(",", ":")).encode(),
+            f"cardpay-{payment.shop_id}-{payment.id}",
+        )
+        ref = data.get("payment_id")
+        amount = _rial(data.get("payable_amount"))
+        if not (
+            isinstance(ref, str)
+            and re.fullmatch(r"PAY_[A-Za-z0-9_-]{8,64}", ref)
+            and data.get("status") in {"pending", "paid", "manual_review"}
+            and data.get("currency", "IRR") == "IRR"
+            and _rial(data.get("original_amount")) == payment.amount * 10
+            and 1 <= amount - payment.amount * 10 <= 999
+        ):
+            raise PaymentError("gateway_error")
+        return Checkout(
+            provider_ref=ref,
+            provider_currency="IRR",
+            provider_amount=amount,
+            redirect_url=_page(data.get("payment_url"), {urlsplit(self.base(cfg)).netloc.lower()}),
+        )
 
 
 GATEWAYS: dict[str, Gateway] = {
