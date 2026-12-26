@@ -98,3 +98,27 @@ async def test_auto_mode(session):
         row = await session.get(ShopSetting, (shop.id, f"post_auto_{channel.id}"), populate_existing=True)
         assert row.value["tap"] == (mode == "tap")
         assert row.value["title"] == "Open"
+
+
+async def test_post_invite(session):
+    from paurubot.bot.posts import members
+
+    shop = await factories.shop(session)
+    c = TrustChannel(shop_id=shop.id, chat_id=-100244)
+    session.add(c)
+    await session.flush()
+    bot = AsyncMock()
+    ctx = Post(session, bot, shop.id, c, 42, AsyncMock(), False)
+    link = SimpleNamespace(invite_link="https://t.me/+example")
+    bot.create_chat_invite_link.return_value = link
+    assert await members.run(ctx, "45 link") == link.invite_link
+    ev = SimpleNamespace(
+        chat=SimpleNamespace(id=c.chat_id),
+        old_chat_member=SimpleNamespace(status="left"),
+        new_chat_member=SimpleNamespace(status="member", user=SimpleNamespace(id=321, is_bot=False)),
+        invite_link=link,
+    )
+    for _ in range(2):
+        await members.joined(session, shop, ev)
+    assert (await members.run(ctx, "45 stats")).endswith("· 1")
+    assert (await members.run(ctx, "46 stats")).endswith("· 0")
