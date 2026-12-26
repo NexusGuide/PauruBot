@@ -333,3 +333,68 @@ async def setup_logs(
             failed=len(res["failed"]),
         )
     )
+
+
+@router.message(Command("scenario"), F.chat.type == "private", StaffOnly("settings.write"))
+async def scenario(
+    message: Message,
+    command: CommandObject,
+    shop: ShopRow,
+    staff: StaffIdentity,
+    session: AsyncSession,
+    t: Texts,
+) -> None:
+    from paurubot.core import scenarios
+    from paurubot.db.models import ShopSetting, StaffRole
+
+    if shop.parent_id or staff.role not in {StaffRole.ADMIN, StaffRole.OWNER}:
+        return
+    args = (command.args or "").split()
+    if not args:
+        row = await session.get(ShopSetting, (shop.id, scenarios.KEY))
+        text = "/scenario 60 trial_enabled=off wheel_enabled=off:120\n/scenario restore\n" + ", ".join(
+            sorted(scenarios.OPTIONS)
+        )
+        if row:
+            from datetime import UTC, datetime
+
+            text += (
+                "\n"
+                + str(row.value["temporary"])
+                + "\n"
+                + str(
+                    {
+                        k: datetime.fromtimestamp(v, UTC).isoformat()
+                        for k, v in row.value.get("deadlines", {}).items()
+                    }
+                )
+                + "\n"
+                + str(datetime.fromtimestamp(row.value["until"], UTC))
+            )
+        await message.answer(text, parse_mode=None)
+        return
+    if args == ["restore"]:
+        restored = await scenarios.restore(session, shop.id, actor(staff))
+        text = (t("ops272_restored_switches")) + str(len(restored or {}))
+    else:
+        try:
+            if not args[0].isdecimal() or len(args[0]) > 5:
+                raise ValueError
+            values = {}
+            durations: dict[str, int] = {}
+            for pair in args[1:]:
+                key, value = pair.split("=")
+                value, sep, delay = value.partition(":")
+                if sep:
+                    if not delay.isdecimal() or len(delay) > 5:
+                        raise ValueError
+                    durations[key] = int(delay)
+                if key in values or value not in {"on", "off"}:
+                    raise ValueError
+                values[key] = value == "on"
+            changed = await scenarios.change(session, shop.id, actor(staff), int(args[0]), values, durations)
+            text = (t("ops272_applied")) if changed else (t("ops272_another_scenario_is_active"))
+        except ValueError:
+            text = "/scenario 60 trial_enabled=off"
+    await session.commit()
+    await message.answer(text)

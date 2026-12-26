@@ -1515,3 +1515,23 @@ async def process_pauses() -> None:
                     await db.commit()
         except Exception:
             logging.getLogger(__name__).exception("pause processing failed for service %s", sid)
+
+
+@every(60, "scenario.restore")
+async def restore_scenarios() -> None:
+    from paurubot.audit.log import Actor
+    from paurubot.core.scenarios import KEY, restore
+    from paurubot.db.models import ShopSetting
+
+    async with session_scope() as db:
+        ids = list(
+            await db.scalars(
+                select(ShopSetting.shop_id).where(
+                    ShopSetting.key == KEY,
+                    ShopSetting.value["until"].as_integer() <= int(utcnow().timestamp()),
+                )
+            )
+        )
+    for shop in ids:
+        async with session_scope() as db:
+            await restore(db, shop, Actor.system(), due=True)
