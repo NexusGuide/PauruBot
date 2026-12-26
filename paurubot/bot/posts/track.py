@@ -202,6 +202,8 @@ async def run(ctx: Post, args: str, *, existing: InlineKeyboardMarkup | None = N
         if counted
         else markup([(title, link)])
     )
+    if keyboard is None:
+        raise ValueError
     if existing:
         keyboard = InlineKeyboardMarkup(
             inline_keyboard=[*existing.inline_keyboard, *keyboard.inline_keyboard]
