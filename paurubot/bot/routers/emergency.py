@@ -218,3 +218,24 @@ async def estatus(
     else:
         key = "review_ready" if data["state"] == "approved" else "review_open"
         await message.answer(t(key, sid=sid, token=data["token"], minutes=(left + 59) // 60))
+
+
+@router.message(Command("eparked"), StaffOnly("services.write"))
+async def eparked(
+    message: Message,
+    command: CommandObject,
+    session: AsyncSession,
+    t: Texts,
+    shop: Shop,
+    staff: StaffIdentity,
+) -> None:
+    if not manager(staff):
+        return
+    rows = await emergency.uncertain(session, shop.id, number((command.args or "").strip()))
+    lines = [
+        t("parked_pack", oid=o.id, cid=o.customer_id, sid=o.params.get("origin_service"), price=o.amount)
+        for o in rows[:10]
+    ]
+    if len(rows) > 10:
+        lines.append(f"/eparked {rows[9].id}")
+    await message.answer("\n".join(lines) or t("emergency_empty"))

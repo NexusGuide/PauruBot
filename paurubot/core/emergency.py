@@ -216,3 +216,21 @@ async def cancel(db: AsyncSession, c: Customer, sid: int, token: str) -> bool:
     s.emergency_review = None
     await db.flush()
     return True
+
+
+async def uncertain(db: AsyncSession, shop_id: int, after: int = 0) -> list[Order]:
+    return list(
+        await db.scalars(
+            select(Order)
+            .where(
+                Order.shop_id == shop_id,
+                Order.source == "emergency",
+                Order.kind == OrderKind.PURCHASE,
+                Order.status == OrderStatus.PROVISIONING,
+                Order.params["create"]["parked"].as_boolean().is_(True),
+                Order.id > after,
+            )
+            .order_by(Order.id)
+            .limit(11)
+        )
+    )

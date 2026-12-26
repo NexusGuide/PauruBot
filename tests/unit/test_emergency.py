@@ -120,3 +120,24 @@ def test_window():
     for bad in (0, 169):
         with pytest.raises(settings.SettingError):
             settings._check("emergency_ttl", bad)
+
+
+async def test_parked_scope(session):
+    shop = await factories.shop(session)
+    c = await factories.customer(session, shop)
+    for source in ("bot", "emergency"):
+        session.add(
+            Order(
+                shop_id=shop.id,
+                customer_id=c.id,
+                kind=OrderKind.PURCHASE,
+                status=OrderStatus.PROVISIONING,
+                source=source,
+                params={"create": {"parked": True}},
+            )
+        )
+    await session.flush()
+    rows = await emergency.uncertain(session, shop.id)
+    assert len(rows) == 1 and rows[0].source == "emergency"
+    assert not await emergency.uncertain(session, shop.id + 1)
+    assert not await emergency.uncertain(session, shop.id, rows[0].id)
