@@ -41,3 +41,38 @@ async def targets(
     if len(ids) > 10:
         lines.append(f"/wheeltargets {wid} {ids[9]}")
     await message.answer("\n".join(lines) or t("wheel_unavailable"))
+
+
+@router.message(Command("wheelwins"))
+async def history(
+    message: Message, command: CommandObject, session: AsyncSession, customer: Customer, t: Texts
+) -> None:
+    from sqlalchemy import select
+
+    from paurubot.bot.routers.growth import _prize_text
+    from paurubot.db.models import Order
+
+    rows = await wheel_delivery.history(session, customer, num((command.args or "").strip()))
+    ids = [(r.delivery or {}).get("order_id") for r in rows[:10]]
+    states = {
+        o.id: o.status.value
+        for o in await session.scalars(
+            select(Order).where(
+                Order.shop_id == customer.shop_id,
+                Order.customer_id == customer.id,
+                Order.source == "wheel",
+                Order.id.in_(ids),
+            )
+        )
+    }
+    lines = []
+    for row in rows[:10]:
+        oid = (row.delivery or {}).get("order_id")
+        item = _prize_text(t, {"kind": row.kind, "value": row.value})
+        action = (
+            t("wheel_tracking", oid=oid, status=states.get(oid, "-")) if oid else f"/wheeltargets {row.id}"
+        )
+        lines.append(f"{item}\n{action}")
+    if len(rows) > 10:
+        lines.append(f"/wheelwins {rows[9].id}")
+    await message.answer("\n".join(lines) or t("wheel_empty"))

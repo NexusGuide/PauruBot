@@ -103,3 +103,12 @@ async def targets(db: AsyncSession, c: Customer, wid: int, after: int = 0) -> li
             break
         after = rows[-1].id
     return ids[:11]
+
+
+async def history(db: AsyncSession, c: Customer, before: int = 0) -> list[WheelSpin]:
+    q = select(WheelSpin).where(
+        WheelSpin.customer_id == c.id, WheelSpin.shop_id == c.shop_id, WheelSpin.kind.in_([*KINDS, "service"])
+    )
+    if before:
+        q = q.where(WheelSpin.id < before)
+    return list(await db.scalars(q.order_by(WheelSpin.id.desc()).limit(11)))
