@@ -72,7 +72,7 @@ def _service_markup(t: Texts, service: Service, cfg: dict[str, Any]):  # type: i
 async def list_services(
     event: Message | CallbackQuery, session: AsyncSession, customer: Customer, t: Texts, page: int = 0
 ) -> None:
-    from paurubot.bot.service_layout import layout
+    from paurubot.bot.service_layout import layout, page_shape
     from paurubot.core import stock
 
     base = select(Service).where(Service.customer_id == customer.id, Service.status != ServiceStatus.DELETED)
@@ -88,8 +88,9 @@ async def list_services(
         return
     prefs = await layout(customer)
     # Reserve room for navigation and actions within Telegram's 100-button limit.
-    width = prefs["columns"]
-    limit = width * min(prefs["rows"], 90 // width)
+    row_count, width = page_shape(prefs)
+    prefs = {**prefs, "columns": width}
+    limit = width * row_count
     page = min(max(0, page), max(0, total - 1) // limit)
     rows = list(await session.scalars(base.order_by(Service.id.desc()).offset(page * limit).limit(limit)))
     await show(

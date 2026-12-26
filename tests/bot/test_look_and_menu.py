@@ -438,3 +438,12 @@ async def test_connection_guides_per_device(session, env) -> None:  # type: igno
         await shop_settings.set_many(
             session, shop.id, {"connection_guides": [{"title": "x", "text": "y", "media_url": "http://bad"}]}
         )
+
+
+def test_selected_row_count() -> None:
+    from paurubot.bot.service_layout import page_shape
+
+    for rows in range(1, 21):
+        for columns in range(1, 9):
+            height, width = page_shape({"rows": rows, "columns": columns})
+            assert height == rows and 1 <= width <= columns and width * height <= 90

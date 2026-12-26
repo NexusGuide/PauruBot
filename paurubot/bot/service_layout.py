@@ -44,3 +44,9 @@ def controls(t: Texts, prefs: dict[str, int], active: bool) -> InlineKeyboardMar
     kb.button(text=t("btn_back"), callback_data=Svc(action="list"))
     kb.adjust(2, 2, 3, 3, 1)
     return kb.as_markup()
+
+
+def page_shape(prefs: dict[str, int]) -> tuple[int, int]:
+    """Prioritize the selected row count and leave room for navigation."""
+    rows = max(1, min(20, prefs["rows"]))
+    return rows, max(1, min(8, prefs["columns"], 90 // rows))
