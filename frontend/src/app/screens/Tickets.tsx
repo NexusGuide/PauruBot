@@ -291,9 +291,11 @@ function Thread({ id, backTo }: { id: number; backTo: string }) {
   const ticket = confirmed ?? data?.ticket;
   const [mediaBusy, setMediaBusy] = useState(false);
   const replyIntent = useRef<{ body: string; key: string } | null>(null);
+  const maxBody = data?.body_max ?? 4000;
+  const count = Array.from(text).length;
   const unavailable = saving || busy || mediaBusy;
   const run = async (action: "reply" | "close" | "older") => {
-    if (guard.current || unavailable || !data || (action === "reply" && (!text.trim() || (ticket?.status === "closed" && !data.can_reopen)))) return;
+    if (guard.current || unavailable || !data || (action === "reply" && (count > maxBody || !text.trim() || (ticket?.status === "closed" && !data.can_reopen)))) return;
     guard.current = true; setSaving(true); setWriteError(null);
     try {
       if (action === "older") {
@@ -387,6 +389,9 @@ function Thread({ id, backTo }: { id: number; backTo: string }) {
       </ol>
 
       {writeError && <p role="alert" className="app-note" data-tone="danger">{writeError}</p>}
+      {data && text && (ticket?.status !== "closed" || data.can_reopen) && (
+        <p className="app-hint text-xs" role="status">{t("tickets_characters", { count, max: maxBody })}</p>
+      )}
       {ticket?.status === "closed" && !data?.can_reopen ? (
         <p className="app-hint mx-auto mt-4 max-w-xs text-center text-sm">{t("tickets_closed_hint")}</p>
       ) : data && (
@@ -400,7 +405,7 @@ function Thread({ id, backTo }: { id: number; backTo: string }) {
             value={text}
             disabled={unavailable || confirmClose}
             rows={2}
-            maxLength={data?.body_max ?? 4000}
+            aria-invalid={count > maxBody}
             required
             placeholder={t("tickets_reply_placeholder")}
             onChange={(event) => setText(event.target.value)}
@@ -409,7 +414,7 @@ function Thread({ id, backTo }: { id: number; backTo: string }) {
             type="submit"
             className="app-send app-rip-host"
             aria-label={t(saving ? "tickets_sending" : "tickets_send_reply")}
-            disabled={unavailable || confirmClose || !text.trim()}
+            disabled={unavailable || confirmClose || count > maxBody || !text.trim()}
           >
             <Icon name="send" size={19} />
           </button>
