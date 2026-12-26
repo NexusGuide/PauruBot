@@ -77,7 +77,7 @@ async def home(
         # Telegram cannot remove a reply keyboard and attach inline buttons in
         # the same message. Failure to delete this cosmetic message is harmless.
         try:
-            gone = await message.answer("⌨️", reply_markup=ReplyKeyboardRemove())
+            gone = await message.answer("⏳", reply_markup=ReplyKeyboardRemove(), disable_notification=True)
             await gone.delete()
         except Exception:  # cosmetic only
             pass

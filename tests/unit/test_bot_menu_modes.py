@@ -121,6 +121,8 @@ async def test_home_uses_selected_mode_for_customer_and_staff(telegram, locale, 
         assert (t("btn_admin") in texts) == is_staff
     else:
         assert isinstance(messages[0].reply_markup, ReplyKeyboardRemove)
+        assert messages[0].text == "⏳"
+        assert messages[0].disable_notification is True
         assert any(isinstance(r, DeleteMessage) for r in requests)
         buttons = [b for row in messages[-1].reply_markup.inline_keyboard for b in row]
         assert any(b.callback_data == Admin(section="home").pack() for b in buttons) == is_staff

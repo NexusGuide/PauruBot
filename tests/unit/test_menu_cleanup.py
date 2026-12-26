@@ -51,7 +51,7 @@ async def test_inline_mode_only_adds_its_own_keyboard_cleanup(telegram, redis_cl
     await start.home(incoming(bot), t, cfg, None)
     first_menu = _sent(requests)[-1]
     await start.home(incoming(bot), t, cfg, None)
-    # The "⌨️" placeholder of each call is deleted as before; the old menu once.
+    # The "⏳" placeholder of each call is deleted as before; the old menu once.
     assert _deleted(requests).count(first_menu) == 1
 
 
