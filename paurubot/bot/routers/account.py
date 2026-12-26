@@ -480,7 +480,7 @@ async def ticket_message(
     state: FSMContext,
 ) -> None:
     file_id, kind = _attachment(message)
-    text = message.text or message.caption
+    text = (message.text or message.caption or "").strip() or None
     if not text and not file_id:
         await message.answer(t("ticket_ask_message"))
         return

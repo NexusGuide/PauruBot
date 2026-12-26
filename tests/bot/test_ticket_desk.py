@@ -59,6 +59,8 @@ async def test_ticket_desk_flow(session, env) -> None:  # type: ignore[no-untype
     await send(message_update(CUSTOMER, "س" * 129))
     assert FA("ticket_bad_subject") in _texts(fake)
     await send(message_update(CUSTOMER, "Billing"))
+    await send(message_update(CUSTOMER, "   "))
+    assert await session.scalar(select(Ticket).where(Ticket.customer_id == customer.id)) is None
     await send(message_update(CUSTOMER, "Please help"))
     ticket = await session.scalar(select(Ticket).where(Ticket.customer_id == customer.id))
     assert ticket is not None
