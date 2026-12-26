@@ -701,6 +701,10 @@ async def create(
         expires_at=utcnow() + timedelta(minutes=minutes),
         source=source,
     )
+    if _pb_cfg is None and not wholesale and code is None:
+        from paurubot.core import surprise
+
+        await surprise.apply(session, customer, order)
     session.add(order)
     await session.flush()
     return order

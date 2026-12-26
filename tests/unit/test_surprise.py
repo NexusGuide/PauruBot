@@ -1,0 +1,29 @@
+import pytest
+
+from paurubot.core import orders, settings, surprise
+from paurubot.db.models import OrderKind
+from tests import factories
+
+P = surprise.PREFIX
+
+
+@pytest.fixture
+async def env(session):
+    shop = await factories.shop(session)
+    c = await factories.customer(session, shop)
+    plan = await factories.plan(session, shop, await factories.panel(session, shop))
+    draft = orders.Draft(OrderKind.PURCHASE, plan, None, {}, 100000)
+    return shop, c, draft
+
+
+async def test_stable(session, env):
+    shop, c, d = env
+    assert (await orders.create(session, c, d)).amount == 100000
+    await settings.set_many(session, shop.id, {P + "low": 1000, P + "high": 5000})
+    a = await orders.create(session, c, d)
+    assert 1000 <= a.code_discount <= 5000
+    assert a.amount + a.code_discount == 100000
+    assert await orders.cancel(session, a.id)
+    b = await orders.create(session, c, d)
+    assert b.params["surprise"] == a.params["surprise"]
+    assert (await orders.create(session, c, d, source="bulk")).code_discount == 0
