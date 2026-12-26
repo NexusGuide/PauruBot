@@ -126,3 +126,38 @@ async def reopen(
             after={"telegram_id": message.from_user.id},
         )
     await message.answer(t("admit_reopened" if ok else "admit_invalid"))
+
+
+@router.message(Command("admitfind"))
+async def lookup(
+    message: Message,
+    command: CommandObject,
+    session: AsyncSession,
+    staff: StaffIdentity,
+    shop: Shop,
+    t: Texts,
+) -> None:
+    from paurubot.core import customers
+
+    if not manager(staff):
+        return
+    arg = (command.args or "").strip()
+    if not arg.isdecimal() or len(arg) > 18:
+        await message.answer("/admitfind 123456789")
+        return
+    c = await customers.by_telegram(session, shop.id, int(arg))
+    if not c or not c.admission:
+        await message.answer(t("admit_invalid"))
+        return
+    data = c.admission
+    if data["status"] == "pending":
+        await message.answer(t("admit_item", cid=c.id, tg=c.telegram_id, token=data["token"]))
+    else:
+        await message.answer(
+            t(
+                "admit_lookup",
+                cid=c.id,
+                tg=c.telegram_id,
+                status=t("admit_done" if data["status"] == "approved" else "admit_denied"),
+            )
+        )
