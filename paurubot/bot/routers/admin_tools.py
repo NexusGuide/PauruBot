@@ -2005,6 +2005,10 @@ def _look_kb(t: Texts, cfg: dict[str, Any]) -> InlineKeyboardMarkup:
         text=t("choose_reaction") + " · " + (cfg.get("start_reaction") or t("adm_off")),
         callback_data=Admin(section="look", action="pick_reaction"),
     )
+    kb.button(
+        text=t("choose_effect") + " · " + (cfg.get("start_effect") or t("adm_off")),
+        callback_data=Admin(section="look", action="pick_effect"),
+    )
     kb.button(text=t("adm_look_menu"), callback_data=Admin(section="look", action="menu"))
     kb.button(text=t("btn_back"), callback_data=Admin(section="home"))
     kb.adjust(1, 2, 2, 2, 1, 1)
@@ -2042,9 +2046,9 @@ async def look(
 ) -> None:
     cfg = await shop_settings.load(session, shop.id, fresh=True)
     action = callback_data.action
-    from paurubot.bot.welcome import REACTIONS
+    from paurubot.bot.welcome import EFFECTS, REACTIONS
 
-    choices = {"reaction": ("", *REACTIONS)}
+    choices = {"reaction": ("", *REACTIONS), "effect": ("", *EFFECTS)}
     for kind, options in choices.items():
         key = "start_" + kind
         if action == "pick_" + kind:

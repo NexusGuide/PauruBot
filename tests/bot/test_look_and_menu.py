@@ -469,3 +469,19 @@ async def test_pick_reaction(session, env) -> None:  # type: ignore[no-untyped-d
     for i, expected in [(-1, "🔥"), (0, "")]:
         await send(callback_update(OWNER, Admin(section="look", action="set_reaction", id=i).pack()))
         assert (await shop_settings.load(session, env["shop"].id, fresh=True))["start_reaction"] == expected
+
+
+async def test_pick_effect(session, env) -> None:  # type: ignore[no-untyped-def]
+    from aiogram.methods import EditMessageText
+
+    send = env["send"]
+    await send(message_update(OWNER, "/start"))
+    await send(callback_update(OWNER, Admin(section="look", action="pick_effect").pack()))
+    buttons = env["fake"].buttons(env["fake"].last(EditMessageText))
+    data = next(d for text, d in buttons if "🔥" in text)
+    assert data
+    await send(callback_update(OWNER, data))
+    assert (await shop_settings.load(session, env["shop"].id, fresh=True))["start_effect"] == "🔥"
+    for i, expected in [(-1, "🔥"), (0, "")]:
+        await send(callback_update(OWNER, Admin(section="look", action="set_effect", id=i).pack()))
+        assert (await shop_settings.load(session, env["shop"].id, fresh=True))["start_effect"] == expected
