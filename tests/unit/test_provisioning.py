@@ -351,3 +351,30 @@ async def test_wheel_panel_delivery(session, fakes, kind):
         assert delivered.data_limit == 52 * GB
     else:
         assert delivered.expire_at - expiry == timedelta(days=2)
+
+
+async def test_personal_staff_service(session, fakes, monkeypatch):
+    from unittest.mock import AsyncMock
+
+    from paurubot.bot.context import StaffIdentity
+    from paurubot.bot.routers import staff_self
+    from paurubot.core import settings
+    from paurubot.db.models import StaffRole
+    from paurubot.ledger.accounts import wallet_balance
+
+    shop, panel, plan, c, _ = await _setup(session, fakes)
+    staff = StaffIdentity(StaffRole.ADMIN, None, frozenset({"services.write", "wallet.adjust"}))
+    monkeypatch.setattr(staff_self, "resolve_staff", AsyncMock(return_value=staff))
+    args = session, shop, c, c.telegram_id, plan.id
+    assert not await staff_self.issue(*args)
+    await settings.set_many(session, shop.id, {"staff_self_enabled": True})
+    assert not await staff_self.issue(session, shop, c, c.telegram_id + 1, plan.id)
+    before = await wallet_balance(session, shop.id, c.id)
+    order = await staff_self.issue(*args)
+    assert order and order.amount == 0 and order.customer_id == c.id
+    assert not await staff_self.issue(*args)
+    await session.commit()
+    assert await drain(session, "provision") == 1
+    await session.refresh(order)
+    assert order.status == OrderStatus.COMPLETED and order.service_id
+    assert before == await wallet_balance(session, shop.id, c.id)

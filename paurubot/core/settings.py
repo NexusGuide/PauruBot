@@ -26,6 +26,7 @@ class Spec:
 SPECS: dict[str, Spec] = {
     # general
     "admission_enabled": Spec(bool, False, "general"),
+    "staff_self_enabled": Spec(bool, False, "general"),
     "bot_enabled": Spec(bool, True, "general"),
     "languages": Spec(list, ["fa", "en"], "general"),
     "require_phone": Spec(bool, False, "general"),

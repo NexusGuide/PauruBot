@@ -1923,6 +1923,8 @@
   "setting_blupal_enabled_hint": "Open invoices are checked every minute. For faster crediting set the webhook in the BluPal dashboard to your server's public address followed by /api/pay/gw/blupal.",
   "setting_admission_enabled": "Review new customers",
   "setting_admission_enabled_hint": "Review with /admissions. Existing customers are unaffected.",
+  "setting_staff_self_enabled": "Complimentary staff service",
+  "setting_staff_self_enabled_hint": "Use /staffservice as an authorized owner or admin. Once per month by default.",
   "setting_bot_enabled": "Bot is on",
   "setting_bot_enabled_hint": "When off, users only get the maintenance message and the Mini App is closed. Staff (you included) still see the bot as usual so they can work; test from an ordinary account. It can take up to 15 seconds.",
   "setting_branded_sub_links": "Subscription links on your domain",
