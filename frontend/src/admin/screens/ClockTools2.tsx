@@ -177,6 +177,15 @@ export function SettingsFileButtons({ onImported }: { onImported: () => void }) 
       toast(errorText(err), "error");
     }
   };
+  const undoAppearance = async () => {
+    const title = t("undo_appearance");
+    if (!await confirm({ title, body: t("undo_appearance_body"), confirm: title, danger: true })) return;
+    try {
+      await run(() => call("/api/admin/settings/undo-appearance", { method:"POST" }));
+      toast(t("saved"));
+      onImported();
+    } catch (e) { toast(errorText(e), "error"); }
+  };
   const upload = async (file: File) => {
     const ok = await confirm({ title: t("settings_import"), body: t("settings_import_body"), confirm: t("settings_import"), danger: true });
     if (!ok) return;
@@ -205,6 +214,7 @@ export function SettingsFileButtons({ onImported }: { onImported: () => void }) 
             if (file) void upload(file);
           }} />
       </label>
+      <Button small busy={busy} onClick={() => void undoAppearance()}>{t("undo_appearance")}</Button>
     </div>
   );
 }

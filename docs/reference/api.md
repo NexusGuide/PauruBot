@@ -314,6 +314,7 @@ Every route the server answers, with who may call it. Staff routes accept the ad
 | POST | `/api/admin/services` | `services.create` | Free service created by staff (CAT-06); goes through the normal provisioning queue. |
 | GET | `/api/admin/settings/export` | `settings.write` | The shop's settings and edited bot texts as one file, without any secret. |
 | POST | `/api/admin/settings/import` | `settings.write` | Apply a settings file: the same checks as saving each setting; secrets and unknown keys are |
+| POST | `/api/admin/settings/undo-appearance` | `settings.write` | Undo appearance |
 | GET | `/api/admin/settings` | `settings.read` | Read settings |
 | PUT | `/api/admin/settings` | `settings.write` | Write settings |
 | GET | `/api/admin/settlements` | `reports.read` | Settlements view |
