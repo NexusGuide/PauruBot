@@ -3,7 +3,7 @@ from unittest.mock import AsyncMock
 
 import httpx
 
-from paurubot.panels.base import UserSpec
+from paurubot.panels.base import PanelRef, UserSpec
 from paurubot.panels.drivers.sui import SuiDriver
 
 
@@ -34,3 +34,10 @@ async def test_create_sui():
     assert user.used_bytes == 19 and user.data == {"id": 5}
     data = h.request.await_args_list[0].kwargs["data"]
     assert data["action"] == "new" and json.loads(data["data"])["inbounds"] == [7]
+
+
+async def test_edit_sui():
+    d, h = driver()
+    await d.update_user(PanelRef("aa"), enabled=False, data_limit=0)
+    c = json.loads(h.request.await_args_list[2].kwargs["data"]["data"])
+    assert c["volume"] == 0 and not c["enable"] and c["config"] == {"k": "v"} and c["up"] == 12

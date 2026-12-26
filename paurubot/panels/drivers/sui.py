@@ -27,7 +27,7 @@ from paurubot.panels.base import (
 class SuiDriver(PanelDriver):
     kind = "sui"
     supports_webhooks = False
-    changes = frozenset()
+    changes = frozenset({"renew", "extra_days", "extra_volume", "gift", "upgrade"})
 
     async def api(self, path: str, **kw: Any) -> dict[str, Any]:
         token = self.options.get("api_token") or self.password
@@ -160,7 +160,15 @@ class SuiDriver(PanelDriver):
         data_limit: int | None = None,
         enabled: bool | None = None,
     ) -> PanelUser:
-        raise PanelError("edit unsupported")
+        c = await self.raw(ref)
+        if expire_at is not UNSET:
+            c["expiry"] = int(expire_at.timestamp()) if expire_at else 0
+        if data_limit is not None:
+            c["volume"] = data_limit
+        if enabled is not None:
+            c["enable"] = enabled
+        await self.save("edit", c)
+        return self.parse(await self.raw(ref), await self.api("settings"))
 
     async def reset_usage(self, ref: PanelRef) -> None:
         raise PanelError("reset unsupported")
