@@ -256,6 +256,7 @@ Every route the server answers, with who may call it. Staff routes accept the ad
 | POST | `/api/admin/partner-bots` | `resellers.manage` | Create partner |
 | POST | `/api/admin/payments/{payment_id}/approve` | `payments.review` | Approve |
 | POST | `/api/admin/payments/{payment_id}/confirm-void` | `payments.refund` | Step one of a void (REF-01): type the amount to confirm, like a large refund. |
+| GET | `/api/admin/payments/{payment_id}/matches` | `payments.read` | Payment matches |
 | GET | `/api/admin/payments/{payment_id}/receipt` | `payments.read` | Receipt image |
 | POST | `/api/admin/payments/{payment_id}/reject` | `payments.review` | Reject |
 | POST | `/api/admin/payments/{payment_id}/tonpay-reconcile` | `payments.review` | Reconcile |
