@@ -73,6 +73,39 @@ async def resolve_group(
 
 LEVEL_ICON = {"ok": "🟢", "warn": "🟡", "fail": "🔴"}
 SHOWN_BACKUPS = 5
+
+
+@router.message(Command("retract"), F.chat.type == "private", StaffOnly("tickets.reply"))
+async def retract_reply(
+    message: Message,
+    command: CommandObject,
+    session: AsyncSession,
+    shop: ShopRow,
+    staff: StaffIdentity,
+    t: Texts,
+) -> None:
+    from paurubot.core.retract import retract
+
+    arg = (command.args or "").strip()
+    if not arg.isdecimal() or len(arg) > 18:
+        await message.answer("/retract 123")
+        return
+    mid = await retract(session, shop.id, int(arg), staff.id)
+    if mid is None:
+        await message.answer(t("ops275_only_your_latest_reply_within_five_m"))
+        return
+    await record(
+        session,
+        shop_id=shop.id,
+        actor=actor(staff),
+        action="ticket.retract",
+        entity="ticket",
+        entity_id=int(arg),
+        after={"message_id": mid},
+    )
+    await message.answer(t("ops275_hidden_in_the_ticket_delivered_teleg"))
+
+
 GROUPS = {"group", "supergroup"}
 
 

@@ -1126,6 +1126,7 @@
   "confirm_start_clear": "Delete welcome media? It will stop sending automatically on start.",
   "confirm_banner_clear": "Delete the buy banner? It will stop sending automatically.",
   "preview_stale": "Confirmation expired. Please try again.",
+  "withdraw_reply": "Withdraw last reply",
   "adm_look_menu": "📋 Change menu mode",
   "adm_look_ask_emoji_add": "Send a message with premium emoji. From now on, wherever the bot sends the ordinary version of one, the premium one is shown.\n\nNote: a bot only shows premium emoji when you bought it a Fragment username; otherwise the ordinary emoji stays.",
   "adm_look_ask_start_set": "Send an emoji, sticker, GIF, video, voice message, video note, audio file or photo to show before the welcome message.",
