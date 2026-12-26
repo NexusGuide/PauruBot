@@ -23,6 +23,8 @@ from paurubot.db.models import (
     GiftCode,
     GiftRedemption,
     JobStatus,
+    Order,
+    OrderStatus,
 )
 from paurubot.worker import queue
 
@@ -149,7 +151,54 @@ async def list_codes(
         select(DiscountCode).where(DiscountCode.shop_id == ctx.shop_id).order_by(DiscountCode.id.desc()),
         page,
     )
-    return {"items": [await _code_out(db, c) for c in rows], "total": total}
+    result: dict[str, Any] = {"items": [await _code_out(db, c) for c in rows], "total": total}
+    if ctx.can("orders.read") and not ctx.scoped:
+        used, completed, buyers, savings, sales = (
+            await db.execute(
+                select(
+                    func.count(func.distinct(DiscountRedemption.code_id)),
+                    func.count(Order.id),
+                    func.count(func.distinct(Order.customer_id)),
+                    func.coalesce(func.sum(DiscountRedemption.amount), 0),
+                    func.coalesce(func.sum(Order.amount), 0),
+                )
+                .select_from(DiscountRedemption)
+                .join(Order, Order.id == DiscountRedemption.order_id)
+                .join(DiscountCode, DiscountCode.id == DiscountRedemption.code_id)
+                .where(
+                    DiscountRedemption.shop_id == ctx.shop_id,
+                    DiscountCode.shop_id == ctx.shop_id,
+                    Order.shop_id == ctx.shop_id,
+                    Order.status == OrderStatus.COMPLETED,
+                )
+            )
+        ).one()
+        totals = (
+            await db.execute(
+                select(DiscountRedemption.code_id, func.count(Order.id), func.sum(Order.amount))
+                .join(Order, Order.id == DiscountRedemption.order_id)
+                .where(
+                    DiscountRedemption.shop_id == ctx.shop_id,
+                    Order.shop_id == ctx.shop_id,
+                    Order.status == OrderStatus.COMPLETED,
+                    DiscountRedemption.code_id.in_([row.id for row in rows]),
+                )
+                .group_by(DiscountRedemption.code_id)
+            )
+        ).all()
+        by_code = {key: {"completed": count, "sales": int(amount or 0)} for key, count, amount in totals}
+        for item in result["items"]:
+            item["performance"] = by_code.get(item["id"], {"completed": 0, "sales": 0})
+        result["summary"] = {
+            "used": used,
+            "completed": completed,
+            "sales": int(sales),
+            "average": int(sales) // completed if completed else 0,
+            "savings": int(savings),
+            "buyers": int(buyers),
+            "unused": total - used,
+        }
+    return result
 
 
 @router.post("/discounts")
