@@ -17,6 +17,17 @@ HELP = (catalog("fa")["post_auto0"], catalog("en")["post_auto0"])
 
 
 async def run(ctx: Post, args: str) -> str:
+    if not args.strip():
+        from html import escape
+
+        cfg = await ctx.db.scalar(
+            select(ShopSetting.value).where(
+                ShopSetting.shop_id == ctx.shop, ShopSetting.key == f"post_auto_{ctx.channel.id}"
+            )
+        )
+        if not cfg:
+            return "off"
+        return ("tap " if cfg.get("tap") else "link ") + escape(cfg["title"])
     mode, _, label = args.strip().partition(" ")
     title = label.strip() if mode in {"link", "tap"} else args.strip()
     if not 1 <= len(title) <= 64 or title == "stats" or title.startswith("tap "):

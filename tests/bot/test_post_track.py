@@ -111,8 +111,10 @@ async def test_auto_mode(session):
     session.add(channel)
     await session.flush()
     ctx = Post(session, AsyncMock(), shop.id, channel, 33, AsyncMock(), False)
+    assert await auto.run(ctx, "") == "off"
     for mode in ("tap", "link"):
         await auto.run(ctx, mode + " Open")
+        assert await auto.run(ctx, "") == mode + " Open"
         row = await session.get(ShopSetting, (shop.id, f"post_auto_{channel.id}"), populate_existing=True)
         assert row.value["tap"] == (mode == "tap")
         assert row.value["title"] == "Open"
