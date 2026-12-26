@@ -332,3 +332,15 @@ class ResellerApplication(Base, TimestampMixin):
     )
     reviewed_by_staff_id: Mapped[int | None] = mapped_column(ForeignKey("staff.id", ondelete="SET NULL"))
     reviewed_at: Mapped[datetime | None] = mapped_column()
+
+
+class CreditMonth(Base):
+    __tablename__ = "credit_months"
+    __table_args__ = (UniqueConstraint("profile_id", "cutoff", name="uq_credit_month"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    profile_id: Mapped[int] = mapped_column(ForeignKey("reseller_profiles.id", ondelete="CASCADE"))
+    cutoff: Mapped[datetime]
+    due: Mapped[datetime]
+    amount: Mapped[int]
+    remaining: Mapped[int]
+    noticed: Mapped[int] = mapped_column(Integer, default=-1)

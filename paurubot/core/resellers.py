@@ -13,7 +13,7 @@ from sqlalchemy import and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from paurubot import kv
-from paurubot.core import pricing
+from paurubot.core import credit_month, pricing
 from paurubot.core.formatting import local
 from paurubot.db.base import utcnow
 from paurubot.db.models import (
@@ -313,6 +313,7 @@ async def settle_debt(
         select(ResellerProfile).where(ResellerProfile.id == profile.id).with_for_update()
     )
     target = locked or profile
+    await credit_month.close(session, target, now)
     start = target.last_billed_at or target.created_at
     charged, snapshot = await _debt_collect(session, target, now, start)
     _suspended, resumed = await _apply_suspension(session, target)
@@ -328,6 +329,7 @@ async def bill_now(
         select(ResellerProfile).where(ResellerProfile.id == profile.id).with_for_update()
     )
     target = locked or profile
+    await credit_month.close(session, target, now)
     start = target.last_billed_at or target.created_at
     if now - start >= BILL_EVERY:
         return await bill(session, target, now=now)
@@ -378,6 +380,7 @@ async def bill_now(
 async def bill(session: AsyncSession, profile: ResellerProfile, now: datetime | None = None) -> BillResult:
     """One billing step for a metered reseller. Idempotent per period; the caller commits."""
     now = now or utcnow()
+    await credit_month.close(session, profile, now)
     start = profile.last_billed_at or profile.created_at
     if now - start < BILL_EVERY:
         _charged, snap = await _debt_collect(session, profile, now, start)

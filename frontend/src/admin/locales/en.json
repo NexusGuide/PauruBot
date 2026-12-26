@@ -2172,6 +2172,8 @@
   "setting_reseller_terms_required_hint": "The text is reseller_terms_text in Message texts. A reseller accepts it once before buying.",
   "setting_reseller_terms_version": "Reseller terms version",
   "setting_reseller_terms_version_hint": "Raise the number to have everyone accept again.",
+  "setting_credit_monthly": "Monthly credit statements",
+  "setting_credit_monthly_hint": "Close credit balances at the first metered billing run after each UTC calendar month.",
   "setting_reseller_web_access": "Web panel for approved resellers",
   "setting_reseller_web_access_hint": "On approval a reseller gets its own sign-in here (a Telegram code, no password) to sell, renew and see reports.",
   "setting_self_delete_enabled": "Customers can delete their own services",

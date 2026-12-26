@@ -216,3 +216,26 @@ async def test_low_balance_warning_once_a_day(session, env) -> None:  # type: ig
         )
     )
     assert len(jobs) == 1 and jobs[0].payload["notice"] == "low_balance"
+
+
+async def _credit_fixture(session, env):
+    from paurubot.core import settings
+
+    shop = env["shop"]
+    c, p = await _reseller(
+        session, shop, balance=0, billing_mode="usage", credit_limit=50000, billing_debt=1000
+    )
+    now = utcnow().replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+    p.created_at = now - timedelta(days=60)
+    p.last_billed_at = now - timedelta(hours=1)
+    await settings.set_many(session, shop.id, {"credit_monthly": True})
+    return c, p, now
+
+
+async def test_one_monthly_close(session, env):
+    from paurubot.core import credit_month
+
+    _, p, now = await _credit_fixture(session, env)
+    for _ in range(2):
+        await credit_month.close(session, p, now)
+    assert [s.amount for s in await credit_month.recent(session, p)] == [1000]

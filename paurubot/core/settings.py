@@ -371,6 +371,7 @@ SPECS: dict[str, Spec] = {
     "bulk_buy_resellers_only": Spec(bool, True, "resellers"),
     # Quantity discounts on a bulk buy (ClockBot's wholesale tiers): [{"min": 5, "percent": 10}].
     "bulk_buy_tiers": Spec(list, [], "resellers"),
+    "credit_monthly": Spec(bool, False, "resellers"),
     "reseller_web_access": Spec(bool, True, "resellers"),
     "reseller_membership_price": Spec(int, 0, "resellers"),
     "reseller_membership_group_id": Spec(int, None, "resellers"),
