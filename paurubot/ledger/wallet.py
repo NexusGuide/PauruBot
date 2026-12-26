@@ -88,9 +88,18 @@ async def refund(
 
 
 async def reward(
-    session: AsyncSession, shop_id: int, customer_id: int, amount: int, *, key: str, memo: str | None = None
+    session: AsyncSession,
+    shop_id: int,
+    customer_id: int,
+    amount: int,
+    *,
+    key: str,
+    memo: str | None = None,
+    separate: bool = False,
 ) -> Posted:
-    wallet = await wallet_account(session, shop_id, customer_id)
+    from paurubot.ledger.invites import income
+
+    wallet = await (income if separate else wallet_account)(session, shop_id, customer_id)
     promotions = await system_account(session, shop_id, "promotions")
     return await transfer(
         session,

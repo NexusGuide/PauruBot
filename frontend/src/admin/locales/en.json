@@ -2123,6 +2123,8 @@
   "setting_referral_every_purchase_hint": "Off: only the invited customer's first purchase pays the inviter.",
   "setting_referral_min_account_hours": "Friend's minimum account age (hours)",
   "setting_referral_min_account_hours_hint": "Purchases from a newer account do not count for the inviter yet. 0 is no wait.",
+  "setting_referral_separate": "Separate referral income",
+  "setting_referral_separate_hint": "New rewards for regular customers go to a separate account.",
   "setting_referral_min_order": "Smallest first order that earns a referral reward (Toman)",
   "setting_referral_monthly_max": "Referral rewards per inviter per 30 days",
   "setting_referral_monthly_max_hint": "0 means no limit.",

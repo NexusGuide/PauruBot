@@ -93,3 +93,24 @@ async def test_referral_minimum_and_daily_cap(session, shop) -> None:  # type: i
     inviter.is_banned = True
     await shop_settings.set_many(session, shop.id, {"referral_daily_max": 0})
     assert await reward_referrer(session, await _order(session, shop, second, 100_000)) == 0
+
+
+async def _earned(session, shop):
+    await shop_settings.set_many(
+        session, shop.id, {"referral_percent": 10, "referral_separate": True, "referral_daily_max": 1}
+    )
+    inviter = await factories.customer(session, shop)
+    for expected in (10000, 0):
+        buyer = await factories.customer(session, shop)
+        buyer.referrer_id = inviter.id
+        await session.flush()
+        assert await reward_referrer(session, await _order(session, shop, buyer, 100000)) == expected
+    return inviter
+
+
+async def test_separate_invite_income(session, shop):
+    from paurubot.ledger.invites import income
+
+    c = await _earned(session, shop)
+    assert await wallet_balance(session, shop.id, c.id) == 0
+    assert (await income(session, shop.id, c.id)).balance == 10000

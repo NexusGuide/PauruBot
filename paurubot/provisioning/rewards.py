@@ -17,11 +17,18 @@ from paurubot.ledger.accounts import wallet_account
 
 async def rewards_today(session: AsyncSession, shop_id: int, referrer_id: int, days: int = 1) -> int:
     account = await wallet_account(session, shop_id, referrer_id)
+    from paurubot.db.models import LedgerAccount
+
     count = await session.scalar(
         select(func.count(LedgerJournal.id))
         .join(LedgerEntry, LedgerEntry.journal_id == LedgerJournal.id)
         .where(
-            LedgerEntry.account_id == account.id,
+            (LedgerEntry.account_id == account.id)
+            | LedgerEntry.account_id.in_(
+                select(LedgerAccount.id).where(
+                    LedgerAccount.shop_id == shop_id, LedgerAccount.code == f"invites:{referrer_id}"
+                )
+            ),
             LedgerJournal.idempotency_key.like("referral:%"),
             LedgerJournal.created_at >= utcnow() - timedelta(days=days),
         )
@@ -86,12 +93,14 @@ async def reward_referrer(session: AsyncSession, order: Order) -> int:
     }
     if reward <= 0:
         return 0
+    separate = bool(cfg.get("referral_separate") and not referrer.is_reseller)
     await wallet.reward(
         session,
         order.shop_id,
         customer.referrer_id,
         reward,
         key=key,
+        separate=separate,
         memo=f"referral reward for customer {customer.id}",
     )
     from paurubot.ledger.accounts import wallet_balance
@@ -106,6 +115,7 @@ async def reward_referrer(session: AsyncSession, order: Order) -> int:
             "customer_id": customer.referrer_id,
             "amount": reward,
             # For the shop's commission report: who bought, which order, the referrer's balance.
+            "separate": separate,
             "buyer_id": customer.id,
             "order_id": order.id,
             "percent": percent,

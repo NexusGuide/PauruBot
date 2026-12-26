@@ -2123,6 +2123,8 @@
   "setting_referral_every_purchase_hint": "خاموش: فقط اولین خرید دعوت‌شده به معرف پاداش می‌دهد.",
   "setting_referral_min_account_hours": "حداقل عمر حساب دوست (ساعت)",
   "setting_referral_min_account_hours_hint": "خرید حساب تازه‌ساخته تا این مدت برای دعوت‌کننده حساب نمی‌شود. ۰ یعنی بدون صبر.",
+  "setting_referral_separate": "جداسازی درآمد دعوت",
+  "setting_referral_separate_hint": "مخصوص مشتری عادی. پاداش جدید به موجودی خرید اضافه نمی‌شود.",
   "setting_referral_min_order": "حداقل اولین خرید برای پاداش دعوت (تومان)",
   "setting_referral_monthly_max": "حداکثر پاداش دعوت هر معرف در ۳۰ روز",
   "setting_referral_monthly_max_hint": "۰ یعنی بدون سقف.",

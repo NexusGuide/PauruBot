@@ -105,6 +105,7 @@ class PaymentPurpose(enum.StrEnum):
 
 
 class LedgerAccountKind(enum.StrEnum):
+    REFERRAL = "referral"
     WALLET = "wallet"
     REVENUE = "revenue"
     GATEWAY = "gateway"

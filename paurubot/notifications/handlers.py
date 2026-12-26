@@ -1075,7 +1075,10 @@ async def simple_customer(session: AsyncSession, job: queue.Claimed) -> None:
     if job.kind == "referral_joined":
         text = t("referral_joined", name=esc(str(job.payload.get("name", ""))))
     elif job.kind == "referral_reward":
-        text = t("referral_reward", amount=money(int(job.payload["amount"])))
+        text = t(
+            "invite_income" if job.payload.get("separate") else "referral_reward",
+            amount=money(int(job.payload["amount"])),
+        )
         await _quietly(_referral_report(session, customer, job.payload))
     elif job.kind == "referral_config_ready":
         text = t("referral_config_ready", available=int(job.payload.get("available") or 1))
