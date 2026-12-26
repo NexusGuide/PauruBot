@@ -6,14 +6,17 @@ import pytest
 
 from paurubot.core import pauses, settings
 from paurubot.db.base import utcnow
-from paurubot.db.models import Service, ServiceStatus
+from paurubot.db.models import PanelKind, Service, ServiceStatus
 from tests import factories
 
 
 @pytest.mark.parametrize("early", [True, False])
-async def test_cycle(session, monkeypatch, early):
+@pytest.mark.parametrize(
+    "kind", [PanelKind.MARZBAN, PanelKind.PASARGUARD, PanelKind.MARZNESHIN, PanelKind.REMNAWAVE]
+)
+async def test_cycle(session, monkeypatch, early, kind):
     shop = await factories.shop(session)
-    panel = await factories.panel(session, shop)
+    panel = await factories.panel(session, shop, kind)
     c = await factories.customer(session, shop)
     s = Service(
         shop_id=shop.id,
@@ -55,6 +58,9 @@ async def test_cycle(session, monkeypatch, early):
     assert s.pause_state["owner"] == c.id and len(s.pause_state["history"]) == 1
     assert s.status == ServiceStatus.ACTIVE and int(s.expire_at.timestamp()) == target
     assert not await pauses.request(session, c, s.id)
+    await settings.set_many(session, shop.id, {"pause_count": 2})
+    assert await pauses.request(session, c, s.id)
+    assert s.pause_state["count"] == 2
 
 
 def test_pause_days():
@@ -79,3 +85,28 @@ def test_pause_plans():
     settings._check("pause_plans", [1, 2])
     with pytest.raises(settings.SettingError):
         settings._check("pause_plans", [True])
+
+
+async def test_staff_hold_separate_from_customer_allowance(session):
+    shop = await factories.shop(session)
+    panel = await factories.panel(session, shop, PanelKind.MARZNESHIN)
+    c = await factories.customer(session, shop)
+    s = Service(
+        shop_id=shop.id,
+        customer_id=c.id,
+        panel_id=panel.id,
+        panel_username="review",
+        status=ServiceStatus.ACTIVE,
+        expire_at=utcnow() + timedelta(days=5),
+    )
+    session.add(s)
+    await session.flush()
+    assert not await pauses.request(session, c, s.id, 2, "   ")
+    assert not await pauses.request(session, c, s.id, 2)
+    assert await pauses.request(session, c, s.id, 2, "support request")
+    assert s.pause_state["count"] == 0 and s.pause_state["reason"] == "support request"
+    s.disabled_reason = "vacation"
+    s.pause_state = {**s.pause_state, "held": True}
+    await session.flush()
+    assert not await pauses.resume(session, c, s.id)
+    assert await pauses.resume(session, c, s.id, staff=True)
