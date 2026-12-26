@@ -797,6 +797,19 @@ async def settle_from_wallet(session: AsyncSession, order_id: int) -> Order:
     order = await lock_pending(session, order_id)
     if order is None:
         raise OrderError("order_expired")
+    if order.params.get("metered"):
+        from paurubot.core import credit_month
+        from paurubot.db.models import ResellerProfile
+
+        profile = await session.scalar(
+            select(ResellerProfile).where(
+                ResellerProfile.customer_id == order.customer_id, ResellerProfile.shop_id == order.shop_id
+            )
+        )
+        if profile and (
+            profile.suspended_at or await credit_month.blocked(session, profile, order.kind.value, utcnow())
+        ):
+            raise OrderError("credit_overdue")
     try:
         # One savepoint: a discount code that just ran out must not leave the wallet charged.
         async with session.begin_nested():

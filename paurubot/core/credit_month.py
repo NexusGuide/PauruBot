@@ -74,3 +74,29 @@ async def allocate(session: AsyncSession, profile: ResellerProfile, charged: int
         if not charged:
             break
     await session.flush()
+
+
+def step(row: CreditMonth, now: datetime) -> int:
+    if row.remaining <= 0 or now < row.due:
+        return 0
+    days = (now - row.due).days
+    return 4 if days >= 14 else 3 if days >= 7 else 2 if days >= 3 else 1
+
+
+async def restrictions(session: AsyncSession, profile: ResellerProfile, now: datetime) -> tuple[int, int]:
+    if (
+        not profile.is_metered
+        or not profile.billing_debt
+        or not await settings.get(session, profile.shop_id, "credit_monthly")
+    ):
+        return 0, profile.credit_limit
+    rows = await outstanding(session, profile)
+    level = max((step(i, now) for i in rows), default=0)
+    # Freeze further borrowing at outstanding principal, never enlarge the configured limit.
+    ceiling = min(profile.credit_limit, sum(i.remaining for i in rows)) if level else profile.credit_limit
+    return level, 0 if level == 4 else ceiling
+
+
+async def blocked(session: AsyncSession, profile: ResellerProfile, kind: str, now: datetime) -> bool:
+    level, _ = await restrictions(session, profile, now)
+    return level >= 3 or (level >= 2 and kind in {"purchase", "trial", "account_purchase"})

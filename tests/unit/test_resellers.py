@@ -263,3 +263,16 @@ async def test_credit_fifo(session, env):
     result = await resellers.settle_debt(session, p, now + timedelta(days=33))
     assert result.debt_after == 400
     assert [i.remaining for i in await credit_month.recent(session, p)] == [400, 0]
+
+
+async def test_credit_stages(session, env):
+    from paurubot.core import credit_month
+
+    _, p, now = await _credit_fixture(session, env)
+    await credit_month.close(session, p, now)
+    due = now + timedelta(days=7)
+    assert await credit_month.restrictions(session, p, due) == (1, 1000)
+    assert await credit_month.blocked(session, p, "purchase", due + timedelta(days=3))
+    assert not await credit_month.blocked(session, p, "renew", due + timedelta(days=3))
+    assert await credit_month.blocked(session, p, "renew", due + timedelta(days=7))
+    assert await credit_month.restrictions(session, p, due + timedelta(days=14)) == (4, 0)
