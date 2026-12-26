@@ -62,3 +62,11 @@ async def test_new_service(session):
     win = await session.get(WheelSpin, result.spin_id)
     order = await session.get(Order, win.delivery["order_id"])
     assert order.params["custom"] == {"gb": 3, "days": 8} and order.amount == 0
+
+
+@pytest.mark.parametrize("kind", ["volume", "days", "service"])
+def test_staff_input(kind):
+    from paurubot.bot.routers.admin_growth import parse_prize
+
+    assert parse_prize(f"gift | {kind} | 2 | 5")["value"] == 2
+    assert not parse_prize(f"gift | {kind} | 0 | 5")

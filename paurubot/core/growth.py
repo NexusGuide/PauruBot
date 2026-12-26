@@ -104,7 +104,7 @@ WHEEL_KINDS = {"service", "days", "volume", "wallet", "discount", "nothing"}
 
 
 def validate_prizes(value: Any) -> list[dict[str, Any]]:
-    """[{label, kind: wallet|discount|nothing, value, weight}], 2..12 slices."""
+    """[{label, kind: wallet|discount|nothing|volume|days|service, value, weight}], 2..12 slices."""
     if not isinstance(value, list) or not 2 <= len(value) <= 12:
         raise GrowthError("wheel_prizes_invalid")
     clean = []
