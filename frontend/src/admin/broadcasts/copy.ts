@@ -1,4 +1,12 @@
 const copy = {
+    savedSets: ["Saved button sets", "مجموعه‌دکمه‌های ذخیره‌شده"],
+    setName: ["New set name", "نام مجموعه جدید"],
+    saveSet: ["Save these buttons", "ذخیره این دکمه‌ها"],
+    loadSet: ["Replace current buttons", "جایگزینی دکمه‌های فعلی"],
+    confirmSetDelete: ["Confirm removal", "تأیید حذف مجموعه"],
+    keepSet: ["Cancel", "انصراف"],
+    retrySets: ["Reload saved buttons", "تلاش دوباره برای دریافت مجموعه‌ها"],
+    autoButton: ["Leave a section label blank to use its latest menu text and emoji at send time.", "عنوان دکمه بخش را خالی بگذارید تا متن و ایموجی فعلی منو هنگام ارسال استفاده شود."],
     previewTitle: ["How it looks in Telegram", "پیش‌نمایش در تلگرام"],
     title: ["Broadcast management", "مدیریت پیام همگانی"], new: ["New broadcast", "پیام همگانی جدید"], refresh: ["Refresh history", "به‌روزرسانی تاریخچه"],
     denied: ["You need broadcast.send permission to view or manage broadcasts.", "برای مشاهده و مدیریت پیام‌ها به دسترسی broadcast.send نیاز داری."],

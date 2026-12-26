@@ -42,14 +42,18 @@ IDLE_DAYS_MAX = 365
 
 def valid_button(button: Any) -> bool:
     """A link button (`text` + https/tg `url`) or a section button (`text` + `action`)."""
-    if not isinstance(button, dict) or not str(button.get("text") or "").strip():
+    if not isinstance(button, dict) or set(button) - {"action", "text", "url"}:
         return False
     if "action" in button:
         return button["action"] in ACTIONS and "url" not in button
-    return str(button.get("url") or "").startswith(("https://", "tg://"))
+    return bool(str(button.get("text") or "").strip()) and str(button.get("url") or "").startswith(
+        ("https://", "tg://")
+    )
 
 
-def markup(buttons: list[dict[str, Any]] | None) -> Any:
+def markup(
+    buttons: list[dict[str, Any]] | None, *, texts: Any = None, styles: dict[str, Any] | None = None
+) -> Any:
     """The keyboard under a broadcast: link buttons as before, section buttons as menu presses."""
     from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 
@@ -59,12 +63,23 @@ def markup(buttons: list[dict[str, Any]] | None) -> Any:
     for button in buttons or []:
         if not valid_button(button):
             continue
-        text = str(button["text"])[:64]
+        from paurubot.bot.menu import BUTTONS, button_style
+
         action = button.get("action")
+        text = str(button.get("text") or "").strip()[:64]
+        extra = {}
+        if not text and action:
+            from paurubot.i18n import Texts
+
+            t = texts or Texts("fa")
+            text = t("adm_bc_act_home" if action == "home" else BUTTONS[action])[:64]
+            extra = button_style((styles or {}).get(action))
         if action == "home":
             rows.append([InlineKeyboardButton(text=text, callback_data=Nav(to="home").pack())])
         elif action:
-            rows.append([InlineKeyboardButton(text=text, callback_data=Menu(item=str(action)).pack())])
+            rows.append(
+                [InlineKeyboardButton(text=text, callback_data=Menu(item=str(action)).pack(), **extra)]
+            )
         else:
             rows.append([InlineKeyboardButton(text=text, url=str(button["url"]))])
     return InlineKeyboardMarkup(inline_keyboard=rows) if rows else None

@@ -122,7 +122,7 @@ export function scheduledIso(value: string, now = Date.now()): string | null {
 export function buildBody(draft: Draft, now = Date.now()): Body {
     if (!draft.text.trim() || codepoints(draft.text) > 4000)
         throw new Error("text" satisfies Problem);
-    if (draft.buttons.length > 6 || draft.buttons.some(b => !b.text.trim() ||
+    if (draft.buttons.length > 6 || draft.buttons.some(b => (!b.action && !b.text.trim()) ||
         (b.action ? !(BUTTON_ACTIONS as readonly string[]).includes(b.action) : !validUrl(b.url))))
         throw new Error("buttons" satisfies Problem);
     if (!(ALL_KINDS as readonly string[]).includes(draft.audience) || !["", "fa", "en"].includes(draft.locale))

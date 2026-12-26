@@ -26,6 +26,9 @@ Every route the server answers, with who may call it. Staff routes accept the ad
 | GET | `/api/admin/backups/{name}` | `backups.manage` | Download backup |
 | GET | `/api/admin/backups` | `backups.manage` | List backups |
 | POST | `/api/admin/backups` | `backups.manage` | Start backup |
+| DELETE | `/api/admin/broadcast-button-sets/{set_id}` | `broadcast.send` | Remove button set |
+| GET | `/api/admin/broadcast-button-sets` | `broadcast.send` | Button sets |
+| POST | `/api/admin/broadcast-button-sets` | `broadcast.send` | Add button set |
 | GET | `/api/admin/broadcasts/audience` | `broadcast.send` | Audience size |
 | POST | `/api/admin/broadcasts/clear` | `broadcast.send` | Remove every finished broadcast from the history; running and paused ones stay. |
 | GET | `/api/admin/broadcasts/targeted/audience` | `broadcast.send` | Targeted audience size |

@@ -79,3 +79,26 @@ async def test_a_staff_message_can_carry_a_reply_button(session, http, env) -> N
     assert done.status_code == 200, done.text
     job = await session.scalar(select(Job).where(Job.kind == "staff_message").order_by(Job.id.desc()))
     assert job is not None and job.payload["reply"] is True
+
+
+async def test_named_buttons(http, env) -> None:  # type: ignore[no-untyped-def]  # noqa: F811
+    owner = await login(http, "u_owner")
+    path = "/api/admin/broadcast-button-sets"
+    data = {"name": "Offer", "buttons": [{"text": "", "action": "buy"}]}
+    created = await owner.call("POST", path, data)
+    assert created.status_code == 200, created.text
+    assert (await owner.call("GET", path)).json() == [created.json()]
+    assert (await owner.call("POST", path, data)).status_code == 409
+    assert (await owner.call("DELETE", path + "/" + created.json()["id"])).status_code == 200
+    assert (await owner.call("GET", path)).json() == []
+
+
+def test_dynamic_section_button() -> None:
+    from paurubot.core.broadcasts import markup
+    from paurubot.i18n import Texts
+
+    t = Texts("en")
+    kb = markup([{"text": "", "action": "buy"}], texts=t, styles={"buy": {"emoji_id": "123456789"}})
+    b = kb.inline_keyboard[0][0]
+    assert b.text == t("btn_buy")
+    assert b.icon_custom_emoji_id == "123456789"
