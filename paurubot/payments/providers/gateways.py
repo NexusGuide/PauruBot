@@ -899,6 +899,24 @@ class BezanBeCard(Gateway):
             ),
         )
 
+    async def verify(self, payment: Payment, cfg: dict[str, Any], params: dict[str, Any]) -> Verification:
+        token = payment.provider_ref
+        if not token or not re.fullmatch(r"[A-Za-z0-9_-]{8,128}", token):
+            return Verification(False)
+        code, data = await self.call("GET", self.endpoint + "/" + token, headers=self.headers(cfg))
+        if not 200 <= code < 300 or data.get("status") != "paid":
+            return Verification(False)
+        if (
+            str(data.get("merchant_order_id")) != str(payment.id)
+            or data.get("payment_token", token) != token
+            or _rial(data.get("base_amount")) != payment.amount * 10
+            or not payment.provider_amount
+            or _rial(data.get("unique_amount")) != payment.provider_amount
+            or payment.provider_currency != "IRR"
+        ):
+            return Verification(False, detail="rial_order_mismatch")
+        return Verification(True, provider_tx_id=token, amount=payment.amount, currency="IRT")
+
 
 GATEWAYS: dict[str, Gateway] = {
     gateway.name: gateway

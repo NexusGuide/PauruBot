@@ -48,3 +48,24 @@ async def test_create():
     assert (await provider.create(payment(), BBC)).provider_amount == 100123
     with pytest.raises(PaymentError):
         await provider.create(Payment(amount=999), BBC)
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {},
+        {"merchant_order_id": "8"},
+        {"unique_amount": 100124},
+        {"base_amount": 101000},
+        {"payment_token": "another-token"},
+        {"status": "pending"},
+    ],
+)
+async def test_read_order(change):
+    def reply(req):
+        assert req.method == "GET" and req.url.path.endswith("/example-token")
+        return httpx.Response(200, json={**ORDER, "status": "paid", **change})
+
+    result = await gw.BezanBeCard(httpx.MockTransport(reply)).verify(payment(), BBC, {"status": "paid"})
+    assert result.paid == (not change)
+    assert result.amount == (None if change else 10000)
