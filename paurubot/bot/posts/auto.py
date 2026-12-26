@@ -41,6 +41,12 @@ async def install(message: Message, db: AsyncSession, shop: Shop, bot: Bot) -> N
             or message.document
             or message.audio
             or message.animation
+            or message.voice
+            or message.video_note
+            or message.poll
+            or message.location
+            or message.contact
+            or message.sticker
         )
     ):
         return
