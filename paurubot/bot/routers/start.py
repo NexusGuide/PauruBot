@@ -692,3 +692,20 @@ async def dismiss_notice(call: CallbackQuery, t: Texts, cfg: dict[str, Any]) -> 
         await call.answer(t("notice_delete_failed"), show_alert=True)
         return
     await call.answer()
+
+
+@router.message(Command("rich"), F.chat.type == "private")
+async def rich_mode(message: Message, command: CommandObject, bot: Bot, t: Texts) -> None:
+    from paurubot import kv
+    from paurubot.bot.rich_ui import preference
+
+    key = preference(bot.id, message.chat.id)
+    arg = (command.args or "").strip().lower()
+    if arg == "on":
+        await kv.mark(key, ttl=30 * 86400)
+        await message.answer(t("ui_rich_screens_enabled_for_30_days"))
+    elif arg == "off":
+        await kv.unmark(key)
+        await message.answer(t("ui_standard_screens_enabled"))
+    else:
+        await message.answer("/rich on\n/rich off")
