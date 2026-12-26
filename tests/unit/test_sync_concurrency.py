@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import asyncio
 import secrets
-import time
 from datetime import UTC, datetime, timedelta
 
 import httpx
@@ -44,7 +43,6 @@ class Probe:
         self.fake = FakeTokenPanel("marzban")
         self.delay, self.status = delay, status
         self.inflight = self.peak = self.calls = 0
-        self.last_done = 0.0
 
     async def __call__(self, request: httpx.Request) -> httpx.Response:
         self.calls += 1
@@ -57,7 +55,6 @@ class Probe:
             return self.fake.handler(request)
         finally:
             self.inflight -= 1
-            self.last_done = time.monotonic()
 
 
 async def _panel(maker, probe: Probe, services: int, **options) -> int:  # type: ignore[no-untyped-def]
@@ -114,14 +111,34 @@ async def test_reads_run_in_parallel_up_to_the_driver_limit(maker) -> None:  # t
 
 
 async def test_a_slow_panel_does_not_hold_up_the_others(maker) -> None:  # type: ignore[no-untyped-def]
-    slow, quick = Probe(delay=0.5), Probe(delay=0.01)
+    # Hold the first slow request until all three quick reads have returned.
+    # The timeout guards against deadlock, not against a slow CI machine.
+    all_read = asyncio.Event()
+    slow_started = asyncio.Event()
+    reads: set[str] = set()
+
+    class Quick(Probe):
+        async def __call__(self, request: httpx.Request) -> httpx.Response:
+            await asyncio.wait_for(slow_started.wait(), timeout=10)
+            result = await super().__call__(request)
+            if request.method == "GET" and result.is_success:
+                reads.add(request.url.path)
+                if len(reads) == 3:
+                    all_read.set()
+            return result
+
+    class Slow(Probe):
+        async def __call__(self, request: httpx.Request) -> httpx.Response:
+            slow_started.set()
+            await asyncio.wait_for(all_read.wait(), timeout=10)
+            return await super().__call__(request)
+
+    slow, quick = Slow(delay=0.05), Quick(delay=0.01)
     slow_id = await _panel(maker, slow, services=4, sync_concurrency=1)
     quick_id = await _panel(maker, quick, services=3)
-    started = time.monotonic()
     results = await sync.sync_all([slow_id, quick_id])
     assert results == {slow_id: (4, 0), quick_id: (3, 0)}
-    assert quick.last_done - started < 0.5  # finished while the slow panel was still on its first reads
-    assert slow.last_done - started >= 2.0  # sync_concurrency=1: the slow panel stayed one at a time
+    assert all_read.is_set()
     assert slow.peak == 1
 
 
