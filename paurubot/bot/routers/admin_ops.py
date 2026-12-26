@@ -431,3 +431,28 @@ async def scenario(
             text = "/scenario 60 trial_enabled=off"
     await session.commit()
     await message.answer(text)
+
+
+@router.message(Command("cashreport"), F.chat.type == "private", StaffOnly("reports.read"))
+async def cashback_summary(
+    message: Message, command: CommandObject, session: AsyncSession, shop: ShopRow, t: Texts
+) -> None:
+    from datetime import UTC, datetime
+
+    from paurubot.core.rebate_report import report
+
+    month = (command.args or datetime.now(UTC).strftime("%Y-%m")).strip()
+    try:
+        start = datetime.strptime(month, "%Y-%m").replace(tzinfo=UTC)
+        if start.year >= 9999:
+            raise ValueError
+    except ValueError:
+        await message.answer("/cashreport 2026-01")
+        return
+    totals = await report(session, shop.id, start)
+    lines = [f"{month} UTC · " + (t("ui_cashback_in_toman"))]
+    labels = [t("ui_order"), t("ui_order_reversal"), t("ui_top_up"), t("ui_top_up_reversal")]
+    for label, (count, total) in zip(labels, totals.values(), strict=True):
+        lines.append(f"{label} · {count} · {total:+,}")
+    lines.append((t("ui_net")) + f" · {sum(v for _, v in totals.values()):+,}")
+    await message.answer("\n".join(lines), parse_mode=None)

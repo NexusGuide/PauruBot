@@ -78,6 +78,7 @@ SPECS: dict[str, Spec] = {
     # A newcomer must come with an inviter (a link or the inviter's code) before using the shop.
     "referral_required": Spec(bool, False, "growth"),
     "rebate_extra_days_percent": Spec(int, 0, "loyalty"),
+    "sale_gift_shop_cap": Spec(int, 0, "loyalty"),
     "sale_gift_cap": Spec(int, 0, "loyalty"),
     "referral_percent": Spec(int, 10, "growth"),
     "rebate_min_days": Spec(int, 0, "loyalty"),
@@ -128,6 +129,7 @@ SPECS: dict[str, Spec] = {
     "club_tiers": Spec(bool, False, "growth"),
     "rebate_purchase_percent": Spec(int, 0, "loyalty"),
     "sale_gift_gb": Spec(int, 0, "loyalty"),
+    "rebate_purchase_percent": Spec(int, 0, "loyalty"),
     "loyalty_enabled": Spec(bool, False, "growth"),
     "rebate_renew_percent": Spec(int, 0, "loyalty"),
     "sale_gift_days": Spec(int, 0, "loyalty"),
@@ -719,6 +721,7 @@ def _check(key: str, value: Any) -> None:
         <= {
             "sale_gift_gb": 100000,
             "sale_gift_days": 3650,
+            "sale_gift_shop_cap": 1000000,
             "sale_gift_cap": 10000,
             "sale_gift_min": 10**11,
             "sale_gift_valid": 3650,

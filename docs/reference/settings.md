@@ -184,11 +184,13 @@ Each shop's settings, changed in the admin panel under Settings (appearance ones
 
 | Key | Type | Default | Meaning |
 |---|---|---|---|
+| `sale_gift_shop_cap` | int | 0 | Monthly shop gift count. UTC month. Zero is unlimited. Independent of cashback |
 | `sale_gift_cap` | int | 0 | Monthly gift count per customer. UTC calendar month including used or refunded awards. Zero is unlimited |
 | `sale_gift_min` | int | 0 | Minimum paid amount for gift. Toman after discounts |
 | `sale_gift_renew` | bool | false | Reward renewals. Apply purchase gift rules to paid renewals |
 | `sale_gift_valid` | int | 0 | Gift claim window in days. From award time. Zero disables expiry |
 | `sale_gift_gb` | int | 0 | Purchase gift in GB. Zero disables the gift. Claim with /salegifts |
+| `rebate_purchase_percent` | int | 0 | Purchase cashback (%). Regular customers only. 0 to 100 percent. Zero disables this reward |
 | `sale_gift_days` | int | 0 | Gift days. Grant days when no GB gift is set. Zero disables |
 | `sale_gift_days_first` | bool | false | Prefer gift days. Grant only one gift when both are configured |
 | `score_system_enabled` | bool | false | Score system |
