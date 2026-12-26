@@ -1291,3 +1291,42 @@ async def referral_leaderboard(
         },
         "items": items,
     }
+
+
+@router.get("/broadcasts/{broadcast_id}/failures")
+async def broadcast_failures(
+    broadcast_id: int, ctx: Sender, db: DB, page: Annotated[Page, Depends(page_params)]
+) -> dict[str, Any]:
+    from paurubot.db.models.ops import BroadcastRecipient as Recipient
+
+    row = await owned(db, Broadcast, broadcast_id, ctx)
+    stmt = (
+        select(Recipient)
+        .where(Recipient.broadcast_id == row.id, Recipient.reason != "target")
+        .order_by(Recipient.customer_id)
+    )
+    rows, total = await paginate(db, stmt, page)
+    return {"items": [{"customer_id": r.customer_id, "reason": r.reason} for r in rows], "total": total}
+
+
+@router.post("/broadcasts/{broadcast_id}/retry")
+async def retry_broadcast(
+    broadcast_id: int, group: Literal["failed", "unknown", "both"], ctx: Sender, db: DB
+) -> dict[str, int]:
+    from paurubot.core.broadcast_retry import create_retry
+
+    source = await owned(db, Broadcast, broadcast_id, ctx)
+    retry = await create_retry(db, source, ctx.staff.id, group)
+    if retry is None:
+        raise HTTPException(status_code=409, detail="broadcast_retry_unavailable")
+    await record(
+        db,
+        shop_id=ctx.shop_id,
+        actor=ctx.actor,
+        action="broadcast.retry",
+        entity="broadcast",
+        entity_id=retry.id,
+        after={"source": source.id, "group": group},
+    )
+    await db.commit()
+    return {"id": retry.id}

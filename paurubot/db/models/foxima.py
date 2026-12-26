@@ -117,6 +117,8 @@ class ServiceDispute(UpdatedMixin, Base):
     customer_id: Mapped[int] = mapped_column(ForeignKey("customers.id", ondelete="CASCADE"))
     category: Mapped[str] = mapped_column(String(48), default="connection")
     message: Mapped[str] = mapped_column(Text)
+    province: Mapped[str | None] = mapped_column(String(48), nullable=True)
+    operators: Mapped[list[str] | None] = mapped_column(JSON, nullable=True)
     status: Mapped[str] = mapped_column(String(24), default="open")
     staff_reply: Mapped[str] = mapped_column(Text, default="")
     resolved_by_staff_id: Mapped[int | None] = mapped_column(

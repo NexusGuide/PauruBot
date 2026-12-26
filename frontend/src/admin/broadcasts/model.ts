@@ -64,7 +64,7 @@ const record = (v: unknown): v is Record<string, unknown> => !!v && typeof v ===
 const count = (v: unknown): v is number => typeof v === "number" && Number.isSafeInteger(v) && v >= 0;
 const date = (v: unknown): v is string => typeof v === "string" && Number.isFinite(Date.parse(v));
 export function parseRow(value: unknown): BroadcastRow {
-    if (!record(value) || !count(value.id) || value.id === 0 || typeof value.text !== "string" ||
+    if (!record(value) || !count(value.id) || value.id === 0 || (value.text !== null && typeof value.text !== "string") ||
         typeof value.status !== "string" || !record(value.audience) ||
         ![value.total, value.sent, value.failed, value.blocked, value.deleted].every(count) ||
         (value.skipped != null && !count(value.skipped)) ||
@@ -72,7 +72,7 @@ export function parseRow(value: unknown): BroadcastRow {
         (value.finished_at !== null && !date(value.finished_at)))
         throw new Error("invalid_broadcast");
     // Project only known fields; never render arbitrary response properties as HTML.
-    return { id: value.id, text: value.text, status: value.status, audience: value.audience,
+    return { id: value.id, text: value.text ?? "", status: value.status, audience: value.audience,
         total: value.total as number, sent: value.sent as number, failed: value.failed as number,
         blocked: value.blocked as number, deleted: value.deleted as number, skipped: value.skipped == null ? null : value.skipped as number,
         created_at: value.created_at, scheduled_at: value.scheduled_at as string | null, finished_at: value.finished_at as string | null };

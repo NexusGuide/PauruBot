@@ -89,6 +89,7 @@ class Ticket(Base, UpdatedMixin):
     # ticket. An operator sets it after inspecting the thread.
     is_complaint: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     last_customer_at: Mapped[datetime | None] = mapped_column()
+    closed_at: Mapped[datetime | None] = mapped_column()
     last_staff_at: Mapped[datetime | None] = mapped_column()
 
 
@@ -262,3 +263,14 @@ class BroadcastPin(Base, TimestampMixin):
     chat_id: Mapped[int] = mapped_column()
     message_id: Mapped[int] = mapped_column()
     unpin_at: Mapped[datetime | None] = mapped_column()
+
+
+class BroadcastRecipient(Base):
+    """Only failed deliveries and explicit retry targets need durable rows."""
+
+    __tablename__ = "broadcast_recipients"
+    broadcast_id: Mapped[int] = mapped_column(
+        ForeignKey("broadcasts.id", ondelete="CASCADE"), primary_key=True
+    )
+    customer_id: Mapped[int] = mapped_column(ForeignKey("customers.id", ondelete="CASCADE"), primary_key=True)
+    reason: Mapped[str] = mapped_column(String(16))
