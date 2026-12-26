@@ -452,6 +452,8 @@
   "btn_apps": "📲 دانلود برنامه",
   "btn_open_link": "🔗 باز کردن",
   "apps_none": "فعلاً برنامه‌ای معرفی نشده.",
+  "app_group_all": "همه فایل‌های {name}",
+  "app_processing": "دانلود در حال پردازش است.",
   "apps_intro": "برنامه‌ی دستگاهت رو انتخاب کن:",
   "app_button": "{name} ({platform})",
   "platform_android": "اندروید",
