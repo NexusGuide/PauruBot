@@ -78,3 +78,12 @@ def test_dispute_is_visible_but_cannot_be_credited():
     row = Payment(provider="bbc", status=PaymentStatus.DISPUTED, failure_reason="rial_order_mismatch")
     assert engine.awaiting_review(row)
     assert not engine.manually_reviewable(row)
+
+
+async def test_bbc_registration():
+    from paurubot.core.child_features import ONLINE_GATEWAY_SETTINGS
+    from paurubot.payments import engine
+
+    assert engine.provider("bbc") is gw.GATEWAYS["bbc"]
+    assert "bbc_enabled" in ONLINE_GATEWAY_SETTINGS
+    assert not await engine.provider("bbc").enabled({})

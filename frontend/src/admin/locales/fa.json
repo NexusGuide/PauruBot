@@ -1,4 +1,7 @@
 {
+  "provider_bbc": "بزن به کارت",
+  "setting_bbc_enabled": "بزن به کارت · فعال",
+  "setting_bbc_api_key": "بزن به کارت · کلید API",
   "account": "حساب من",
   "account_audience_hint": "چه کسانی این پلن را ببینند و بخرند. «اکانت ادمین فقط برای نماینده‌ها» در تنظیمات همچنان برای همه‌ی پلن‌ها اعمال می‌شود.",
   "account_bulk_done": "انجام شد: {done} — ناموفق: {failed}",

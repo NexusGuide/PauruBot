@@ -924,6 +924,7 @@ GATEWAYS: dict[str, Gateway] = {
         AqayepardakhtProvider(),
         Tetra98Provider(),
         VarizaProvider(),
+        BezanBeCard(),
         AbanGatewayProvider(),
         BlupalProvider(),
         TronadoProvider(),

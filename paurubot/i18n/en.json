@@ -1,4 +1,5 @@
 {
+  "btn_pay_bbc": "BezanBeCard",
   "adm_adjust_ask": "Send the balance change in Toman (negative to deduct, e.g. -50000):",
   "adm_adjust_too_much": "The user's balance is too low for this deduction.",
   "adm_application": "🧑‍💼 <b>Reseller application #{id}</b>\n👤 {customer}\n\n{text}",

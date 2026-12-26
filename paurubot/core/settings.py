@@ -213,6 +213,8 @@ SPECS: dict[str, Spec] = {
     "variza_enabled": Spec(bool, False, "gateways"),
     "variza_api_token": Spec(str, "", "gateways", secret=True),
     "variza_webhook_secret": Spec(str, "", "gateways", secret=True),
+    "bbc_enabled": Spec(bool, False, "gateways"),
+    "bbc_api_key": Spec(str, "", "gateways", secret=True),
     "abangateway_enabled": Spec(bool, False, "gateways"),
     "abangateway_url": Spec(str, "", "gateways"),
     "abangateway_api_key": Spec(str, "", "gateways", secret=True),

@@ -1,4 +1,7 @@
 {
+  "provider_bbc": "BezanBeCard",
+  "setting_bbc_enabled": "BezanBeCard · Enabled",
+  "setting_bbc_api_key": "BezanBeCard · API key",
   "account": "My account",
   "account_audience_hint": "Who sees and buys this plan. 'Admin accounts for resellers only' in Settings still applies to every plan.",
   "account_bulk_done": "Done: {done} — failed: {failed}",
