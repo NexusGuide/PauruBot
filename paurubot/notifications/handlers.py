@@ -1429,13 +1429,21 @@ async def ticket_new_message(session: AsyncSession, job: queue.Claimed) -> None:
             skip_dm = alert_key in await kv.marked([alert_key])
         except Exception:
             skip_dm = False
-    if not skip_dm:
+    live = bool(cfg.get("ticket_live_seconds"))
+    if live or not skip_dm:
         for chat_id in await _ticket_staff_chats(session, ticket):
+            if live:
+                from paurubot.bot.ticket_live import refresh_staff
+
+                if await refresh_staff(session, ticket, chat_id, t):
+                    continue
+            if skip_dm:
+                continue
             try:
                 await telegram.send_text(chat_id, text, reply_markup=markup, shop_id=shop_id)
             except telegram.Undeliverable:
                 continue
-        if single_alert:
+        if single_alert and not skip_dm:
             try:
                 await kv.mark(alert_key, 7 * 86400, "1")
             except Exception:

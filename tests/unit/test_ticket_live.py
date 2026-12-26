@@ -18,3 +18,25 @@ async def test_presence():
     assert not await live.active(11, 2, 3, 4, "staff")
     await live.leave(1, 2)
     assert not await live.active(1, 2, 3, 4, "staff")
+
+
+async def test_staff_updates_only_matching_view(monkeypatch):
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+
+    from paurubot import kv
+    from paurubot.bot import context
+    from paurubot.bot.routers import admin
+    from paurubot.notifications import telegram
+
+    bot = SimpleNamespace(id=123, edit_message_text=AsyncMock())
+    ticket = SimpleNamespace(shop_id=8, id=90, status="open")
+    monkeypatch.setattr(telegram, "bot_for", AsyncMock(return_value=bot))
+    monkeypatch.setattr(context, "resolve_staff", AsyncMock(return_value=SimpleNamespace(can=lambda p: True)))
+    monkeypatch.setattr(admin, "_ticket_view", AsyncMock(return_value=("new", None)))
+    await kv.mark(live.key(8, 2), 60, "123:staff:90:55")
+    assert await live.refresh_staff(None, ticket, 2, None)
+    assert bot.edit_message_text.await_args.kwargs["message_id"] == 55
+    await live.leave(8, 2)
+    assert not await live.refresh_staff(None, ticket, 2, None)
+    assert bot.edit_message_text.await_count == 1

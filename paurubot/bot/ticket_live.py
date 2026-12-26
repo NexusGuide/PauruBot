@@ -3,13 +3,14 @@
 import html
 import re
 
-from aiogram.exceptions import TelegramBadRequest
+from aiogram.exceptions import TelegramAPIError, TelegramBadRequest
 from aiogram.types import CallbackQuery, InlineKeyboardMarkup, Message
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from paurubot import kv
 from paurubot.core import settings
 from paurubot.db.models import Ticket, TicketStatus
+from paurubot.i18n import Texts
 
 
 def transcript(lines: list[str], limit: int = 3900) -> str:
@@ -93,3 +94,33 @@ async def display(
         await kv.mark(key(ticket.shop_id, msg.chat.id), seconds, f"{call.bot.id}:{role}:{ticket.id}:{mid}")
     except Exception:
         return
+
+
+async def refresh_staff(db: AsyncSession, ticket: Ticket, chat: int, t: Texts) -> bool:
+    from paurubot.bot.context import resolve_staff
+    from paurubot.bot.routers.admin import _ticket_view
+    from paurubot.notifications import telegram
+
+    if ticket.status == TicketStatus.CLOSED or chat <= 0:
+        return False
+    bot = await telegram.bot_for(ticket.shop_id)
+    if not bot:
+        return False
+    mid = await active(ticket.shop_id, chat, bot.id, ticket.id, "staff")
+    if not mid:
+        return False
+    staff = await resolve_staff(db, ticket.shop_id, chat)
+    if not staff or not staff.can("tickets.reply"):
+        return False
+    text, kb = await _ticket_view(db, t, ticket, staff)
+    if await active(ticket.shop_id, chat, bot.id, ticket.id, "staff") != mid:
+        return False
+    try:
+        await bot.edit_message_text(
+            chat_id=chat, message_id=mid, text=text, reply_markup=kb, disable_web_page_preview=True
+        )
+        return True
+    except TelegramBadRequest as exc:
+        return "not modified" in str(exc)
+    except TelegramAPIError:
+        return False
