@@ -98,3 +98,23 @@ async def test_ticket_desk_flow(session, env) -> None:  # type: ignore[no-untype
     await send(callback_update(OWNER, Admin(section="ticket", action="prio", id=ticket.id).pack()))
     await session.refresh(ticket)
     assert ticket.priority == "high"
+
+
+async def test_read_closed_history(session, env) -> None:  # type: ignore[no-untyped-def]  # noqa: F811
+    from paurubot.core import tickets
+
+    send, fake = env["send"], env["fake"]
+    await send(message_update(CUSTOMER, "/start"))
+    customer = await session.scalar(select(Customer).where(Customer.telegram_id == CUSTOMER))
+    assert customer
+    ticket = await tickets.open_ticket(session, customer, "Archive")
+    await tickets.add_message(
+        session, ticket, author_type="customer", author_id=customer.id, text="Old message"
+    )
+    await tickets.close(session, ticket)
+    await session.commit()
+    fake.reset()
+    await send(callback_update(CUSTOMER, TicketCb(action="view", id=ticket.id).pack()))
+    assert any("Old message" in msg for msg in _texts(fake))
+    await send(callback_update(CUSTOMER, TicketCb(action="reply", id=ticket.id).pack()))
+    assert FA("ticket_ask_message") not in _texts(fake)

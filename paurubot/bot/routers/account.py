@@ -542,9 +542,6 @@ async def ticket_view(
     if ticket is None:
         await call.answer(t("ticket_not_found"), show_alert=True)
         return
-    if ticket.status == TicketStatus.CLOSED and not tickets.can_reopen(ticket, cfg):
-        await call.answer(t("ticket_closed"), show_alert=True)
-        return
     await call.answer()
     lines = [
         t(
@@ -575,10 +572,14 @@ async def ticket_reply(
     customer: Customer,
     t: Texts,
     state: FSMContext,
+    cfg: dict[str, Any],
 ) -> None:
     ticket = await _own_ticket(session, customer, callback_data.id)
     if ticket is None:
         await call.answer(t("ticket_not_found"), show_alert=True)
+        return
+    if ticket.status == TicketStatus.CLOSED and not tickets.can_reopen(ticket, cfg):
+        await call.answer(t("ticket_closed"), show_alert=True)
         return
     await call.answer()
     await state.set_state(TicketStates.reply)
