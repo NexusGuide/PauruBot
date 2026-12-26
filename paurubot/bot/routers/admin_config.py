@@ -92,10 +92,6 @@ _GROUPS: dict[str, tuple[str, ...]] = {
     "aqayepardakht": ("aqayepardakht_enabled", "aqayepardakht_pin"),
     "tetra98": ("tetra98_enabled", "tetra98_api_key"),
     "variza": ("variza_enabled", "variza_api_token", "variza_webhook_secret"),
-    "bbc": (
-        "bbc_enabled",
-        "bbc_api_key",
-    ),
     "abangateway": (
         "abangateway_enabled",
         "abangateway_url",
@@ -112,6 +108,10 @@ _GROUPS: dict[str, tuple[str, ...]] = {
     ),
     "cubepay": ("cubepay_enabled", "cubepay_api_key", "cubepay_fee_percent"),
     "atlaspay": ("atlaspay_enabled", "atlaspay_api_key"),
+    "bbc": (
+        "bbc_enabled",
+        "bbc_api_key",
+    ),
 }
 # Only keys this build knows about; a gateway missing from SPECS drops out of the menu.
 CONFIG: dict[str, tuple[str, ...]] = {}
