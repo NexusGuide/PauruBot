@@ -8,11 +8,12 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from paurubot.db.models import Shop, ShopSetting, TrustChannel
+from paurubot.i18n import catalog
 
 from . import Post, track
 
 RIGHT = "can_edit_messages"
-HELP = ("عنوان دکمه یا off", "Button title or off")
+HELP = (catalog("fa")["post_auto0"], catalog("en")["post_auto0"])
 
 
 async def run(ctx: Post, args: str) -> str:
@@ -25,7 +26,7 @@ async def run(ctx: Post, args: str) -> str:
         .values(shop_id=ctx.shop, key=f"post_auto_{ctx.channel.id}", value=value)
         .on_conflict_do_update(index_elements=["shop_id", "key"], set_={"value": value})
     )
-    return ctx.tr("تنظیم دکمه خودکار ذخیره شد.", "Automatic button saved.")
+    return ctx.tr(catalog("fa")["post_auto1"], catalog("en")["post_auto1"])
 
 
 async def install(message: Message, db: AsyncSession, shop: Shop, bot: Bot) -> None:
