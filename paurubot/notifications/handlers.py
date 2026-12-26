@@ -872,6 +872,8 @@ async def service_alert(session: AsyncSession, job: queue.Claimed) -> None:
             await report(session, service.shop_id, "crons", rtext, markup=markup, strict=True)
 
         await _quietly(cron_alert_report())
+    if alert == "low_volume" and service.volume_muted:
+        return
     if customer.alerts_muted and alert in {"low_volume", "expiring", "first_use", "on_hold_remind"}:
         return  # the customer turned reminders off (SVC-15); endings are still told
     t = await _texts(session, customer)

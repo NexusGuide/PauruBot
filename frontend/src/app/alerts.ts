@@ -81,7 +81,7 @@ export function parseAlertPolicy(value: unknown): ServiceAlertPolicy | null {
 const GB_BYTES = 1024 ** 3;
 
 export function lowVolumeWarning(service: Service, policy: ServiceAlertPolicy | null): boolean {
-  if (!policy || service.status !== "active" || service.data_limit <= 0) return false;
+  if (service.volume_muted || !policy || service.status !== "active" || service.data_limit <= 0) return false;
   const left = Math.max(0, service.data_limit - service.used_bytes);
   if (policy.warn_remaining_percent > 0 && left * 100 <= policy.warn_remaining_percent * service.data_limit) return true;
   return (policy.warn_remaining_gb ?? 0) > 0 && left <= (policy.warn_remaining_gb ?? 0) * GB_BYTES;

@@ -419,6 +419,17 @@ function ServiceDetailBody({ serviceId, backTo }: { serviceId: number; backTo: s
         )}
       </Panel>
 
+      {typeof service.volume_muted === "boolean" && service.data_limit > 0 && (
+        <Panel className="mb-4">
+          <Button tone="quiet" busy={busy === "volume"} disabled={busy != null || me.alerts_muted}
+            onClick={() => void runServiceAction(gate.current, () => {
+              setBusy("volume");
+              return api.volumeAlert(service.id, !service.volume_muted);
+            }, result => setService(result.service), err => toast(errorText(t, err), "error"), () => setBusy(null))}>
+            {t(me.alerts_muted ? "volume_global" : service.volume_muted ? "volume_unmute" : "volume_mute")}
+          </Button>
+        </Panel>
+      )}
       {actions.length > 0 && (
         <div className={`mb-3.5 grid gap-3 ${actions.length > 1 ? "grid-cols-2" : "grid-cols-1"}`}>
           {actions}

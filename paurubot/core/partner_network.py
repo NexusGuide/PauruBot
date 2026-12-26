@@ -854,6 +854,7 @@ async def offboard_partner_bot(
                     await session.flush()
                     migrated_customers += 1
                 customer_map[old_cust.id] = dest_cust.id
+            svc.set_volume_muted(False)
             svc.customer_id = customer_map[old_cust.id]
         svc.shop_id = dest_shop.id
         if svc.panel_id in panel_remap and dest_shop.id == parent_shop_id:

@@ -306,6 +306,30 @@ async def view(
     )
 
 
+@router.callback_query(Svc.filter(F.action == "volume_alert"), F.message.chat.type == "private")
+async def volume_alert(
+    call: CallbackQuery,
+    callback_data: Svc,
+    session: AsyncSession,
+    customer: Customer,
+    t: Texts,
+    cfg: dict[str, Any],
+) -> None:
+    from paurubot.core.customer_preferences import set_volume_alert
+
+    service = await set_volume_alert(session, customer, callback_data.id, bool(callback_data.value))
+    if service is None:
+        await call.answer(t("service_not_found"), show_alert=True)
+        return
+    await session.commit()
+    await call.answer(t("alerts_muted") if customer.alerts_muted and not service.volume_muted else None)
+    await show(
+        call,
+        service_card(t, service, customer_link(service, cfg), rich=bool(cfg.get("rich_tables_enabled"))),
+        await _resale_service_markup(session, t, service, cfg),
+    )
+
+
 @router.callback_query(Svc.filter(F.action == "mute"))
 async def toggle_alerts(call: CallbackQuery, session: AsyncSession, customer: Customer, t: Texts) -> None:
     """The customer turns its own expiry and data reminders off or on (SVC-15)."""

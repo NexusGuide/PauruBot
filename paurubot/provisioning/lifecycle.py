@@ -604,7 +604,7 @@ def _settle_service(
     )
     service.status = ServiceStatus.ON_HOLD if keep_on_hold else ServiceStatus.ACTIVE
     service.disabled_reason = None
-    service.alerts_sent = {}
+    service.alerts_sent = {"_volume_muted_by": service.customer_id} if service.volume_muted else {}
 
 
 # --- reconciliation of parked renewals ------------------------------------------------------
