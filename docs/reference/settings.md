@@ -47,6 +47,7 @@ Each shop's settings, changed in the admin panel under Settings (appearance ones
 
 | Key | Type | Default | Meaning |
 |---|---|---|---|
+| `trial_owner_unlimited` | bool | false | Unlimited trials for primary owners. Configured server owners may repeat trials without daily limits. Panel availability and capacity still apply |
 | `trial_enabled` | bool | true | Free trial on |
 | `trial_panel_id` | int | — | Trial panel. Legacy single-panel pin; leave empty to use Trial panels list or all allowed panels |
 | `trial_panel_ids` | list | [] | Trial panels. Choose any number of panels that offer trials. Empty allows every active panel with trials enabled |

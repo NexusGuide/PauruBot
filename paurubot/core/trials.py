@@ -34,6 +34,16 @@ class TrialError(Exception):
         self.key = key
 
 
+def unlimited(customer: Customer | None, policy: dict[str, Any]) -> bool:
+    from paurubot.config import get_settings
+
+    return bool(
+        customer
+        and policy.get("trial_owner_unlimited")
+        and customer.telegram_id in get_settings().owner_telegram_ids
+    )
+
+
 async def eligibility(session: AsyncSession, customer: Customer) -> str | None:
     """None when the customer may take a trial, else a locale key with the reason."""
     from paurubot.core import resale
@@ -71,7 +81,13 @@ async def eligibility(session: AsyncSession, customer: Customer) -> str | None:
     if (policy["trial_requires_phone"] or policy["require_phone"]) and not customer.phone:
         return "trial_needs_phone"
     generation = int(policy["trial_generation"] or 1)
-    if bool(policy.get("trial_once_per_panel", True)):
+    repeat = unlimited(customer, policy)
+    if repeat:
+        owner = sale.parent_id if sale is not None else customer.shop_id
+        _, available = await _eligible_panels(session, owner, policy, customer)
+        if not available:
+            return "trial_disabled"
+    elif bool(policy.get("trial_once_per_panel", True)):
         used, legacy_grant = await _used_trial_panels(session, customer, generation)
         if legacy_grant:
             # An older grant without a panel is treated as a shop-wide trial.
@@ -119,7 +135,7 @@ async def eligibility(session: AsyncSession, customer: Customer) -> str | None:
     ):
         return "trial_too_new"  # accounts made just to take a trial must wait (REF-04)
     quota = int(policy["trial_daily_quota"] or 0)
-    if quota:
+    if quota and not repeat:
         since = utcnow() - timedelta(days=1)
         today = await session.scalar(
             select(func.count(TrialGrant.id)).where(
@@ -250,7 +266,8 @@ async def _eligible_panels(
     if allowed_ids:
         order_map = {pid: idx for idx, pid in enumerate(allowed_ids)}
         rows.sort(key=lambda p: order_map.get(p.id, len(order_map)))
-    if customer is not None and exclude_used:
+    repeat = unlimited(customer, rules)
+    if customer is not None and exclude_used and not repeat:
         generation = int(rules.get("trial_generation") or 1)
         if bool(rules.get("trial_once_per_panel", True)):
             used, legacy_grant = await _used_trial_panels(session, customer, generation)
@@ -278,7 +295,7 @@ async def _eligible_panels(
     available: list[Panel] = []
     for panel in candidates:
         quota = panel_quota(panel)
-        if not quota or await panel_used(session, panel.id) < quota:
+        if repeat or not quota or await panel_used(session, panel.id) < quota:
             available.append(panel)
     return candidates, available
 
@@ -383,6 +400,18 @@ async def request(session: AsyncSession, customer: Customer, *, panel_id: int | 
             if await wallet_balance(session, sale.parent_id, sale.reseller.id) < fee:
                 raise TrialError("trial_unavailable")
             extra = {"wholesale": fee, "resale_profile": sale.profile.id}
+    if unlimited(customer, rules):
+        # Keep prior grants for reports. Only free this owner's current slot, under the quota locks.
+        await session.execute(
+            update(TrialGrant)
+            .where(
+                TrialGrant.shop_id == customer.shop_id,
+                TrialGrant.customer_id == customer.id,
+                TrialGrant.panel_id == panel.id,
+                TrialGrant.generation == generation,
+            )
+            .values(generation=-TrialGrant.id)
+        )
     grant_id = await session.scalar(
         insert(TrialGrant)
         .values(
@@ -460,6 +489,8 @@ async def allow_again(session: AsyncSession, customer: Customer) -> bool:
 async def has_used_current(session: AsyncSession, customer: Customer) -> bool:
     """True when the current round has no trial panel left for this customer."""
     _, rules = await effective_rules(session, customer.shop_id)
+    if unlimited(customer, rules):
+        return False
     generation = int(rules["trial_generation"] or 1)
     if not bool(rules.get("trial_once_per_panel", True)):
         grant = await session.scalar(

@@ -51,6 +51,7 @@ SPECS: dict[str, Spec] = {
     "light_mode": Spec(bool, False, "general"),
     "cron_overrides": Spec(dict, {}, "general"),
     # trial (CAT-04)
+    "trial_owner_unlimited": Spec(bool, False, "trial"),
     "trial_enabled": Spec(bool, True, "trial"),
     "trial_panel_id": Spec(int, None, "trial"),
     # Panels that offer trials; empty falls back to trial_panel_id, or all allowed panels.

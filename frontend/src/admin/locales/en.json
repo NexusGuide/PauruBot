@@ -2406,6 +2406,8 @@
   "setting_service_import_first": "Show import at the top of My services",
   "err_import_limit_invalid": "Enter 0 to 1000000.",
   "err_import_limit_reached": "You have reached the service import limit.",
+  "setting_trial_owner_unlimited": "Unlimited trials for primary owners",
+  "setting_trial_owner_unlimited_hint": "Configured server owners may repeat trials without daily limits. Panel availability and capacity still apply.",
   "setting_trial_enabled": "Free trial on",
   "setting_trial_gb": "Trial data (GB)",
   "setting_trial_generation": "Trial round",

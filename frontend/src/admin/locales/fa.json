@@ -2406,6 +2406,8 @@
   "setting_service_import_first": "نمایش افزودن سرویس قبلی بالای فهرست",
   "err_import_limit_invalid": "سقف باید بین صفر و یک میلیون باشد.",
   "err_import_limit_reached": "به سقف درخواست‌های افزودن سرویس قبلی رسیدی.",
+  "setting_trial_owner_unlimited": "تست نامحدود برای مالکان اصلی",
+  "setting_trial_owner_unlimited_hint": "فقط شناسه‌های مالک در تنظیمات سرور. محدودیت تکرار و سقف روزانه برداشته می‌شود، ظرفیت و سلامت پنل حفظ می‌شود.",
   "setting_trial_enabled": "تست رایگان فعال است",
   "setting_trial_gb": "حجم تست (گیگ)",
   "setting_trial_generation": "دوره تست",
