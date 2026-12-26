@@ -2157,6 +2157,8 @@
   "setting_referral_min_order": "Smallest first order that earns a referral reward (Toman)",
   "setting_referral_monthly_max": "Referral rewards per inviter per 30 days",
   "setting_referral_monthly_max_hint": "0 means no limit.",
+  "setting_rebate_extra_days_percent": "Extra days cashback (%)",
+  "setting_rebate_extra_days_percent_hint": "Regular customers only. 0 to 100 percent. Zero disables this reward.",
   "setting_referral_percent": "Reward percent",
   "setting_referral_percent_hint": "Of the referred person's first purchase.",
   "setting_referral_repeat_percent": "Referral percent on later purchases",
