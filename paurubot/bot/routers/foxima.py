@@ -36,6 +36,7 @@ class FoximaStates(StatesGroup):
     service_note = State()
     region = State()
     networks = State()
+    configs = State()
     service_dispute = State()
     external_renewal_username = State()
     crypto_hash = State()
@@ -227,11 +228,78 @@ async def outage_selection(call: CallbackQuery, callback_data: FoximaCb, state: 
             text=("✅ " if name in chosen else "") + t(f"outage_network_{i}"),
             callback_data=FoximaCb(action=f"network{i}", id=callback_data.id),
         )
+    kb.button(text=t("outage_config"), callback_data=FoximaCb(action="configs", id=callback_data.id))
     kb.button(
         text=t("outage_next" if chosen else "outage_skip"),
         callback_data=FoximaCb(action="networkDone", id=callback_data.id),
     )
     await call.message.edit_text(t("outage_networks"), reply_markup=kb.adjust(2).as_markup())
+
+
+@router.callback_query(FoximaStates.networks, FoximaCb.filter(F.action == "configs"))
+@router.callback_query(FoximaStates.configs, FoximaCb.filter(F.action.startswith("pick")))
+async def outage_configs(
+    call: CallbackQuery,
+    callback_data: FoximaCb,
+    state: FSMContext,
+    t: Texts,
+    session: AsyncSession,
+    customer: Customer,
+) -> None:
+    from paurubot.provisioning import lifecycle
+
+    await call.answer()
+    data = await state.get_data()
+    if (
+        not isinstance(call.message, Message)
+        or call.message.message_id != data.get("prompt")
+        or callback_data.id != data.get("fx_service_id")
+    ):
+        return
+    action = callback_data.action
+    if action.startswith("pick"):
+        choices = {f"pick{i}": label for i, label in enumerate(data.get("labels", []))}
+        if action != "pickSkip" and action not in choices:
+            return
+        await call.message.edit_text(t("fx_dispute_prompt"))
+        await state.update_data(config=choices.get(action))
+        await state.set_state(FoximaStates.service_dispute)
+        return
+    svc = await session.scalar(
+        select(Service)
+        .join(Panel, Panel.id == Service.panel_id)
+        .where(
+            Service.shop_id == customer.shop_id,
+            Service.customer_id == customer.id,
+            Service.id == callback_data.id,
+            Service.deleted_at.is_(None),
+            Panel.national_mode.is_(False),
+        )
+    )
+    items: list[str] = []
+    if svc and svc.subscription_url:
+        try:
+            items = await lifecycle.links(session, svc)
+        except (PanelError, OSError, ValueError):
+            items = []
+    kb = InlineKeyboardBuilder()
+    labels = []
+    for i, item in enumerate(items[:96]):
+        scheme = item.partition("://")[0].lower()
+        protocol = (
+            scheme
+            if scheme in {"vless", "vmess", "ss", "trojan", "hysteria2", "tuic", "wireguard"}
+            else "config"
+        )
+        label = f"#{i + 1} {protocol}"
+        labels.append(label)
+        kb.button(text=label, callback_data=FoximaCb(action=f"pick{i}", id=callback_data.id))
+    kb.button(text=t("outage_skip"), callback_data=FoximaCb(action="pickSkip", id=callback_data.id))
+    await call.message.edit_text(
+        t("outage_config" if labels else "outage_missing"), reply_markup=kb.adjust(2).as_markup()
+    )
+    await state.update_data(labels=labels)
+    await state.set_state(FoximaStates.configs)
 
 
 @router.message(FoximaStates.service_dispute, F.text)
@@ -240,7 +308,8 @@ async def save_service_dispute(
 ) -> None:
     data = await state.get_data()
     service_id = int(data.get("fx_service_id") or 0)
-    if not 3 <= len((message.text or "").strip()) <= 2000:
+    prefix = f"[{data['config']}]\n" if data.get("config") else ""
+    if not 3 <= len((message.text or "").strip()) <= 2000 - len(prefix):
         await message.answer(t("outage_length"))
         return
     await state.clear()
@@ -260,7 +329,7 @@ async def save_service_dispute(
         category="connection",
         province=data.get("province"),
         operators=data.get("operators"),
-        message=message.text or "",
+        message=prefix + (message.text or "").strip(),
     )
     await session.commit()
     await message.answer(t("fx_dispute_saved", id=dispute.id))
