@@ -103,6 +103,7 @@ SPECS: dict[str, Spec] = {
     "catalog_discount_draw_percent_budget": Spec(int, 0, "growth"),
     "catalog_discount_draw_minimum": Spec(int, 0, "growth"),
     "catalog_discount_draw_plans": Spec(list, [], "growth"),
+    "catalog_discount_draw_quota": Spec(int, 0, "growth"),
     "catalog_discount_percent": Spec(int, 0, "growth"),
     "catalog_discount_until": Spec(str, "", "growth"),
     "catalog_discount_category_ids": Spec(list, [], "growth"),
@@ -673,6 +674,8 @@ def _check(key: str, value: Any) -> None:
         raise SettingError("catalog_discount_draw_minimum_invalid")
     if key == "catalog_discount_draw_plans" and not all(type(x) is int and x > 0 for x in value):
         raise SettingError("catalog_discount_draw_plans_invalid")
+    if key == "catalog_discount_draw_quota" and not 0 <= value <= 100000:
+        raise SettingError("catalog_discount_draw_quota_invalid")
     if key == "catalog_discount_percent" and not 0 <= value <= 90:
         raise SettingError("catalog_discount_percent_invalid")
     if key == "catalog_discount_until" and value:

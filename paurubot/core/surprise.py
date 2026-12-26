@@ -44,6 +44,13 @@ async def apply(db: AsyncSession, c: Customer, o: Order) -> None:
     if not shop or shop.reseller_profile_id or shop.own_account_id:
         return
     month = utcnow().astimezone(get_settings().tz).strftime("%Y-%m")
+    limit = cfg[PREFIX + "quota"]
+    if limit:
+        count = await db.scalar(
+            select(func.count(Order.id)).where(*active(c.shop_id, month), Order.customer_id == c.id)
+        )
+        if (count or 0) >= limit:
+            return
     data = Order.params["draw_seed"]
     prior = await db.scalar(
         select(Order.params)

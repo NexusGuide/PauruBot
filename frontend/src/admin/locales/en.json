@@ -1979,6 +1979,8 @@
   "setting_catalog_discount_draw_minimum_hint": "Minimum before the draw",
   "setting_catalog_discount_draw_plans": "Eligible surprise plans",
   "setting_catalog_discount_draw_plans_hint": "Empty allows all plans",
+  "setting_catalog_discount_draw_quota": "Monthly draws per customer",
+  "setting_catalog_discount_draw_quota_hint": "Discounted order count. Zero means unlimited.",
   "setting_catalog_discount_percent": "Time-limited shop discount (%)",
   "setting_catalog_discount_percent_hint": "On plan prices for customers; resellers keep their own prices. 0 is off.",
   "setting_catalog_discount_until": "Discount ends",

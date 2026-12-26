@@ -70,3 +70,12 @@ async def test_plans(session, env):
     shop, c, d = env
     await settings.set_many(session, shop.id, {P + "plans": [d.plan.id + 1], P + "low": 1, P + "high": 1})
     assert not (await orders.create(session, c, d)).code_discount
+
+
+async def test_quota(session, env):
+    shop, c, d = env
+    await settings.set_many(session, shop.id, {P + "quota": 1, P + "low": 222, P + "high": 222})
+    a = await orders.create(session, c, d)
+    assert a.code_discount == 222
+    assert not (await orders.create(session, c, d)).code_discount
+    assert (await orders.create(session, await factories.customer(session, shop), d)).code_discount == 222

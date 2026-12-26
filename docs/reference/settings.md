@@ -90,6 +90,7 @@ Each shop's settings, changed in the admin panel under Settings (appearance ones
 | `catalog_discount_draw_percent_budget` | int | 0 | Monthly percentage discount budget. Calendar month in bot time. Zero means unlimited |
 | `catalog_discount_draw_minimum` | int | 0 | Minimum surprise subtotal. Minimum before the draw |
 | `catalog_discount_draw_plans` | list | [] | Eligible surprise plans. Empty allows all plans |
+| `catalog_discount_draw_quota` | int | 0 | Monthly draws per customer. Discounted order count. Zero means unlimited |
 | `catalog_discount_percent` | int | 0 | Time-limited shop discount (%). On plan prices for customers; resellers keep their own prices. 0 is off |
 | `catalog_discount_until` | str | "" | Discount ends. Empty: until you turn it off |
 | `catalog_discount_category_ids` | list | [] | Only these categories |
