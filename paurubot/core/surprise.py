@@ -21,7 +21,7 @@ def draw(seed: int, low: int, high: int) -> int:
 async def apply(db: AsyncSession, c: Customer, o: Order) -> None:
     if (
         o.source != "bot"
-        or o.kind != OrderKind.PURCHASE
+        or o.kind not in (OrderKind.PURCHASE, OrderKind.RENEW)
         or not o.plan_id
         or c.is_reseller
         or c.is_banned
@@ -34,6 +34,8 @@ async def apply(db: AsyncSession, c: Customer, o: Order) -> None:
     if not cfg.get("discounts_enabled", True) or not (
         cfg.get(PREFIX + "high") or cfg.get(PREFIX + "max_pct")
     ):
+        return
+    if o.kind == OrderKind.RENEW and not cfg[PREFIX + "renew"]:
         return
     if o.amount < cfg[PREFIX + "minimum"]:
         return

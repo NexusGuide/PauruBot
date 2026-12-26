@@ -79,3 +79,12 @@ async def test_quota(session, env):
     assert a.code_discount == 222
     assert not (await orders.create(session, c, d)).code_discount
     assert (await orders.create(session, await factories.customer(session, shop), d)).code_discount == 222
+
+
+async def test_renew(session, env):
+    shop, c, d = env
+    d.kind = OrderKind.RENEW
+    await settings.set_many(session, shop.id, {P + "low": 200, P + "high": 200})
+    assert not (await orders.create(session, c, d)).code_discount
+    await settings.set_many(session, shop.id, {P + "renew": True})
+    assert (await orders.create(session, c, d)).code_discount == 200

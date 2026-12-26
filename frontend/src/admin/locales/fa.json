@@ -1981,6 +1981,8 @@
   "setting_catalog_discount_draw_plans_hint": "خالی یعنی همه",
   "setting_catalog_discount_draw_quota": "سقف ماهانه تخفیف هر مشتری",
   "setting_catalog_discount_draw_quota_hint": "تعداد سفارش‌های تخفیفی، صفر یعنی نامحدود",
+  "setting_catalog_discount_draw_renew": "قرعه تخفیف برای تمدید",
+  "setting_catalog_discount_draw_renew_hint": "فقط تمدید دستی پلن",
   "setting_catalog_discount_percent": "تخفیف زمان‌دار فروشگاه (٪)",
   "setting_catalog_discount_percent_hint": "روی قیمت پلن‌ها برای مشتری‌ها؛ نماینده‌ها قیمت خودشان را دارند. ۰ یعنی خاموش.",
   "setting_catalog_discount_until": "پایان تخفیف",

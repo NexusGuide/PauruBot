@@ -104,6 +104,7 @@ SPECS: dict[str, Spec] = {
     "catalog_discount_draw_minimum": Spec(int, 0, "growth"),
     "catalog_discount_draw_plans": Spec(list, [], "growth"),
     "catalog_discount_draw_quota": Spec(int, 0, "growth"),
+    "catalog_discount_draw_renew": Spec(bool, False, "growth"),
     "catalog_discount_percent": Spec(int, 0, "growth"),
     "catalog_discount_until": Spec(str, "", "growth"),
     "catalog_discount_category_ids": Spec(list, [], "growth"),
