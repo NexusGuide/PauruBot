@@ -12,7 +12,7 @@ from urllib.parse import urlsplit
 from aiogram import Bot, F, Router
 from aiogram.exceptions import TelegramAPIError
 from aiogram.filters import Command, CommandObject
-from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup, Message
+from aiogram.types import ChatMemberUpdated, InlineKeyboardButton, InlineKeyboardMarkup, Message
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -266,6 +266,7 @@ def extensions() -> dict[str, ModuleType]:
         "agenda",
         "track",
         "auto",
+        "members",
     ):
         path = f"{__name__}.{name}"
         if find_spec(path) is not None:
@@ -458,3 +459,10 @@ async def automatic(message: Message, session: AsyncSession, shop: Shop, bot: Bo
     from .auto import install
 
     await install(message, session, shop, bot)
+
+
+@router.chat_member(F.chat.type == "channel")
+async def track_member(event: ChatMemberUpdated, session: AsyncSession, shop: Shop) -> None:
+    from .members import joined
+
+    await joined(session, shop, event)
