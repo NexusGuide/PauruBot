@@ -12,6 +12,24 @@ from paurubot.ledger import wallet
 async def eligible(db: AsyncSession, customer: Customer, order: Order, cfg: dict[str, Any]) -> bool:
     if customer.shop_id != order.shop_id or customer.is_reseller:
         return False
+    if cfg.get("rebate_first_only"):
+        if order.kind != OrderKind.PURCHASE:
+            return False
+        first = await db.scalar(
+            select(Order.id)
+            .join(LedgerJournal, LedgerJournal.reference_id == Order.id)
+            .where(
+                Order.shop_id == customer.shop_id,
+                Order.customer_id == customer.id,
+                Order.kind == OrderKind.PURCHASE,
+                LedgerJournal.shop_id == customer.shop_id,
+                LedgerJournal.kind == "charge",
+                LedgerJournal.reference_type == "order",
+            )
+            .order_by(LedgerJournal.id)
+            .limit(1)
+        )
+        return first == order.id
     return True
 
 

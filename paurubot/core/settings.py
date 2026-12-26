@@ -95,6 +95,7 @@ SPECS: dict[str, Spec] = {
     "referral_config_days": Spec(int, 30, "growth"),
     "referral_config_panel_id": Spec(int, None, "growth"),
     "welcome_coupon_percent": Spec(int, 0, "growth"),
+    "rebate_first_only": Spec(bool, False, "loyalty"),
     "start_gift_amount": Spec(int, 0, "growth"),
     "start_gift_referred_only": Spec(bool, True, "growth"),
     "club_unit": Spec(int, 0, "growth"),

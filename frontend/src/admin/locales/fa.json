@@ -2223,6 +2223,8 @@
   "setting_stars_rate": "ارزش هر استار (تومان)",
   "setting_welcome_coupon_percent": "درصد کوپن خوشامد عضو معرفی‌شده",
   "setting_welcome_coupon_percent_hint": "صفر خاموش، ۱ تا ۹۰ درصد. کد شخصی یک‌بارمصرف با اعتبار ۷ روز.",
+  "setting_rebate_first_only": "کش‌بک فقط برای اولین خرید",
+  "setting_rebate_first_only_hint": "فقط اولین خرید اشتراک پرداخت‌شده، حتی اگر بعداً بازپرداخت شود.",
   "setting_start_gift_amount": "هدیهٔ خوش‌آمد مشتری جدید (تومان)",
   "setting_start_gift_amount_hint": "یک بار، در اولین استارت، به کیف پول اضافه می‌شود. ۰ یعنی خاموش؛ کم نگهش دارید.",
   "setting_club_unit": "مبلغ خرید برای یک امتیاز باشگاه",

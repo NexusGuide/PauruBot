@@ -137,6 +137,14 @@ Each shop's settings, changed in the admin panel under Settings (appearance ones
 | `rebate_purchase_percent` | int | 0 | Purchase cashback (%). Regular customers only. 0 to 100 percent. Zero disables this reward |
 | `score_system_enabled` | bool | false | Score system |
 
+## Loyalty
+
+| Key | Type | Default | Meaning |
+|---|---|---|---|
+| `rebate_first_only` | bool | false | First purchase cashback only. Only the first charged subscription purchase, including a later refund |
+| `rebate_purchase_percent` | int | 0 | Purchase cashback (%). Regular customers only. 0 to 100 percent. Zero disables this reward |
+| `score_system_enabled` | bool | false | Score system |
+
 ## Payments
 
 | Key | Type | Default | Meaning |
