@@ -1006,6 +1006,8 @@
   "toggle_start_decorations": "Start reactions and effects",
   "toggle_start_big_reaction": "Large start reaction",
   "toggle_start_media_enabled": "Show welcome media",
+  "try_effect": "Preview selected effect",
+  "try_failed": "Telegram could not display this effect.",
   "adm_media_photo": "photo",
   "adm_menu_reply": "keyboard",
   "adm_menu_inline": "glass buttons",

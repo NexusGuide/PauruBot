@@ -555,3 +555,12 @@ async def test_start_media_enabled(session, env) -> None:  # type: ignore[no-unt
     await send(message_update(UID, "/start"))
     assert not any(isinstance(item, SendSticker) for item in fake.calls)
     assert cfg["start_media"]["file_id"] == "stored"
+
+
+async def test_try_effect(session, env) -> None:  # type: ignore[no-untyped-def]
+    send, fake = env["send"], env["fake"]
+    await send(message_update(OWNER, "/start"))
+    await shop_settings.set_many(session, env["shop"].id, {"start_effect": "🎉"})
+    await session.commit()
+    await send(callback_update(OWNER, Admin(section="look", action="try_effect").pack()))
+    assert fake.last(SendMessage).message_effect_id == "5046509860389126442"

@@ -2027,6 +2027,8 @@ def _look_kb(t: Texts, cfg: dict[str, Any]) -> InlineKeyboardMarkup:
         + t("adm_on" if cfg.get("start_media_enabled", True) else "adm_off"),
         callback_data=Admin(section="look", action="toggle_start_media_enabled"),
     )
+    if cfg.get("start_effect") and cfg.get("start_decorations", True):
+        kb.button(text=t("try_effect"), callback_data=Admin(section="look", action="try_effect"))
     kb.button(text=t("adm_look_menu"), callback_data=Admin(section="look", action="menu"))
     kb.button(text=t("btn_back"), callback_data=Admin(section="home"))
     kb.adjust(1, 2, 2, 2, 1, 1)
@@ -2089,6 +2091,22 @@ async def look(
             await _save_look(session, shop, staff, {key: options[callback_data.id]})
             cfg = await shop_settings.load(session, shop.id, fresh=True)
             break
+    if action == "try_effect":
+        effect = EFFECTS.get(cfg.get("start_effect", ""))
+        if not (
+            effect
+            and cfg.get("start_decorations", True)
+            and isinstance(call.message, Message)
+            and call.message.chat.type == "private"
+        ):
+            await call.answer(t("preview_stale"), show_alert=True)
+            return
+        await call.answer()
+        try:
+            await call.message.answer(t("try_effect"), message_effect_id=effect)
+        except Exception:
+            await call.message.answer(t("try_failed"))
+        return
     if action in ("start_preview", "banner_preview") and isinstance(call.message, Message):
         from paurubot.bot.routers.start import send_start_media
 
