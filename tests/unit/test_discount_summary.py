@@ -39,7 +39,7 @@ async def test_discount_summary(session):  # type: ignore[no-untyped-def]
     ctx = SimpleNamespace(shop_id=shop.id, scoped=False, can=lambda p: p == "orders.read")
     result = await list_codes(ctx, session, Page(limit=1))
     assert len(result["items"]) == 1 and result["total"] == 2
-    assert result["summary"] == {"used": 1, "completed": 2, "sales": 300, "unused": 1}
+    assert result["summary"] == {"used": 1, "completed": 2, "sales": 300, "buyers": 1, "unused": 1}
     items = (await list_codes(ctx, session, Page()))["items"]
     assert {r["code"]: r["performance"]["sales"] for r in items} == {"TEST": 300, "UNUSED": 0}
     ctx.scoped = True

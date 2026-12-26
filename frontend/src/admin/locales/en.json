@@ -1,6 +1,7 @@
 {
   "codes_issued": "Codes on file",
   "codes_unused": "Codes without completed orders",
+  "codes_buyers": "Unique buyers",
   "codes_used": "Distinct codes used in completed orders",
   "codes_completed": "Completed orders with codes",
   "codes_sales": "Sales after discounts",

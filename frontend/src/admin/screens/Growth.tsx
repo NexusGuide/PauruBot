@@ -745,7 +745,7 @@ function GiftCodes() {
   );
 }
 
-type DiscountPage = { items: Discount[]; total: number; summary?: { used: number; completed: number; sales: number; unused: number } };
+type DiscountPage = { items: Discount[]; total: number; summary?: { used: number; completed: number; sales: number; buyers: number; unused: number } };
 
 export function Discounts() {
   const { t, locale } = useSession();
@@ -814,6 +814,7 @@ export function Discounts() {
                 <div className="flex flex-wrap gap-4 p-4 text-sm">
                   <span>{t("codes_issued")} <b>{money(data.total, locale)}</b></span>
                   <span>{t("codes_unused")} <b>{money(data.summary.unused, locale)}</b></span>
+                  <span>{t("codes_buyers")} <b>{money(data.summary.buyers, locale)}</b></span>
                   <span>{t("codes_used")} <b>{money(data.summary.used, locale)}</b></span>
                   <span>{t("codes_completed")} <b>{money(data.summary.completed, locale)}</b></span>
                   <span>{t("codes_sales")} <Money amount={data.summary.sales} /></span>
