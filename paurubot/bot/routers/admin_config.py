@@ -89,7 +89,6 @@ _GROUPS: dict[str, tuple[str, ...]] = {
     "zarinpal": ("zarinpal_enabled", "zarinpal_merchant", "zarinpal_sandbox"),
     "nowpayments": ("nowpayments_enabled", "nowpayments_api_key", "nowpayments_ipn_secret"),
     "plisio": ("plisio_enabled", "plisio_api_key"),
-    "zibal": ("zibal_enabled", "zibal_merchant", "zibal_sandbox"),
     "aqayepardakht": ("aqayepardakht_enabled", "aqayepardakht_pin"),
     "tetra98": ("tetra98_enabled", "tetra98_api_key"),
     "variza": ("variza_enabled", "variza_api_token", "variza_webhook_secret"),
@@ -109,6 +108,7 @@ _GROUPS: dict[str, tuple[str, ...]] = {
     ),
     "cubepay": ("cubepay_enabled", "cubepay_api_key", "cubepay_fee_percent"),
     "atlaspay": ("atlaspay_enabled", "atlaspay_api_key"),
+    "zibal": ("zibal_enabled", "zibal_merchant", "zibal_sandbox"),
     "bbc": (
         "bbc_enabled",
         "bbc_api_key",

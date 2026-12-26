@@ -57,8 +57,8 @@ GATEWAYS = (
     "zarinpal",
     "crypto",
     "stars",
-    "zibal",
     "aqayepardakht",
+    "zibal",
     "bbc",
     "cardpay",
 )
