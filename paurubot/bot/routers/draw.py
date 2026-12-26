@@ -33,3 +33,28 @@ async def entries(
     if len(rows) > 10:
         lines.append(f"/drawledger {rows[9].id}")
     await message.answer("\n".join(lines) or t("draw_empty"))
+
+
+@router.message(Command("drawreport"))
+async def report(
+    message: Message, command: CommandObject, session: AsyncSession, shop: Shop, t: Texts
+) -> None:
+    import re
+
+    month = (command.args or "").strip() or surprise.current_month()
+    if not re.fullmatch(r"[0-9]{4}-(0[1-9]|1[0-2])", month):
+        await message.answer("/drawreport YYYY-MM")
+        return
+    rows = await surprise.summary(session, shop.id, month)
+    lines = [
+        t(
+            "draw_report",
+            month=month,
+            rule=t("draw_fixed" if rule == "fixed" else "draw_percent"),
+            state=t("draw_reserved" if reserved else "draw_used"),
+            count=n,
+            amount=a,
+        )
+        for rule, reserved, n, a in rows
+    ]
+    await message.answer("\n".join(lines) or t("draw_empty"))

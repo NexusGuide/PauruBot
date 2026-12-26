@@ -108,3 +108,19 @@ async def test_ledger(session, env):
     assert [o.id for o in await surprise.ledger(session, shop.id)] == [a.id]
     assert not await surprise.ledger(session, shop.id + 1)
     assert not await surprise.ledger(session, shop.id, a.id)
+
+
+async def test_usage(session, env):
+    from paurubot.db.models import OrderStatus
+
+    shop, c, d = env
+    await settings.set_many(session, shop.id, {P + "low": 111, P + "high": 111})
+    a = await orders.create(session, c, d)
+    month = a.params["surprise"]["month"]
+    assert await surprise.summary(session, shop.id, month) == [("fixed", True, 1, 111)]
+    a.status = OrderStatus.COMPLETED
+    await session.flush()
+    assert await surprise.summary(session, shop.id, month) == [("fixed", False, 1, 111)]
+    a.status = OrderStatus.REFUNDED
+    await session.flush()
+    assert not await surprise.summary(session, shop.id, month)

@@ -111,3 +111,22 @@ async def ledger(db: AsyncSession, shop_id: int, before: int = 0) -> list[Order]
     if before:
         query = query.where(Order.id < before)
     return list(await db.scalars(query.order_by(Order.id.desc()).limit(11)))
+
+
+async def summary(db: AsyncSession, shop_id: int, month: str) -> list[tuple[str, bool, int, int]]:
+    rows = await db.execute(
+        select(
+            Order.params["surprise"]["rule"].as_string().label("rule_name"),
+            Order.status,
+            func.count(Order.id),
+            func.sum(Order.code_discount),
+        )
+        .where(*active(shop_id, month))
+        .group_by("rule_name", Order.status)
+    )
+    totals: dict[tuple[str, bool], tuple[int, int]] = {}
+    for rule, status, count, amount in rows:
+        key = (rule, status in (OrderStatus.PENDING, OrderStatus.AWAITING_PAYMENT))
+        n, old = totals.get(key, (0, 0))
+        totals[key] = (n + count, old + amount)
+    return [(k, r, n, a) for (k, r), (n, a) in sorted(totals.items())]
