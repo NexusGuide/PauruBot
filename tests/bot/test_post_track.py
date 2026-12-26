@@ -57,3 +57,28 @@ async def test_track(session):  # type: ignore[no-untyped-def]
     await session.flush()
     assert "Purchases 0" in await run(ctx, "55 stats")
     assert await run(ctx, "56 stats") == "Taps 1 · Purchases 1 · Entries 1 · Unique 1 · New customers 1"
+
+
+async def test_channel_auto(session):
+    from aiogram.types import Message
+
+    from paurubot.bot.posts import auto
+
+    shop = await factories.shop(session)
+    channel = TrustChannel(shop_id=shop.id, chat_id=-100321, title="test")
+    session.add(channel)
+    await session.flush()
+    bot = AsyncMock()
+    bot.me.return_value = SimpleNamespace(username="testbot")
+    msg = Message.model_validate(
+        dict(message_id=55, date=1, chat=dict(id=channel.chat_id, type="channel"), text="news")
+    )
+    ctx = Post(session, bot, shop.id, channel, 88, msg, False)
+    await auto.install(msg, session, shop, bot)
+    bot.edit_message_reply_markup.assert_not_awaited()
+    await auto.run(ctx, "Open")
+    await auto.install(msg, session, shop, bot)
+    bot.edit_message_reply_markup.assert_awaited_once()
+    await auto.run(ctx, "off")
+    await auto.install(msg, session, shop, bot)
+    bot.edit_message_reply_markup.assert_awaited_once()

@@ -39,6 +39,7 @@ def extensions() -> dict[str, ModuleType]:
         "expire",
         "agenda",
         "track",
+        "auto",
     ):
         path = f"{__name__}.{name}"
         if find_spec(path) is not None:
@@ -224,3 +225,10 @@ async def handle(
     except TelegramAPIError:
         result = t("post_common_unconfirmed_check_the_channel_before")
     await message.answer(result, parse_mode=None)
+
+
+@router.channel_post()
+async def automatic(message: Message, session: AsyncSession, shop: Shop, bot: Bot) -> None:
+    from .auto import install
+
+    await install(message, session, shop, bot)

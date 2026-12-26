@@ -161,7 +161,11 @@ class ContextMiddleware(BaseMiddleware):
                     "deleted_business_messages",
                 )
             )
-            if tg_user is None or tg_user.is_bot or business:
+            channel_event = update is not None and any(
+                getattr(update, k, None) is not None
+                for k in ("channel_post", "chat_member", "my_chat_member")
+            )
+            if tg_user is None or tg_user.is_bot or business or channel_event:
                 # Business updates come from people writing to the owner's own account: they are not
                 # bot customers, so nothing is created for them (BOT-07).
                 data["t"] = await texts_for(session, shop.id, shop.default_locale)
