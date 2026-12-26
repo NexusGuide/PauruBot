@@ -169,3 +169,66 @@ def test_cardpay_admin_labels():
 
     for lang in ("fa", "en"):
         assert catalog(lang)["adm_cfg_group_cardpay"] and catalog(lang)["adm_f_gateway_cardpay"]
+
+
+@pytest.mark.parametrize("name", ["bbc", "cardpay"])
+@pytest.mark.parametrize("mismatch", [True, False])
+async def test_order_settlement(session, monkeypatch, name, mismatch):
+    from types import SimpleNamespace
+
+    from sqlalchemy import select
+
+    from paurubot.api.routes.webapp import _payment_view
+    from paurubot.core import settings
+    from paurubot.ledger.accounts import wallet_balance
+    from paurubot.payments import engine
+    from tests import factories
+
+    shop = await factories.shop(session)
+    buyer = await factories.customer(session, shop)
+    cfg = BBC if name == "bbc" else CP
+    await settings.set_many(session, shop.id, cfg)
+    order_id = ""
+
+    def respond(req):
+        nonlocal order_id
+        creating = bool(req.content)
+        if creating:
+            order_id = json.loads(req.content)["merchant_order_id" if name == "bbc" else "external_order_id"]
+        exact = 1000123 + int(not creating and mismatch)
+        status = "pending" if creating else "paid"
+        if name == "bbc":
+            return httpx.Response(
+                200,
+                json={
+                    **ORDER,
+                    "merchant_order_id": order_id,
+                    "status": status,
+                    "base_amount": 1000000,
+                    "unique_amount": exact,
+                },
+            )
+        return httpx.Response(
+            200,
+            json={
+                "success": True,
+                "data": {**REMOTE, "status": status, "original_amount": 1000000, "payable_amount": exact},
+            },
+        )
+
+    monkeypatch.setattr(engine.provider(name), "_transport", httpx.MockTransport(respond))
+    started = await engine.start(session, buyer, name, 100000)
+    row = started.payment
+    view = await _payment_view(SimpleNamespace(session=session), started)
+    assert view["pay_amount_rial"] == 1000123 and "pay_amount" not in view
+    assert await engine.verify(session, row.id, {}) == (not mismatch)
+    if mismatch:
+        assert (
+            await session.scalar(select(Payment.id).where(engine.review_filter(), Payment.id == row.id))
+            == row.id
+        )
+        assert not await engine.approve_manual(session, row.id, None)
+    else:
+        await engine.fulfill_one(session, row.id)
+        await engine.fulfill_one(session, row.id)
+    assert await wallet_balance(session, shop.id, buyer.id) == (0 if mismatch else 100000)

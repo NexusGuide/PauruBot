@@ -723,6 +723,12 @@ async def poll_gateways(session: AsyncSession) -> int:
     return confirmed
 
 
+def exact_rial(payment: Payment) -> int | None:
+    if payment.provider in {"bbc", "cardpay"} and payment.provider_currency == "IRR":
+        return payment.provider_amount
+    return None
+
+
 def amount_to_pay(payment: Payment) -> int:
     """What the customer pays at the gateway in Toman, including any gateway fee or markup."""
     if payment.provider_currency == "IRT" and payment.provider_amount:

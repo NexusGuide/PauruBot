@@ -413,8 +413,16 @@ async def purchase(token: str, request: Request, db: DB) -> Response:
             f"{escape(t('guest_change_plan'))}</a>"
             f'<p class="note">{escape(t("guest_change_plan_hint"))}</p>'
         )
+        from paurubot.payments.engine import exact_rial
+
+        exact = exact_rial(payment)
+        amount_text = (
+            t("gateway_rial_exact", amount=money(exact), payment_id=payment.id)
+            if exact
+            else t("guest_amount", amount=money(_to_pay(payment)))
+        )
         body = f"""<section class="card"><p class="name">{escape(t("guest_waiting"))}</p>
-<p class="status">{escape(t("guest_amount", amount=money(_to_pay(payment))))}</p>{button}{change}</section>{keep}"""
+<p class="status">{escape(amount_text)}</p>{button}{change}</section>{keep}"""
         return _page(t, title, body, refresh=f"0;url={url}" if go else "10", switch=here)
 
     paid = payment is not None and payment.status == PaymentStatus.PAID
