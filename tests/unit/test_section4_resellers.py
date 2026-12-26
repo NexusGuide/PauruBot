@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, Mock, patch
 
 import pytest
 
@@ -95,6 +95,7 @@ async def test_debt_collect_is_deterministic_and_records_snapshot() -> None:
     start = datetime(2026, 11, 26, 10, 0, tzinfo=UTC)
     profile = SimpleNamespace(id=4, shop_id=1, customer_id=20, billing_debt=50_000)
     session = AsyncMock()
+    session.add = Mock()
     seen_keys: list[str] = []
 
     async def fake_collect(_s, prof, amount: int, key: str) -> int:

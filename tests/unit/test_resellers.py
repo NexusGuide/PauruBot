@@ -306,3 +306,30 @@ async def test_clear_credit_steps(session, env, reason):
     assert not await credit_month.blocked(session, p, "renew", late)
     assert (p.suspended_at is None) == (reason == "debt")
     assert not await credit_month.outstanding(session, p)
+
+
+async def test_direct_credit_topup(session, env):
+    from paurubot.core import credit_month
+    from paurubot.db.models import Payment, PaymentPurpose, PaymentStatus
+    from paurubot.payments.engine import fulfill_one
+
+    c, p, now = await _credit_fixture(session, env)
+    await credit_month.close(session, p, now)
+    p.suspend_reason = "debt"
+    p.suspended_at = now
+    pay = Payment(
+        shop_id=p.shop_id,
+        customer_id=c.id,
+        purpose=PaymentPurpose.TOPUP,
+        provider="card",
+        status=PaymentStatus.PAID,
+        amount=1300,
+        idempotency_key="credit-restore-test",
+    )
+    session.add(pay)
+    await session.flush()
+    assert await fulfill_one(session, pay.id)
+    assert not await fulfill_one(session, pay.id)
+    assert p.billing_debt == 0 and p.suspended_at is None
+    assert await wallet_balance(session, p.shop_id, c.id) == 300
+    assert not await credit_month.outstanding(session, p)
