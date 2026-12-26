@@ -40,6 +40,9 @@ class Paragraphs(HTMLParser):
         self.tags: list[str] = []
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if tag == "br" and not attrs:
+            self.handle_data("\n")
+            return
         if tag == "span" and attrs == [("class", "tg-spoiler")]:
             self.handle_starttag("tg-spoiler", [])
             self.tags[-1] = "span"
@@ -47,6 +50,11 @@ class Paragraphs(HTMLParser):
         if attrs or tag not in STYLES or len(self.tags) >= 8:
             raise ValueError
         self.tags.append(tag)
+
+    def handle_startendtag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if tag != "br":
+            raise ValueError
+        self.handle_starttag(tag, attrs)
 
     def handle_endtag(self, tag: str) -> None:
         if not self.tags or self.tags.pop() != tag:

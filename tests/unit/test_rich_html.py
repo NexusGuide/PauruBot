@@ -61,3 +61,9 @@ def test_indices() -> None:
     data = paragraphs("<b><sup>سلام</sup></b>", True)
     assert data.blocks and data.is_rtl
     assert data.blocks[0].text[0].text == types.RichTextSuperscript(text="سلام")
+
+
+def test_breaks() -> None:
+    data = paragraphs("الف<br>ب<br/>ج", True)
+    assert data.blocks and "".join(data.blocks[0].text) == "الف\nب\nج"
+    assert paragraphs("<br x>bad", False).html
