@@ -82,3 +82,19 @@ async def test_channel_auto(session):
     await auto.run(ctx, "off")
     await auto.install(msg, session, shop, bot)
     bot.edit_message_reply_markup.assert_awaited_once()
+
+
+async def test_auto_mode(session):
+    from paurubot.bot.posts import auto
+    from paurubot.db.models import ShopSetting
+
+    shop = await factories.shop(session)
+    channel = TrustChannel(shop_id=shop.id, chat_id=-100355)
+    session.add(channel)
+    await session.flush()
+    ctx = Post(session, AsyncMock(), shop.id, channel, 33, AsyncMock(), False)
+    for mode in ("tap", "link"):
+        await auto.run(ctx, mode + " Open")
+        row = await session.get(ShopSetting, (shop.id, f"post_auto_{channel.id}"), populate_existing=True)
+        assert row.value["tap"] == (mode == "tap")
+        assert row.value["title"] == "Open"
