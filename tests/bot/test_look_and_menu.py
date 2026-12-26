@@ -54,6 +54,54 @@ async def env(session):  # type: ignore[no-untyped-def]
     premium_emoji.forget()
 
 
+async def test_personal_layout(session, env) -> None:  # type: ignore[no-untyped-def]
+    from aiogram.methods import EditMessageText
+
+    from paurubot.bot.callbacks import Svc
+    from paurubot.bot.service_layout import layout
+
+    send, shop, panel = env["send"], env["shop"], env["panel"]
+    await send(message_update(UID, "/start"))
+    person = await _customer(session, shop.id, UID)
+    assert person
+    action = Svc(action="layout_columns", value=2).pack()
+    await send(callback_update(UID, action))
+    assert (await layout(person))["columns"] == 1
+    for name in ("left", "right"):
+        session.add(
+            Service(
+                shop_id=shop.id,
+                customer_id=person.id,
+                panel_id=panel.id,
+                panel_username=name,
+                status=ServiceStatus.ACTIVE,
+            )
+        )
+    await session.commit()
+    await send(callback_update(UID, action))
+    assert (await layout(person))["columns"] == 2
+    await send(callback_update(UID, Svc(action="list").pack()))
+    kb = env["fake"].last(EditMessageText).reply_markup
+    assert any(
+        "left" in row[1].text and "right" in row[0].text for row in kb.inline_keyboard if len(row) == 2
+    )
+    assert (await layout(await factories.customer(session, shop)))["columns"] == 1
+
+
+async def test_private_qr(env) -> None:  # type: ignore[no-untyped-def]
+    send, fake = env["send"], env["fake"]
+    await send(message_update(UID, "/start"))
+    await send(message_update(UID, "/advanced"))
+    assert fake.last(SendMessage).text == FA("advanced_menu")
+    await send(callback_update(UID, "advanced:qr"))
+    await send(message_update(UID, "x" * 513))
+    assert fake.last(SendMessage).text == FA("qr_prompt_text")
+    await send(message_update(UID, "a" * 512))
+    assert fake.last(SendPhoto).caption == FA("advanced_menu")
+    await send(message_update(UID, "/qr hello"))
+    assert fake.last(SendPhoto).reply_markup
+
+
 def test_premium_emoji_text_rewrite() -> None:
     mapping = premium_emoji.clean_map({"🔥": "5368324170671202286", "<b>": "1", "😀": "nope"})
     assert mapping == {"🔥": "5368324170671202286"}
@@ -397,3 +445,12 @@ async def test_connection_guides_per_device(session, env) -> None:  # type: igno
         await shop_settings.set_many(
             session, shop.id, {"connection_guides": [{"title": "x", "text": "y", "media_url": "http://bad"}]}
         )
+
+
+def test_selected_row_count() -> None:
+    from paurubot.bot.service_layout import page_shape
+
+    for rows in range(1, 21):
+        for columns in range(1, 9):
+            height, width = page_shape({"rows": rows, "columns": columns})
+            assert height == rows and 1 <= width <= columns and width * height <= 90

@@ -292,6 +292,7 @@ def services_kb(
     page: int,
     has_next: bool,
     *,
+    prefs: dict[str, int] | None = None,
     stock: bool = False,
     muted: bool | None = None,
     all_links: bool = False,
@@ -304,14 +305,28 @@ def services_kb(
         kb.row(InlineKeyboardButton(text=t("btn_import_service"), callback_data=Svc(action="claim").pack()))
     if all_links:
         kb.row(InlineKeyboardButton(text=t("btn_all_links"), callback_data=Svc(action="all").pack()))
+    from paurubot.core.formatting import size
+
+    options = prefs or {"name": 1, "columns": 1}
+    buttons = []
     for service in items:
-        name = service.label or service.panel_username
-        kb.row(
-            InlineKeyboardButton(
-                text=f"{STATUS_ICON.get(service.status, '')} {name}",
-                callback_data=Svc(action="view", id=service.id).pack(),
-            )
+        parts = [STATUS_ICON.get(service.status, "")]
+        if options.get("prefix"):
+            parts.append(t("layout_prefix"))
+        if options.get("name"):
+            parts.append(service.label or service.panel_username)
+        else:
+            parts.append(f"#{service.id}")
+        if options.get("panel") and service.panel:
+            parts.append(service.panel.name)
+        if options.get("volume"):
+            parts.append(size(service.remaining_bytes) if service.data_limit else "∞")
+        buttons.append(
+            InlineKeyboardButton(text=" ".join(parts), callback_data=Svc(action="view", id=service.id).pack())
         )
+    if buttons:
+        kb.row(*buttons, width=options["columns"])
+    kb.row(InlineKeyboardButton(text=t("layout_title"), callback_data=Svc(action="layout").pack()))
     nav: list[InlineKeyboardButton] = []
     if page > 0:
         nav.append(
