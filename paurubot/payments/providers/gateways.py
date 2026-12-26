@@ -1043,6 +1043,25 @@ class CardPay(Gateway):
             redirect_url=_page(data.get("payment_url"), {urlsplit(self.base(cfg)).netloc.lower()}),
         )
 
+    async def verify(self, payment: Payment, cfg: dict[str, Any], params: dict[str, Any]) -> Verification:
+        ref = payment.provider_ref
+        if not ref or not re.fullmatch(r"PAY_[A-Za-z0-9_-]{8,64}", ref):
+            return Verification(False)
+        data = await self.post_order(cfg, f"{self.path}/{ref}/verify")
+        if data.get("status") != "paid":
+            return Verification(False)
+        if (
+            data.get("payment_id") != ref
+            or data.get("currency", "IRR") != "IRR"
+            or payment.provider_currency != "IRR"
+            or _rial(data.get("original_amount")) != payment.amount * 10
+            or not payment.provider_amount
+            or _rial(data.get("payable_amount")) != payment.provider_amount
+            or not 1 <= payment.provider_amount - payment.amount * 10 <= 999
+        ):
+            return Verification(False, detail="rial_order_mismatch")
+        return Verification(True, provider_tx_id=ref, amount=payment.amount, currency="IRT")
+
 
 GATEWAYS: dict[str, Gateway] = {
     gateway.name: gateway

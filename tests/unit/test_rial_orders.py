@@ -130,3 +130,26 @@ async def test_cardpay_request():
     assert (await provider.create(payment(), CP)).provider_amount == 100123
     assert not await provider.enabled({**CP, "cardpay_bank_card_id": "-1"})
     assert not await provider.enabled({**CP, "cardpay_url": "http://pay.example.org"})
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {},
+        {"payment_id": "PAY_abcdefgh"},
+        {"original_amount": 99999},
+        {"payable_amount": 100124},
+        {"currency": "USD"},
+        {"status": "pending"},
+    ],
+)
+async def test_cardpay_verification(change):
+    def reply(req):
+        assert req.url.path.endswith("/PAY_12345678/verify") and not req.content
+        return httpx.Response(200, json={"success": True, "data": {**REMOTE, "status": "paid", **change}})
+
+    row = payment()
+    row.provider_ref = REMOTE["payment_id"]
+    result = await gw.CardPay(httpx.MockTransport(reply)).verify(row, CP, {"paid": True})
+    assert result.paid == (not change)
+    assert result.amount == (None if change else row.amount)
