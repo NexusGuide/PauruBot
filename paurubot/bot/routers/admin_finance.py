@@ -52,6 +52,7 @@ GATEWAYS = (
     "blupal",
     "variza",
     "bbc",
+    "cardpay",
     "abangateway",
     "atlaspay",
     "zarinpal",

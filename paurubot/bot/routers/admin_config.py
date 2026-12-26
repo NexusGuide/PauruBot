@@ -96,6 +96,13 @@ _GROUPS: dict[str, tuple[str, ...]] = {
         "bbc_enabled",
         "bbc_api_key",
     ),
+    "cardpay": (
+        "cardpay_enabled",
+        "cardpay_api_key",
+        "cardpay_url",
+        "cardpay_secret",
+        "cardpay_bank_card_id",
+    ),
     "abangateway": (
         "abangateway_enabled",
         "abangateway_url",

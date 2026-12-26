@@ -1,4 +1,5 @@
 {
+  "adm_f_gateway_cardpay": "CardPay",
   "adm_f_gateway_bbc": "BezanBeCard",
   "adm_f_home": "💎 <b>Finance & payments</b>\nManage reports, gateways and card transfers here.",
   "adm_f_closed": "🔒 Finance closed.",

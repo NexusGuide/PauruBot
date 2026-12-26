@@ -162,3 +162,10 @@ async def test_cardpay_registration():
     assert engine.provider("cardpay") is gw.GATEWAYS["cardpay"]
     assert "cardpay_enabled" in ONLINE_GATEWAY_SETTINGS
     assert not await engine.provider("cardpay").enabled({})
+
+
+def test_cardpay_admin_labels():
+    from paurubot.i18n import catalog
+
+    for lang in ("fa", "en"):
+        assert catalog(lang)["adm_cfg_group_cardpay"] and catalog(lang)["adm_f_gateway_cardpay"]

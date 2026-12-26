@@ -1,4 +1,10 @@
 {
+  "adm_cfg_group_cardpay": "CardPay",
+  "adm_cfg_cardpay_enabled": "Enabled",
+  "adm_cfg_cardpay_api_key": "API key",
+  "adm_cfg_cardpay_url": "HTTPS address",
+  "adm_cfg_cardpay_secret": "Signing secret",
+  "adm_cfg_cardpay_bank_card_id": "Optional bank card ID",
   "adm_cfg_group_bbc": "BezanBeCard",
   "adm_cfg_bbc_enabled": "Enabled",
   "adm_cfg_bbc_api_key": "API key",
