@@ -31,7 +31,17 @@ export function TicketUpload({ id, maxMb, disabled, onSaved, onBusy }: { id: num
       let confirmed = false;
       let reason = "tickets_file_uncertain";
       try { const body = JSON.parse(current.responseText); confirmed = current.status === 200 && body.ticket?.id === id && Number.isSafeInteger(body.message_id);
-        if (current.status >= 400 && current.status < 500) reason = body.error === "ticket_file_quota" ? "tickets_file_quota" : body.error === "ticket_request_conflict" ? "tickets_file_conflict" : "tickets_file_rejected"; } catch { /* unknown response: keep replay key */ }
+        if (current.status >= 400 && current.status < 500) {
+          switch (body.error) {
+            case "ticket_file_quota": reason = "tickets_file_quota"; break;
+            case "ticket_request_conflict": reason = "tickets_file_conflict"; break;
+            case "ticket_files_disabled":
+            case "ticket_rate_limited":
+            case "ticket_closed":
+            case "ticket_file_too_large": reason = "err_" + body.error; break;
+            default: reason = "tickets_file_rejected";
+          }
+        } } catch { /* unknown response: keep replay key */ }
       finish(confirmed, reason);
     };
     current.onerror = current.ontimeout = current.onabort = () => finish(false);
