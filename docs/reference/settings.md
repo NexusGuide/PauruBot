@@ -286,6 +286,7 @@ Each shop's settings, changed in the admin panel under Settings (appearance ones
 
 | Key | Type | Default | Meaning |
 |---|---|---|---|
+| `auto_renew_lead_hours` | int | 1 | Auto-renew hours before expiry (0–72, carry-over or extra days only) |
 | `renew_resets_usage` | bool | true | Renewal resets usage. When off, leftover data carries over |
 | `renew_mode` | str | "" | When renewing. extend_reset, extend_carry, restart_reset or restart_carry; empty follows "Renewal resets usage". A plan can choose its own |
 | `warn_remaining_percent` | int | 10 | Low data warning (% left) |

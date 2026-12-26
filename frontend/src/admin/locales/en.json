@@ -2141,6 +2141,8 @@
   "setting_referral_reward_mode_hint": "What the inviter gets: a share of the friend's purchase in the wallet, a free config for every few invites, or both.",
   "setting_remnawave_loyalty_tags": "Remnawave loyalty tags",
   "setting_remnawave_loyalty_tags_hint": "Each Remnawave user is tagged GOLD (5+), SILVER (3+) or BRONZE (1+) by its buyer's active services.",
+  "setting_auto_renew_lead_hours": "Auto-renew hours before expiry (0–72, carry-over or extra days only)",
+  "err_auto_renew_lead_invalid": "Enter a number between 0 and 72.",
   "setting_renew_mode": "When renewing",
   "setting_renew_mode_follow": "Follow “renewal resets usage”",
   "setting_renew_mode_hint": "extend_reset, extend_carry, restart_reset or restart_carry; empty follows \"Renewal resets usage\". A plan can choose its own.",

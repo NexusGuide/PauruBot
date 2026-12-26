@@ -2141,6 +2141,8 @@
   "setting_referral_reward_mode_hint": "دعوت‌کننده چه بگیرد: درصدی از خرید دوستش در کیف پول، کانفیگ رایگان به ازای هر چند دعوت، یا هر دو.",
   "setting_remnawave_loyalty_tags": "برچسب وفاداری در Remnawave",
   "setting_remnawave_loyalty_tags_hint": "هر کاربر Remnawave بر اساس تعداد سرویس‌های فعال خریدارش برچسب GOLD (۵+)، SILVER (۳+) یا BRONZE (۱+) می‌گیرد.",
+  "setting_auto_renew_lead_hours": "ساعت پیش‌تمدید خودکار (۰ تا ۷۲، فقط تمدید با حفظ زمان و حجم یا افزایش روز)",
+  "err_auto_renew_lead_invalid": "عدد بین ۰ تا ۷۲ وارد کنید.",
   "setting_renew_mode": "هنگام تمدید",
   "setting_renew_mode_follow": "طبق گزینهٔ «تمدید مصرف را صفر کند»",
   "setting_renew_mode_hint": "extend_reset، extend_carry، restart_reset یا restart_carry؛ خالی یعنی طبق «صفر شدن مصرف با تمدید». هر پلن می‌تواند حالت خودش را داشته باشد.",
