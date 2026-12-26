@@ -2223,6 +2223,8 @@ async def decor(
     title = t(f"section_pick_{section}")
     media = await ux.get_section_media(session, shop.id, section)
     await call.answer()
+    if action == "cancel":
+        await state.update_data(decor_pending=None)
     if action == "remove":
         import secrets
 
@@ -2236,7 +2238,7 @@ async def decor(
         kb.button(
             text=t("section_remove"), callback_data=Admin(section="decor", action="confirm", id=i, page=token)
         )
-        kb.button(text=t("btn_back"), callback_data=Admin(section="decor"))
+        kb.button(text=t("btn_back"), callback_data=Admin(section="decor", action="cancel", id=i))
         kb.adjust(1)
         await show(call, title + "\n" + t("section_confirm"), kb.as_markup())
         return
