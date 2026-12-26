@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { readTheme, type Library, type NamedTheme } from "@shared/shopTheme";
+import { activateWithCopy, readTheme, type Library, type NamedTheme } from "@shared/shopTheme";
 import { useSession } from "../session";
 
 const initial: NamedTheme = {
@@ -50,6 +50,10 @@ export function ThemeLibrary({ value, change }: { value: unknown; change: (v: Li
         </label>)}
       </details>
       <div className="flex flex-wrap gap-2">
+        {active >= 0 && active !== i && <button type="button" className={action} disabled={themes.length >= 20}
+          onClick={() => change(activateWithCopy({ themes, active }, i))}>
+          {label("فعال‌سازی با ذخیره نسخه تم فعلی", "Activate and save a copy of current theme")}
+        </button>}
         <button type="button" className={action} disabled={themes.length >= 20} onClick={() => add(item)}>{label("ساخت کپی","Duplicate")}</button>
         <a className={action} download="miniapp-theme.json" href={"data:application/json;charset=utf-8," + encodeURIComponent(JSON.stringify(item))}>{label("خروجی فایل","Export")}</a>
         <button type="button" className={action} onClick={() => change({ themes: themes.filter((_, j) => j !== i), active: active === i ? -1 : active > i ? active - 1 : active })}>{label("حذف","Remove")}</button>

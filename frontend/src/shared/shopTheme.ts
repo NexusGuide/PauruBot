@@ -15,3 +15,15 @@ export function readTheme(input: unknown): NamedTheme | null {
   }
   return { name: name.trim(), light, dark, radius, opacity };
 }
+
+
+export function activateWithCopy({ themes, active }: Library, next: number): Library {
+  if (!themes[active] || next === active || themes.length >= 20 || !themes[next]) return { themes, active };
+  const source = themes[active];
+  let n = 1;
+  let name: string;
+  do { name = Array.from(source.name.trim()).slice(0, 20).join("") + " #" + n++; }
+  while (themes.some(item => item.name.trim() === name));
+  return { active: next, themes: [...themes, { ...source, name, light: { ...source.light }, dark: { ...source.dark } }] };
+}
+
