@@ -129,6 +129,9 @@ def ref(service: Service) -> PanelRef:
 
 def apply_panel_user(service: Service, info: PanelUser, *, coefficient: float = 1.0) -> None:
     counted = int(info.used_bytes * coefficient) if coefficient != 1.0 else info.used_bytes
+    if service.status == ServiceStatus.ON_HOLD and not service.used_bytes and not service.online_at:
+        # A panel may switch to active before its traffic counters catch up.
+        service.alerts_sent = {**(service.alerts_sent or {}), "_waiting_connection": True}
     service.used_bytes = counted
     if info.limits_known:
         service.data_limit = info.data_limit

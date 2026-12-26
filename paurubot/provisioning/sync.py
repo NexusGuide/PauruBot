@@ -78,6 +78,10 @@ async def evaluate_alerts(
         jobs.append(payload)
 
     if service.status == ServiceStatus.ACTIVE:
+        online = getattr(service, "online_at", None)
+        if sent.get("_waiting_connection") and (service.used_bytes or online):
+            sent.pop("_waiting_connection")
+            once("connected", "1", {})
         if service.data_limit:
             remaining = max(0, service.data_limit - service.used_bytes)
             if alert_policy.is_low_volume(
@@ -98,7 +102,7 @@ async def evaluate_alerts(
                 once("expiring", period, {"days": max(1, math.ceil(seconds / 86400))})
         nudge = int(cfg.get("first_use_nudge_hours") or 0)
         created = getattr(service, "created_at", None)
-        if nudge > 0 and not service.used_bytes and created is not None:
+        if nudge > 0 and not service.used_bytes and not online and created is not None:
             # Bought but never connected: one nudge with the connection guide (settings › reminders).
             age = (datetime.now(UTC) - created).total_seconds()
             if nudge * 3600 <= age <= nudge * 3600 + 7 * 86400:
