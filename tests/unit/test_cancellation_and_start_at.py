@@ -163,6 +163,8 @@ async def test_fixed_renewal_waits_on_early_exhaustion(session, monkeypatch):  #
     await orders.enqueue_provision(session, order)
     assert processing_key(order.params)[0] == "renew_fixed"
     assert await orders.release_queued(session, svc.id) == 0
+    assert not await orders.has_queued(session, svc.id)
     order.params = {"queued": True}
     await session.flush()
     assert await orders.release_queued(session, svc.id) == 1
+    assert await orders.has_queued(session, svc.id)
