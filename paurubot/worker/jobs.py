@@ -18,6 +18,7 @@ from paurubot.panels import PanelError, PanelNotFound, PanelUnavailable
 from paurubot.payments import engine as payments
 from paurubot.provisioning import lifecycle, sync
 from paurubot.worker import config_files, queue
+from paurubot.worker.channel_posts import deliver as deliver_post
 from paurubot.worker.runner import Defer, Permanent, QueueSpec, Retry, every, register_queue
 
 log = logging.getLogger(__name__)
@@ -255,6 +256,10 @@ register_queue(
 async def fulfill_payment(session: AsyncSession, job: queue.Claimed) -> None:
     await payments.fulfill_one(session, int(job.payload["payment_id"]))
 
+
+register_queue(
+    "channel_posts", QueueSpec({"publish": deliver_post, "expire": deliver_post}, batch=4, lease_seconds=120)
+)
 
 register_queue("payments", QueueSpec({"fulfill": fulfill_payment}, batch=10))
 
