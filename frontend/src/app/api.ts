@@ -31,7 +31,7 @@ export interface Me {
     support: string | null;
     languages: string[];
     /** The shop's own look (REF-08); missing from older servers. */
-    brand?: { theme?: ShopTheme; accent: string | null; hex?: string | null; logo: boolean; notice: string | null };
+    brand?: { choices?: (ShopTheme & { name: string })[]; theme?: ShopTheme; accent: string | null; hex?: string | null; logo: boolean; notice: string | null };
   };
   /** True on the main shop: this customer may apply to become a partner (0.1.3). */
   partner_apply?: boolean;

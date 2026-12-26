@@ -2055,6 +2055,8 @@
   "err_miniapp_themes_invalid": "Check theme colours, limits and unique names.",
   "setting_miniapp_accent": "Mini App accent colour",
   "setting_miniapp_accent_hint": "A preset, or any #RRGGBB colour; the readable ink is chosen automatically. Each reseller bot has its own.",
+  "setting_miniapp_theme_choice": "Customer theme selection",
+  "setting_miniapp_theme_choice_hint": "Enabling this publishes all saved library themes to customers.",
   "setting_miniapp_enabled": "Mini App is on",
   "setting_miniapp_enabled_hint": "The bot shows the button that opens the Mini App.",
   "setting_miniapp_logo": "Mini App logo from the bot's profile photo",

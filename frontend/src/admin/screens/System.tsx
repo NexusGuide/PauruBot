@@ -885,7 +885,7 @@ export function Settings() {
 
 // The Mini App's appearance group also holds the bot menu's layout (edited on the bot-menu
 // screen); these four are the Mini App's own look, which no screen used to offer.
-export const LOOK_KEYS = ["miniapp_enabled", "miniapp_accent", "miniapp_logo", "miniapp_notice"];
+export const LOOK_KEYS = ["miniapp_enabled", "miniapp_theme_choice", "miniapp_accent", "miniapp_logo", "miniapp_notice"];
 // The light-theme accents from the Mini App's app.css ([data-accent=…]); "" is its default blue.
 const ACCENTS: Record<string, { ink: string; soft: string }> = {
   "": { ink: "#256fb6", soft: "#e8f1fa" },

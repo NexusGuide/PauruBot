@@ -180,7 +180,8 @@ test("the Mini App look page edits real appearance settings, each with a label",
   const keys = JSON.parse(system.match(/export const LOOK_KEYS = (\[[^\]]+\])/)[1]);
   const specs = readFileSync(new URL("../../paurubot/core/settings.py", import.meta.url), "utf8");
   const fa = locale("fa"), en = locale("en");
-  assert.equal(keys.length, 4);
+  assert.equal(keys.length, 5);
+  assert.ok(keys.includes("miniapp_theme_choice"));
   for (const key of keys) {
     assert.match(specs, new RegExp(`"${key}": Spec\\([^)]*"appearance"\\)`), `${key} is an appearance setting`);
     assert.ok(`setting_${key}` in fa && `setting_${key}` in en, `label for ${key}`);

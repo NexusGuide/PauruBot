@@ -2055,6 +2055,8 @@
   "err_miniapp_themes_invalid": "رنگ‌ها، محدودهٔ تنظیمات و یکتا بودن نام تم‌ها را بررسی کنید.",
   "setting_miniapp_accent": "رنگ اصلی مینی‌اپ",
   "setting_miniapp_accent_hint": "یک رنگ آماده یا هر کد #RRGGBB؛ رنگ متن خودکار انتخاب می‌شود. هر ربات نماینده رنگ خودش را دارد.",
+  "setting_miniapp_theme_choice": "انتخاب تم سفارشی توسط مشتری",
+  "setting_miniapp_theme_choice_hint": "با فعال‌سازی، همه تم‌های ذخیره‌شده در کتابخانه برای مشتری قابل مشاهده خواهند بود.",
   "setting_miniapp_enabled": "مینی‌اپ روشن است",
   "setting_miniapp_enabled_hint": "دکمهٔ باز کردن مینی‌اپ در ربات نشان داده می‌شود.",
   "setting_miniapp_logo": "لوگوی مینی‌اپ از عکس پروفایل ربات",

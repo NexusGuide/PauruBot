@@ -181,6 +181,7 @@ Each shop's settings, changed in the admin panel under Settings (appearance ones
 
 | Key | Type | Default | Meaning |
 |---|---|---|---|
+| `miniapp_theme_choice` | bool | false | Customer theme selection. Enabling this publishes all saved library themes to customers |
 | `miniapp_enabled` | bool | true | Mini App is on. The bot shows the button that opens the Mini App |
 | `miniapp_themes` | dict | {} | Mini App themes. Save up to 20 named themes in Appearance |
 | `miniapp_accent` | str | "" | Mini App accent colour. A preset, or any #RRGGBB colour; the readable ink is chosen automatically. Each reseller bot has its own |
