@@ -66,3 +66,25 @@ async def convert(session: AsyncSession, c: Customer, amount: int, message_id: i
         kind="invite_convert",
         idempotency_key=f"invite-convert:{c.id}:{message_id}",
     )
+
+
+async def summary(session: AsyncSession, c: Customer) -> tuple[int, int, int]:
+    from sqlalchemy import func
+
+    from paurubot.db.models import LedgerEntry, LedgerJournal
+
+    available = await session.scalar(
+        select(LedgerAccount.balance).where(
+            LedgerAccount.shop_id == c.shop_id, LedgerAccount.code == f"invites:{c.id}"
+        )
+    )
+    holds = select(LedgerAccount.id).where(
+        LedgerAccount.shop_id == c.shop_id, LedgerAccount.code.like(f"payout:{c.id}:%")
+    )
+    pending = await session.scalar(select(func.sum(LedgerAccount.balance)).where(LedgerAccount.id.in_(holds)))
+    paid = await session.scalar(
+        select(func.sum(LedgerEntry.amount))
+        .join(LedgerJournal, LedgerJournal.id == LedgerEntry.journal_id)
+        .where(LedgerEntry.account_id.in_(holds), LedgerJournal.kind == "invite_paid")
+    )
+    return int(available or 0), int(pending or 0), -int(paid or 0)

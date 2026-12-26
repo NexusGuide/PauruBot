@@ -40,7 +40,13 @@ async def wallet_text(session: AsyncSession, customer: Customer, t: Texts) -> st
     balance = await wallet_balance(session, customer.shop_id, customer.id)
     text = t("wallet_home", balance=money(balance), id=customer.telegram_id)
     cfg = await shop_settings.load(session, customer.shop_id)
-    if cfg.get("referral_separate") and not customer.is_reseller:
+    from paurubot.ledger.invites import summary
+
+    available, pending, paid = await summary(session, customer)
+    if (cfg.get("referral_separate") and not customer.is_reseller) or available or pending or paid:
+        text += "\n" + t(
+            "invite_balances", available=money(available), pending=money(pending), paid=money(paid)
+        )
         from paurubot.ledger.invites import minimum
 
         text += "\n" + t("invite_minimum", amount=money(await minimum(session, customer.shop_id)))

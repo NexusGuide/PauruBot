@@ -154,3 +154,11 @@ async def test_convert_invites(session, shop):
     for _ in range(2):
         await convert(session, c, 3000, 9)
     assert await wallet_balance(session, shop.id, c.id) == 3000
+
+
+async def test_invite_summary(session, shop):
+    from paurubot.ledger.invites import request_card, summary
+
+    c = await _earned(session, shop)
+    await request_card(session, c, 6000, await _card(session, c), 11)
+    assert await summary(session, c) == (4000, 6000, 0)
