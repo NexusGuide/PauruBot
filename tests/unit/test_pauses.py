@@ -84,3 +84,28 @@ def test_pause_plans():
     settings._check("pause_plans", [1, 2])
     with pytest.raises(settings.SettingError):
         settings._check("pause_plans", [True])
+
+
+async def test_staff_hold_separate_from_customer_allowance(session):
+    shop = await factories.shop(session)
+    panel = await factories.panel(session, shop, PanelKind.MARZNESHIN)
+    c = await factories.customer(session, shop)
+    s = Service(
+        shop_id=shop.id,
+        customer_id=c.id,
+        panel_id=panel.id,
+        panel_username="review",
+        status=ServiceStatus.ACTIVE,
+        expire_at=utcnow() + timedelta(days=5),
+    )
+    session.add(s)
+    await session.flush()
+    assert not await pauses.request(session, c, s.id, 2, "   ")
+    assert not await pauses.request(session, c, s.id, 2)
+    assert await pauses.request(session, c, s.id, 2, "support request")
+    assert s.pause_state["count"] == 0 and s.pause_state["reason"] == "support request"
+    s.disabled_reason = "vacation"
+    s.pause_state = {**s.pause_state, "held": True}
+    await session.flush()
+    assert not await pauses.resume(session, c, s.id)
+    assert await pauses.resume(session, c, s.id, staff=True)

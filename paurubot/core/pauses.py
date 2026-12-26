@@ -20,7 +20,14 @@ from paurubot.provisioning import lifecycle
 
 async def request(db: AsyncSession, c: Customer, sid: int, days: int = 1, reason: str = "") -> bool:
     cfg = await settings.load(db, c.shop_id)
-    if not cfg.get("pause_enabled") or c.is_banned or not 1 <= days <= int(cfg.get("pause_days") or 1):
+    staff = bool(reason.strip())
+    if reason and (not staff or len(reason) > 240):
+        return False
+    if (
+        (not staff and not cfg.get("pause_enabled"))
+        or c.is_banned
+        or not 1 <= days <= (90 if staff else int(cfg.get("pause_days") or 1))
+    ):
         return False
     s = await db.scalar(
         select(Service)
@@ -64,13 +71,13 @@ async def request(db: AsyncSession, c: Customer, sid: int, days: int = 1, reason
         return False
     now = utcnow()
     seconds = int((s.expire_at - now).total_seconds())
-    if seconds <= 0 or seconds < int(cfg.get("pause_min_days") or 0) * 86400:
+    if seconds <= 0 or (not staff and seconds < int(cfg.get("pause_min_days") or 0) * 86400):
         return False
-    if cfg.get("pause_plans") and s.plan_id not in cfg["pause_plans"]:
+    if not staff and cfg.get("pause_plans") and s.plan_id not in cfg["pause_plans"]:
         return False
     old = s.pause_state or {}
     count = old.get("count", 0) if old.get("expiry") == int(s.expire_at.timestamp()) else 0
-    if count >= int(cfg.get("pause_count") or 1):
+    if not staff and count >= int(cfg.get("pause_count") or 1):
         return False
     s.pause_state = {
         "owner": c.id,
@@ -78,7 +85,7 @@ async def request(db: AsyncSession, c: Customer, sid: int, days: int = 1, reason
         "until": int((now + timedelta(days=days)).timestamp()),
         "remaining": seconds,
         "expiry": int(s.expire_at.timestamp()),
-        "count": count + 1,
+        "count": count if staff else count + 1,
         "reason": reason,
         "history": old.get("history", []),
     }
@@ -162,7 +169,12 @@ async def process(db: AsyncSession, s: Service) -> None:
             "count": state["count"],
             "history": [
                 *state["history"][-19:],
-                {"start": state["start"], "end": until, "remaining": state["remaining"]},
+                {
+                    "start": state["start"],
+                    "end": until,
+                    "remaining": state["remaining"],
+                    "staff": bool(state.get("reason")),
+                },
             ],
         }
 
