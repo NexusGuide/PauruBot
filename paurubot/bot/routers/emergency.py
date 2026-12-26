@@ -148,3 +148,33 @@ async def einbox(
     if len(rows) > 10:
         lines.append(f"/einbox {rows[9].id}")
     await message.answer("\n".join(lines) or t("emergency_empty"))
+
+
+@router.message(Command("edecline"), StaffOnly("services.write"))
+async def edecline(
+    message: Message,
+    command: CommandObject,
+    session: AsyncSession,
+    t: Texts,
+    shop: Shop,
+    staff: StaffIdentity,
+) -> None:
+    if not manager(staff):
+        return
+    args = (command.args or "").split(maxsplit=2)
+    if len(args) != 3 or not number(args[0]) or len(args[2]) > 200:
+        await message.answer("/edecline 123 token reason")
+        return
+    sid = number(args[0])
+    ok = await emergency.approve(session, shop.id, sid, args[1], rejection=args[2])
+    if ok:
+        await record(
+            session,
+            shop_id=shop.id,
+            actor=Actor("staff", staff.id),
+            action="emergency.declined",
+            entity="service",
+            entity_id=sid,
+            after={"reason": args[2], "telegram_id": message.from_user.id if message.from_user else None},
+        )
+    await message.answer(t("review_declined" if ok else "emergency_unavailable"))

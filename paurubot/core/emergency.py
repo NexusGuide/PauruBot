@@ -174,7 +174,7 @@ async def claim(
     return order
 
 
-async def approve(db: AsyncSession, shop_id: int, sid: int, token: str) -> bool:
+async def approve(db: AsyncSession, shop_id: int, sid: int, token: str, *, rejection: str = "") -> bool:
     s = await db.scalar(
         select(Service)
         .where(Service.id == sid, Service.shop_id == shop_id)
@@ -191,6 +191,6 @@ async def approve(db: AsyncSession, shop_id: int, sid: int, token: str) -> bool:
         or r["until"] <= int(utcnow().timestamp())
     ):
         return False
-    s.emergency_review = {**r, "state": "approved"}
+    s.emergency_review = {**r, "state": "declined" if rejection else "approved", "reason": rejection}
     await db.flush()
     return True
