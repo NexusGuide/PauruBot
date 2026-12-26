@@ -59,6 +59,8 @@ async def claim(
         )
     ):
         return None
+    if cfg["emergency_plans"] and s.plan_id not in cfg["emergency_plans"]:
+        return None
     purchase = await db.scalar(
         select(Order.id)
         .where(

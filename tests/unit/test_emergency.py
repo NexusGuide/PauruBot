@@ -32,6 +32,9 @@ async def test_claim(session):
     )
     await session.flush()
     assert not await emergency.claim(session, shop.id, (await factories.customer(session, shop)).id, s.id)
+    await settings.set_many(session, shop.id, {"emergency_plans": [123]})
+    assert not await emergency.claim(*args)
+    await settings.set_many(session, shop.id, {"emergency_plans": []})
     result = await emergency.claim(*args)
     assert result and result.params["origin_service"] == s.id
     assert not await emergency.claim(*args)

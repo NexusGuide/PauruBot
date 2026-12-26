@@ -2167,6 +2167,8 @@
   "setting_emergency_minimum_hint": "حداقل مبلغ خرید یا تمدید همین سرویس",
   "setting_emergency_daily": "سقف روزانه بسته‌های اضطراری فروشگاه",
   "setting_emergency_daily_hint": "صفر یعنی بدون سقف روزانه فروشگاه",
+  "setting_emergency_plans": "انتخاب پلن‌های واجد شرایط بسته اضطراری",
+  "setting_emergency_plans_hint": "خالی یعنی همه پلن‌ها",
   "setting_renew_queue_when_active": "رزرو تمدید برای سرویس فعال",
   "setting_renew_queue_when_active_hint": "تمدید سرویسی که هنوز وقت و حجم داره، بعد از تموم شدن دوره‌ی فعلی اعمال می‌شه.",
   "setting_renew_resets_usage": "تمدید مصرف را صفر کند",
