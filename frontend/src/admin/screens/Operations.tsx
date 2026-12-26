@@ -83,6 +83,7 @@ export function Operations() {
   const [overrideUserId, setOverrideUserId] = useState<number | null>(null);
   const [overrideLimit, setOverrideLimit] = useState<number | null>(3);
   const [mediaSection, setMediaSection] = useState("start");
+  const [mediaType, setMediaType] = useState("photo");
   const [mediaFileId, setMediaFileId] = useState("");
   const [mediaCaption, setMediaCaption] = useState("");
   const [cardRuleKind, setCardRuleKind] = useState("whitelist");
@@ -117,7 +118,7 @@ export function Operations() {
         call<{ items: JsonMap[] }>("/api/admin/foxima/file-rules").catch(() => ({ items: [] })),
         call<{ shelves: JsonMap[] }>("/api/admin/foxima/shelves").catch(() => ({ shelves: [] })),
         call<{ items: JsonMap[] }>("/api/admin/foxima/test-overrides").catch(() => ({ items: [] })),
-        call<{ items: Record<string, JsonMap> }>("/api/admin/foxima/section-media").catch(() => ({ items: {} })),
+        call<{ items: Record<string, JsonMap> }>("/api/admin/foxima/section-media").catch(() => ({ items: {} as Record<string, JsonMap> })),
         call<{ items: JsonMap[] }>("/api/admin/foxima/card-rules").catch(() => ({ items: [] })),
         call<{ items: JsonMap[] }>("/api/admin/foxima/temp-texts").catch(() => ({ items: [] })),
         call<{ items: JsonMap[] }>("/api/admin/foxima/disputes").catch(() => ({ items: [] })),
@@ -132,6 +133,11 @@ export function Operations() {
       setShelves(shRes.shelves ?? []);
       setTestOverrides(toRes.items ?? []);
       setSectionMedia(Object.values(smRes.items ?? {}));
+      const first = smRes.items?.start;
+      setMediaSection("start");
+      setMediaType(String(first?.media_type ?? "photo"));
+      setMediaFileId(String(first?.file_id ?? ""));
+      setMediaCaption(String(first?.caption ?? ""));
       setCardRules(crRes.items ?? []);
       setTempTexts(ttRes.items ?? []);
       setDisputes(dpRes.items ?? []);
@@ -581,7 +587,25 @@ export function Operations() {
             <div className="mt-0 grid grid-cols-1 gap-3 border-t-0 pt-0 md:grid-cols-3">
               <Field label={isFa ? "بخش" : "Section"}>
                 {(id) => (
-                  <Input value={mediaSection} onChange={(e) => setMediaSection(e.target.value)} id={id} />
+                  <Select id={id} value={mediaSection} onChange={e => {
+                    const section = e.target.value;
+                    const record = sectionMedia.find(item => item.section_id === section);
+                    setMediaSection(section);
+                    setMediaType(String(record?.media_type ?? "photo"));
+                    setMediaFileId(String(record?.file_id ?? ""));
+                    setMediaCaption(String(record?.caption ?? ""));
+                  }}>
+                    {["start", "buy", "renew", "trial", "services", "wallet", "support", "tariffs", "help", "card"].map((key, index) =>
+                      <option key={key} value={key}>{isFa ? ["شروع", "خرید", "تمدید", "تست", "سرویس‌ها", "کیف پول", "پشتیبانی", "تعرفه", "آموزش", "پرداخت کارتی"][index] : key}</option>)}
+                  </Select>
+                )}
+              </Field>
+              <Field label={isFa ? "نوع رسانه" : "Media type"}>
+                {(id) => (
+                  <Select id={id} value={mediaType} onChange={e => setMediaType(e.target.value)}>
+                    {["photo","animation","video","sticker"].map((key, i) =>
+                      <option key={key} value={key}>{isFa ? ["عکس","گیف","ویدیو","استیکر"][i] : key}</option>)}
+                  </Select>
                 )}
               </Field>
               <Field label="Telegram file_id / URL">
@@ -591,7 +615,7 @@ export function Operations() {
               </Field>
               <Field label={isFa ? "کپشن" : "Caption"}>
                 {(id) => (
-                  <Input value={mediaCaption} onChange={(e) => setMediaCaption(e.target.value)} id={id} />
+                  <Input disabled={mediaType === "sticker"} value={mediaCaption} onChange={(e) => setMediaCaption(e.target.value)} id={id} />
                 )}
               </Field>
             </div>
@@ -602,7 +626,7 @@ export function Operations() {
                   if (!mediaSection.trim() || !mediaFileId.trim()) return;
                   await call(`/api/admin/foxima/section-media/${encodeURIComponent(mediaSection.trim())}`, {
                     method: "PUT",
-                    body: { media_type: "photo", file_id: mediaFileId.trim(), caption: mediaCaption },
+                    body: { media_type: mediaType, file_id: mediaFileId.trim(), caption: mediaType === "sticker" ? "" : mediaCaption },
                   });
                   toast(isFa ? "مدیای بخش ذخیره شد" : "Media saved", "ok");
                   void loadAll();

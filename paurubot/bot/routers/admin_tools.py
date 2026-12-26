@@ -1996,6 +1996,7 @@ def _look_kb(t: Texts, cfg: dict[str, Any]) -> InlineKeyboardMarkup:
     kb.button(text=t("adm_look_start_clear"), callback_data=Admin(section="look", action="start_clear"))
     kb.button(text=t("adm_look_banner_set"), callback_data=Admin(section="look", action="banner_set"))
     kb.button(text=t("adm_look_banner_clear"), callback_data=Admin(section="look", action="banner_clear"))
+    kb.button(text=t("section_picker"), callback_data=Admin(section="decor"))
     kb.button(text=t("adm_look_menu"), callback_data=Admin(section="look", action="menu"))
     kb.button(text=t("btn_back"), callback_data=Admin(section="home"))
     kb.adjust(1, 2, 2, 2, 1, 1)
@@ -2178,3 +2179,110 @@ async def service_note_save(
     await session.commit()
     await message.answer(t("adm_saved"), reply_markup=menu(t, cfg, staff))
     await message.answer(service_text(t, service), reply_markup=service_kb(t, service, staff))
+
+
+@router.callback_query(Admin.filter(F.section == "decor"), StaffOnly("settings.write"))
+async def decor(
+    call: CallbackQuery,
+    callback_data: Admin,
+    session: AsyncSession,
+    shop: ShopRow,
+    t: Texts,
+    staff: StaffIdentity,
+    state: FSMContext,
+) -> None:
+    from paurubot.auth import rbac
+    from paurubot.bot.routers.foxima import send_section_banner
+    from paurubot.foxima import ux
+
+    if (
+        rbac.is_scoped(staff.role)
+        or not isinstance(call.message, Message)
+        or call.message.chat.type != "private"
+    ):
+        await call.answer()
+        return
+    kb = InlineKeyboardBuilder()
+    action = callback_data.action
+    i = callback_data.id
+    if action == "show":
+        await state.update_data(decor_pending=None)
+        for j, key in enumerate(ux.MEDIA_SECTIONS):
+            kb.button(
+                text=t(f"section_pick_{key}"), callback_data=Admin(section="decor", action="open", id=j)
+            )
+        kb.button(text=t("btn_back"), callback_data=Admin(section="look"))
+        kb.adjust(2)
+        await call.answer()
+        await show(call, t("section_picker"), kb.as_markup())
+        return
+    if not 0 <= i < len(ux.MEDIA_SECTIONS):
+        await call.answer()
+        return
+    section = ux.MEDIA_SECTIONS[i]
+    title = t(f"section_pick_{section}")
+    media = await ux.get_section_media(session, shop.id, section)
+    await call.answer()
+    if action == "cancel":
+        await state.update_data(decor_pending=None)
+    if action == "remove":
+        import secrets
+
+        if not media:
+            await show(call, t("section_none"))
+            return
+        token = secrets.randbelow(2**31 - 1) + 1
+        await state.update_data(
+            decor_pending=[shop.id, section, media.id, media.updated_at.isoformat(), token]
+        )
+        kb.button(
+            text=t("section_remove"), callback_data=Admin(section="decor", action="confirm", id=i, page=token)
+        )
+        kb.button(text=t("btn_back"), callback_data=Admin(section="decor", action="cancel", id=i))
+        kb.adjust(1)
+        await show(call, title + "\n" + t("section_confirm"), kb.as_markup())
+        return
+    if action == "confirm":
+        from sqlalchemy import delete
+
+        from paurubot.db.models.foxima import SectionMedia
+
+        pending = (await state.get_data()).get("decor_pending")
+        await state.update_data(decor_pending=None)
+        if not media or pending != [
+            shop.id,
+            section,
+            media.id,
+            media.updated_at.isoformat(),
+            callback_data.page,
+        ]:
+            await call.message.answer(t("section_changed"))
+            return
+        removed = await session.scalar(
+            delete(SectionMedia)
+            .where(
+                SectionMedia.id == media.id,
+                SectionMedia.shop_id == shop.id,
+                SectionMedia.section_id == section,
+                SectionMedia.updated_at == media.updated_at,
+            )
+            .returning(SectionMedia.id)
+        )
+        await session.commit()
+        if removed is None:
+            await call.message.answer(t("section_changed"))
+            return
+        media = None
+    if media and media.file_id:
+        if action == "play":
+            session.info["clean_section_banners"] = False
+            if not await send_section_banner(call.message, session, shop_id=shop.id, section_id=section):
+                await call.message.answer(t("section_repair", name=title))
+            return
+        kb.button(text=t("section_play"), callback_data=Admin(section="decor", action="play", id=i))
+        kb.button(text=t("section_remove"), callback_data=Admin(section="decor", action="remove", id=i))
+    else:
+        title += "\n" + t("section_none")
+    kb.button(text=t("btn_back"), callback_data=Admin(section="decor"))
+    kb.adjust(1)
+    await show(call, title, kb.as_markup())
