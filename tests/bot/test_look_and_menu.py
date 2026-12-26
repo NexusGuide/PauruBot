@@ -658,3 +658,15 @@ async def test_start_audio_upload_preview_and_delivery(session, env) -> None:  #
     fake.reset()
     await send(message_update(UID, "/start"))
     assert fake.last(SendAudio).audio == "clip"
+
+
+async def test_new_shop_start_default(session, env) -> None:  # type: ignore[no-untyped-def]
+    from aiogram.methods import SetMessageReaction
+
+    await env["send"](message_update(UID, "/start"))
+    assert env["fake"].last(SetMessageReaction).reaction[0].emoji == "🔥"
+    await shop_settings.set_many(session, env["shop"].id, {"start_reaction": ""})
+    await session.commit()
+    env["fake"].reset()
+    await env["send"](message_update(UID, "/start"))
+    assert not any(isinstance(item, SetMessageReaction) for item in env["fake"].calls)
