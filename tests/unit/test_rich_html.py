@@ -18,3 +18,17 @@ def test_underline() -> None:
     data = paragraphs("<b><ins>سلام</ins></b>", True)
     assert data.blocks and data.is_rtl
     assert data.blocks[0].text[0].text == types.RichTextUnderline(text="سلام")
+
+
+def test_strike() -> None:
+    from aiogram import types
+
+    data = paragraphs("<b><s>سلام</s></b>", True)
+    assert data.blocks and data.is_rtl
+    assert data.blocks[0].text[0].text == types.RichTextStrikethrough(text="سلام")
+    data = paragraphs("<b><strike>سلام</strike></b>", True)
+    assert data.blocks and data.is_rtl
+    assert data.blocks[0].text[0].text == types.RichTextStrikethrough(text="سلام")
+    data = paragraphs("<b><del>سلام</del></b>", True)
+    assert data.blocks and data.is_rtl
+    assert data.blocks[0].text[0].text == types.RichTextStrikethrough(text="سلام")

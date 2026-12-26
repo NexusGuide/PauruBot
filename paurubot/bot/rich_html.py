@@ -6,11 +6,15 @@ from aiogram.types import (
     RichTextBold,
     RichTextCode,
     RichTextItalic,
+    RichTextStrikethrough,
     RichTextUnderline,
     RichTextUnion,
 )
 
 STYLES = {
+    "s": RichTextStrikethrough,
+    "strike": RichTextStrikethrough,
+    "del": RichTextStrikethrough,
     "u": RichTextUnderline,
     "ins": RichTextUnderline,
     "b": RichTextBold,
