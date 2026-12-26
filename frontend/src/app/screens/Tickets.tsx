@@ -198,7 +198,9 @@ function NewTicketForm({ serviceId }: { serviceId: number | null }) {
   const [writeError, setWriteError] = useState<string | null>(null);
   const guard = useRef(false);
   const live = useLive();
-  const blocked = saving || busy || data?.intake === false || !data || !subject.trim() || !text.trim() || (serviceId !== null && (linked.busy || !!linked.error || !linked.data));
+  const maxBody = data?.body_max ?? 4000;
+  const count = Array.from(text).length;
+  const blocked = count > maxBody || saving || busy || data?.intake === false || !data || !subject.trim() || !text.trim() || (serviceId !== null && (linked.busy || !!linked.error || !linked.data));
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     if (guard.current || blocked) return;
@@ -243,9 +245,9 @@ function NewTicketForm({ serviceId }: { serviceId: number | null }) {
           <input aria-label={t("tickets_subject")} value={subject} maxLength={128} required
             placeholder={t("tickets_subject_placeholder")} onChange={(event) => setSubject(event.target.value)} />
           <p className="app-lbl mt-4">{t("tickets_message")}</p>
-          <textarea aria-label={t("tickets_message")} value={text} rows={8} maxLength={data?.body_max ?? 4000} required
+          <textarea aria-label={t("tickets_message")} value={text} rows={8} aria-invalid={count > maxBody} required
             placeholder={t("tickets_message_placeholder")} onChange={(event) => setText(event.target.value)} />
-          <p className="app-hint mt-2 px-1 text-xs">{t("tickets_characters", { count: text.length, max: 4000 })}</p>
+          <p className="app-hint mt-2 px-1 text-xs">{t("tickets_characters", { count, max: maxBody })}</p>
         </fieldset>
         {writeError && <p role="alert" className="app-note mt-4" data-tone="danger">{writeError}</p>}
         <ActionBar
