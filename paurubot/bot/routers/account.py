@@ -446,7 +446,11 @@ async def ticket_department(
 
 @router.message(TicketStates.subject, F.text)
 async def ticket_subject(message: Message, t: Texts, state: FSMContext) -> None:
-    await state.update_data(subject=(message.text or "")[:128])
+    subject = (message.text or "").strip()
+    if not 1 <= len(subject) <= 128:
+        await message.answer(t("ticket_bad_subject"))
+        return
+    await state.update_data(subject=subject)
     await state.set_state(TicketStates.message)
     await message.answer(t("ticket_ask_message"))
 

@@ -297,6 +297,7 @@
   "terms_required_alert": "Please accept the terms first.",
   "terms_text": "📜 <b>Terms of use</b>\n\nBy using this service you accept the shop's terms.",
   "ticket_answered": "💬 Support replied to ticket #{id} ({subject}).",
+  "ticket_bad_subject": "Enter a subject of 1 to 128 characters.",
   "ticket_ask_message": "Send your message (text or photo):",
   "ticket_ask_subject": "Write the ticket subject:",
   "ticket_button": "#{id} · {subject} · {status}",

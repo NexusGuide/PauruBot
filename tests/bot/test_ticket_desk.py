@@ -56,6 +56,8 @@ async def test_ticket_desk_flow(session, env) -> None:  # type: ignore[no-untype
     assert "Sales desk" in offered and "Old desk" not in offered
     await send(callback_update(CUSTOMER, TicketCb(action="dept", id=closed_desk.id).pack()))
     await send(callback_update(CUSTOMER, TicketCb(action="dept", id=desk.id).pack()))
+    await send(message_update(CUSTOMER, "س" * 129))
+    assert FA("ticket_bad_subject") in _texts(fake)
     await send(message_update(CUSTOMER, "Billing"))
     await send(message_update(CUSTOMER, "Please help"))
     ticket = await session.scalar(select(Ticket).where(Ticket.customer_id == customer.id))

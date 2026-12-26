@@ -297,6 +297,7 @@
   "terms_required_alert": "اول قوانین رو بپذیر.",
   "terms_text": "📜 <b>قوانین استفاده</b>\n\nبا استفاده از این سرویس، قوانین فروشگاه رو می‌پذیری.",
   "ticket_answered": "💬 پشتیبانی به تیکت #{id} ({subject}) پاسخ داد.",
+  "ticket_bad_subject": "موضوع را در ۱ تا ۱۲۸ نویسه بنویس.",
   "ticket_ask_message": "پیامت رو بفرست (متن یا عکس):",
   "ticket_ask_subject": "موضوع تیکت رو بنویس:",
   "ticket_button": "#{id} · {subject} · {status}",
