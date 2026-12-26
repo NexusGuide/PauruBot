@@ -56,7 +56,10 @@ async def claim(
         or s.panel.shop_id != shop_id
         or s.panel.national_mode
         or not s.panel.is_active
-        or s.panel.kind not in (PanelKind.MARZBAN, PanelKind.PASARGUARD)
+        or s.panel.kind
+        not in (PanelKind.MARZBAN, PanelKind.PASARGUARD, PanelKind.MARZNESHIN, PanelKind.REMNAWAVE)
+        or (s.panel.kind == PanelKind.MARZNESHIN and not (s.panel.options or {}).get("service_ids"))
+        or (s.panel.kind == PanelKind.REMNAWAVE and not (s.panel.options or {}).get("squad_ids"))
     ):
         return None
     # Serialize eligibility checks and daily allocation across customers of this shop.

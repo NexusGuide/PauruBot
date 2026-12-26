@@ -147,3 +147,43 @@ async def test_parked_scope(session):
     assert len(rows) == 1 and rows[0].source == "emergency"
     assert not await emergency.uncertain(session, shop.id + 1)
     assert not await emergency.uncertain(session, shop.id, rows[0].id)
+
+
+async def _pack_service(session, kind, **options):
+    shop = await factories.shop(session)
+    c = await factories.customer(session, shop)
+    panel = await factories.panel(session, shop, kind, **options)
+    s = Service(
+        shop_id=shop.id,
+        customer_id=c.id,
+        panel_id=panel.id,
+        panel_username="rescue",
+        status=ServiceStatus.LIMITED,
+    )
+    session.add(s)
+    await session.flush()
+    session.add(
+        Order(
+            shop_id=shop.id,
+            customer_id=c.id,
+            service_id=s.id,
+            kind=OrderKind.PURCHASE,
+            status=OrderStatus.COMPLETED,
+            amount=100,
+        )
+    )
+    await settings.set_many(session, shop.id, {"emergency_enabled": True})
+    await session.flush()
+    return s, c
+
+
+async def test_emergency_additional_panels(session):
+    from paurubot.db.models import PanelKind
+
+    for kind, options in [
+        (PanelKind.MARZNESHIN, {"service_ids": [4]}),
+        (PanelKind.REMNAWAVE, {"squad_ids": ["id"]}),
+        (PanelKind.MARZNESHIN, {}),
+    ]:
+        s, c = await _pack_service(session, kind, **options)
+        assert bool(await emergency.claim(session, c.shop_id, c.id, s.id)) == bool(options)
