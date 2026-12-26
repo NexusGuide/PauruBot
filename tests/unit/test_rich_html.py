@@ -81,3 +81,12 @@ def test_emoji() -> None:
     assert data.blocks and data.blocks[0].text[0].custom_emoji_id == "1234"
     assert data.blocks[0].text[0].alternative_text == "🔥"
     assert paragraphs('<tg-emoji emoji-id="bad">🔥</tg-emoji>', False).html
+
+
+def test_quotes() -> None:
+    from aiogram.types import InputRichBlockBlockQuotation, InputRichBlockExpandableBlockQuotation
+
+    msg = paragraphs("<blockquote><i>اول</i></blockquote>\n\n<blockquote expandable>دوم</blockquote>", True)
+    assert msg.blocks and isinstance(msg.blocks[0], InputRichBlockBlockQuotation)
+    assert isinstance(msg.blocks[1], InputRichBlockExpandableBlockQuotation)
+    assert paragraphs("<blockquote>ناقص", True).html

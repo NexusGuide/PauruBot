@@ -2,7 +2,10 @@ from html.parser import HTMLParser
 from urllib.parse import urlsplit
 
 from aiogram.types import (
+    InputRichBlockBlockQuotation,
+    InputRichBlockExpandableBlockQuotation,
     InputRichBlockParagraph,
+    InputRichBlockUnion,
     InputRichMessage,
     RichTextBold,
     RichTextCode,
@@ -109,15 +112,25 @@ class Paragraphs(HTMLParser):
 
 
 def paragraphs(text: str, rtl: bool) -> InputRichMessage:
-    blocks = []
+    blocks: list[InputRichBlockUnion] = []
     try:
         for line in text.split("\n\n"):
+            quote = line.startswith("<blockquote>") and line.endswith("</blockquote>")
+            expandable = line.startswith("<blockquote expandable>") and line.endswith("</blockquote>")
+            if quote or expandable:
+                line = line.split(">", 1)[1].removesuffix("</blockquote>")
             parser = Paragraphs()
             parser.feed(line)
             parser.close()
             if parser.tags or not parser.parts or "<!" in line or "<?" in line:
                 raise ValueError
-            blocks.append(InputRichBlockParagraph(text=parser.parts))
+            paragraph = InputRichBlockParagraph(text=parser.parts)
+            if quote:
+                blocks.append(InputRichBlockBlockQuotation(blocks=[paragraph]))
+            elif expandable:
+                blocks.append(InputRichBlockExpandableBlockQuotation(text=parser.parts))
+            else:
+                blocks.append(paragraph)
     except (ValueError, AssertionError):
         return InputRichMessage(html=text, is_rtl=rtl)
     return InputRichMessage(blocks=[*blocks], is_rtl=rtl)
