@@ -41,3 +41,10 @@ async def test_edit_sui():
     await d.update_user(PanelRef("aa"), enabled=False, data_limit=0)
     c = json.loads(h.request.await_args_list[2].kwargs["data"]["data"])
     assert c["volume"] == 0 and not c["enable"] and c["config"] == {"k": "v"} and c["up"] == 12
+
+
+async def test_reset_sui():
+    d, h = driver()
+    await d.reset_usage(PanelRef("aa"))
+    c = json.loads(h.request.await_args.kwargs["data"]["data"])
+    assert c["up"] == c["down"] == 0 and c["volume"] == 100

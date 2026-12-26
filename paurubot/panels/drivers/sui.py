@@ -171,7 +171,9 @@ class SuiDriver(PanelDriver):
         return self.parse(await self.raw(ref), await self.api("settings"))
 
     async def reset_usage(self, ref: PanelRef) -> None:
-        raise PanelError("reset unsupported")
+        c = await self.raw(ref)
+        c.update(up=0, down=0)
+        await self.save("edit", c)
 
     async def delete_user(self, ref: PanelRef) -> None:
         raise PanelError("delete unsupported")
