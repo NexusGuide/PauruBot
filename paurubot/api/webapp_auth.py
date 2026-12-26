@@ -202,7 +202,7 @@ async def webapp_context(request: Request, db: DB) -> WebAppContext:
             raise HTTPException(status_code=401, detail="invalid_init_data")
     cfg = await shop_settings.load(db, shop.id)
     locale = (user.language_code or "").split("-")[0]
-    customer, _ = await customers.upsert_from_telegram(
+    customer, created = await customers.upsert_from_telegram(
         db,
         shop.id,
         user.id,
@@ -212,6 +212,15 @@ async def webapp_context(request: Request, db: DB) -> WebAppContext:
     )
     if customer.is_banned:
         raise HTTPException(status_code=403, detail="banned")
+    if cfg.get("admission_enabled"):
+        from paurubot.bot.context import resolve_staff
+        from paurubot.core import admission
+
+        if await resolve_staff(db, shop.id, user.id) is None:
+            review = admission.gate(customer, created, True)
+            if review:
+                await db.commit()
+                raise HTTPException(status_code=403, detail=review)
     if not cfg["bot_enabled"]:
         raise HTTPException(status_code=503, detail="maintenance")
     path = request.url.path.rstrip("/")

@@ -1,0 +1,19 @@
+from paurubot.core import admission
+from tests import factories
+
+
+async def test_first_entry(session):
+    shop = await factories.shop(session)
+    c = await factories.customer(session, shop)
+    assert not admission.gate(c, False, True)
+    assert not admission.gate(c, True, False)
+    assert admission.gate(c, True, True) == "admission_pending"
+    await session.flush()
+    assert (await admission.waiting(session, shop.id)) == [c]
+    assert not await admission.waiting(session, shop.id + 1)
+    token = c.admission["token"]
+    assert not await admission.decide(session, shop.id + 1, c.id, token, 1)
+    assert not await admission.decide(session, shop.id, c.id, "bad", 1)
+    assert await admission.decide(session, shop.id, c.id, token, 1)
+    assert not await admission.decide(session, shop.id, c.id, token, 1)
+    assert not admission.gate(c, False, True)

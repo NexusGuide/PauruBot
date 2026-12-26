@@ -95,6 +95,7 @@ class Customer(Base, TimestampMixin):
     locale: Mapped[str | None] = mapped_column(String(8))
     phone: Mapped[str | None] = mapped_column(String(20))
     is_banned: Mapped[bool] = mapped_column(Boolean, default=False)
+    admission: Mapped[dict[str, Any] | None] = mapped_column(JSON(none_as_null=True))
     ban_reason: Mapped[str | None] = mapped_column(String(255))
     trial_generation: Mapped[int | None] = mapped_column(Integer)
     terms_accepted_version: Mapped[int | None] = mapped_column(Integer)

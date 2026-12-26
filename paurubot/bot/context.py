@@ -231,6 +231,13 @@ class ContextMiddleware(BaseMiddleware):
                 t=texts,
                 trial_used=trial_used,
             )
+            from paurubot.core import admission
+
+            review = (
+                admission.gate(customer, created, bool(cfg.get("admission_enabled")))
+                if staff is None
+                else None
+            )
             if staff is None and not financial_update:
                 if customer.is_banned:
                     await _notify(event, texts("banned"))
@@ -238,6 +245,10 @@ class ContextMiddleware(BaseMiddleware):
                     return None
                 if not cfg["bot_enabled"]:
                     await _notify(event, texts("maintenance"))
+                    await session.commit()
+                    return None
+                if review:
+                    await _notify(event, texts(review))
                     await session.commit()
                     return None
             started = time.monotonic()

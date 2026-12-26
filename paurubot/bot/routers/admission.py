@@ -1,0 +1,72 @@
+from aiogram import F, Router
+from aiogram.filters import Command, CommandObject
+from aiogram.types import Message
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from paurubot.audit.log import Actor, record
+from paurubot.bot.context import StaffIdentity
+from paurubot.bot.utils import StaffOnly
+from paurubot.core import admission
+from paurubot.db.models import Shop, StaffRole
+from paurubot.i18n import Texts
+
+router = Router(name="admission")
+router.message.filter(F.chat.type == "private", StaffOnly("customers.write"))
+
+
+def number(s: str) -> int:
+    return int(s) if s.isdecimal() and len(s) <= 10 and int(s) <= 2147483647 else 0
+
+
+def manager(staff: StaffIdentity) -> bool:
+    return staff.role in (StaffRole.ADMIN, StaffRole.OWNER) and staff.can("customers.write")
+
+
+@router.message(Command("admissions"))
+async def inbox(
+    message: Message,
+    command: CommandObject,
+    session: AsyncSession,
+    staff: StaffIdentity,
+    shop: Shop,
+    t: Texts,
+) -> None:
+    if not manager(staff):
+        return
+    rows = await admission.waiting(session, shop.id, number((command.args or "").strip()))
+    lines = [
+        t("admit_item", cid=c.id, tg=c.telegram_id, token=(c.admission or {})["token"]) for c in rows[:10]
+    ]
+    if len(rows) > 10:
+        lines.append(f"/admissions {rows[9].id}")
+    await message.answer("\n".join(lines) or t("admit_empty"))
+
+
+@router.message(Command("admit"))
+async def decide(
+    message: Message,
+    command: CommandObject,
+    session: AsyncSession,
+    staff: StaffIdentity,
+    shop: Shop,
+    t: Texts,
+) -> None:
+    if not manager(staff) or not message.from_user:
+        return
+    args = (command.args or "").split()
+    if len(args) != 2 or not number(args[0]):
+        await message.answer("/admit 123 token")
+        return
+    cid = number(args[0])
+    ok = await admission.decide(session, shop.id, cid, args[1], message.from_user.id)
+    if ok:
+        await record(
+            session,
+            shop_id=shop.id,
+            actor=Actor("staff", staff.id),
+            action="admission.approved",
+            entity="customer",
+            entity_id=cid,
+            after={"telegram_id": message.from_user.id},
+        )
+    await message.answer(t("admit_done" if ok else "admit_invalid"))
