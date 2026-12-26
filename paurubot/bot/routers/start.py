@@ -154,6 +154,8 @@ async def send_start_media(message: Message, cfg: dict[str, Any]) -> bool:
             await message.answer_video(file_id)
         elif media.get("type") == "voice":
             await message.answer_voice(file_id)
+        elif media.get("type") == "video_note":
+            await message.answer_video_note(file_id)
         elif media.get("type") == "photo":
             await message.answer_photo(file_id)
         else:
