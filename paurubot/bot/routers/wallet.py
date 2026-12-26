@@ -246,9 +246,15 @@ async def history(
         await show(call, t("history_empty"), kb)
         return
     lines = [t("history_header")]
+    from paurubot.bot.rich_table import table
+
+    grid = [[t("ui_transaction"), t("ui_toman"), t("ui_time")]]
     for entry, journal in rows:
         sign = "+" if entry.amount > 0 else "−"
         kind = "reversal" if journal.kind.startswith("reversal:") else journal.kind.split(":")[-1]
+        grid.append(
+            [t(f"tx_{kind}"), sign + money(abs(entry.amount)), jdate(entry.created_at, with_time=True)]
+        )
         lines.append(
             t(
                 "history_line",
@@ -259,7 +265,12 @@ async def history(
             )
         )
     more = rows[-1][0].id if len(rows) == 10 else None
-    await show(call, "\n".join(lines), keyboards.history_kb(t, more))
+    await show(
+        call,
+        "\n".join(lines),
+        keyboards.history_kb(t, more),
+        rich_options={"payload": table(grid, t.locale == "fa")},
+    )
 
 
 @router.callback_query(Wallet.filter(F.action == "orders"))
