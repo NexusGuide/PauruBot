@@ -1684,7 +1684,8 @@ async def wheel_spin(ctx: WebApp) -> dict[str, Any]:
         "prize": outcome.prize,
         "code": outcome.code,
         "rolled": rolled,
-        "won": outcome.prize.get("kind") != "none",
+        "won": outcome.prize.get("kind") not in {"none", "nothing"},
+        "spin_id": outcome.spin_id,
         "balance": await wallet_balance(ctx.session, ctx.shop.id, ctx.customer.id),
         "next_spin_at": next_at.isoformat() if next_at else None,
     }

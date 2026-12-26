@@ -113,6 +113,9 @@ export function FunCards() {
                   ? t("wheel_won", { label: result.prize.label })
                   : t("wheel_lost")}
               </p>
+              {result.prize.kind === "volume" && <p>{t("wheel_gb", { value: result.prize.value })}</p>}
+              {result.prize.kind === "days" && <p>{t("wheel_days", { value: result.prize.value })}</p>}
+              {result.prize.kind === "service" && <p>{t("wheel_service", { value: result.prize.value })}</p>}
               {result.code && (
                 <div className="mt-2 flex items-center justify-between gap-2">
                   <code className="font-mono text-[0.9rem] font-bold" dir="ltr">

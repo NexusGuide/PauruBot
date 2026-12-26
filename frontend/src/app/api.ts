@@ -807,7 +807,7 @@ export interface PartnerApplication {
 
 export interface WheelPrize {
   label: string;
-  kind: "wallet" | "discount_percent" | "discount_fixed" | "none";
+  kind: "wallet" | "volume" | "days" | "service" | "nothing" | "discount" | "discount_percent" | "discount_fixed" | "none";
   value: number;
   weight?: number;
 }
@@ -826,6 +826,7 @@ export interface WheelInfo {
 }
 
 export interface WheelSpinResult {
+  spin_id?: number;
   index: number;
   prize: WheelPrize;
   code: string | null;
