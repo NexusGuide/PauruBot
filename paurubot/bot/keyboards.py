@@ -297,8 +297,11 @@ def services_kb(
     all_links: bool = False,
     claim: bool = False,
     guides: bool = False,
+    claim_first: bool = False,
 ) -> InlineKeyboardMarkup:
     kb = InlineKeyboardBuilder()
+    if claim and claim_first:
+        kb.row(InlineKeyboardButton(text=t("btn_import_service"), callback_data=Svc(action="claim").pack()))
     if all_links:
         kb.row(InlineKeyboardButton(text=t("btn_all_links"), callback_data=Svc(action="all").pack()))
     for service in items:
@@ -322,7 +325,7 @@ def services_kb(
         kb.row(*nav)
     if stock:
         kb.row(InlineKeyboardButton(text=t("btn_stock"), callback_data=Svc(action="stock").pack()))
-    if claim:
+    if claim and not claim_first:
         kb.row(InlineKeyboardButton(text=t("btn_import_service"), callback_data=Svc(action="claim").pack()))
     if guides:
         kb.row(InlineKeyboardButton(text=t("btn_guides"), callback_data=Svc(action="guides").pack()))

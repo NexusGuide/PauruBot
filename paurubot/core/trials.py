@@ -109,7 +109,9 @@ async def eligibility(session: AsyncSession, customer: Customer) -> str | None:
         )
         if same_phone is not None:
             return "trial_phone_used"
-    wait = int(policy.get("trial_min_account_minutes") or 0)
+    wait = max(
+        int(policy.get("trial_min_account_minutes") or 0), int(cfg.get("trial_min_account_minutes") or 0)
+    )
     if (
         wait > 0
         and customer.created_at is not None

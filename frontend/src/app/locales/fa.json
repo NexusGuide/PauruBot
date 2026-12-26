@@ -71,6 +71,7 @@
   "err_receipt_too_large": "حجم عکس زیاده.",
   "err_service_not_found": "سرویس پیدا نشد.",
   "err_trial_already_used": "قبلاً از تست رایگان استفاده کردی.",
+  "err_import_limit_reached": "به سقف درخواست‌های افزودن سرویس قبلی رسیدی.",
   "err_trial_disabled": "تست رایگان فعال نیست.",
   "err_trial_needs_phone": "اول شماره‌ات رو در ربات ثبت کن.",
   "err_trial_not_renewable": "تست قابل تمدید نیست؛ ارتقاش بده.",

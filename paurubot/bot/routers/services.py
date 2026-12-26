@@ -4,11 +4,14 @@ import logging
 from typing import Any
 
 from aiogram import F, Router
+from aiogram.filters import Command
 from aiogram.fsm.context import FSMContext
 from aiogram.types import BufferedInputFile, CallbackQuery, Message
+from aiogram.utils.keyboard import InlineKeyboardBuilder
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from paurubot import kv
 from paurubot.bot import infocard, keyboards
 from paurubot.bot.callbacks import Svc
 from paurubot.bot.keyboards import STATUS_ICON
@@ -80,10 +83,15 @@ async def list_services(
     has_stock = bool(await stock.for_customer(session, customer.id, limit=1))
     shop_cfg = await shop_settings.load(session, customer.shop_id)
     claim = bool(shop_cfg.get("service_import_enabled"))
+    if claim:
+        claim = not bool(await kv.get_redis().exists(_hidden_key(customer)))
+    first = bool(shop_cfg.get("service_import_first"))
     guides = bool(shop_cfg.get("connection_guides"))
     if not total and not has_stock:
         await show(
-            event, t("no_services"), keyboards.services_kb(t, [], 0, False, claim=claim, guides=guides)
+            event,
+            t("no_services"),
+            keyboards.services_kb(t, [], 0, False, claim=claim, guides=guides, claim_first=first),
         )
         return
     rows = list(await session.scalars(base.order_by(Service.id.desc()).offset(page * PAGE).limit(PAGE)))
@@ -99,6 +107,7 @@ async def list_services(
             muted=customer.alerts_muted,
             all_links=total > 1,
             claim=claim,
+            claim_first=first,
             guides=guides,
         ),
     )
@@ -167,13 +176,39 @@ async def lookup_text(
     await message.answer(service_card(t, service))
 
 
+def _hidden_key(customer: Customer) -> str:
+    return f"hide_import:{customer.shop_id}:{customer.id}:{customer.telegram_id}"
+
+
+@router.callback_query(Svc.filter(F.action == "hide_import"))
+async def hide_import(call: CallbackQuery, customer: Customer, t: Texts, state: FSMContext) -> None:
+    await kv.get_redis().set(_hidden_key(customer), "1")
+    await state.clear()
+    await call.answer()
+    await show(call, t("import_hidden"), keyboards.back_to_services(t))
+
+
+@router.message(Command("show_import"), F.chat.type == "private")
+async def restore_import(
+    message: Message, customer: Customer, t: Texts, state: FSMContext, session: AsyncSession
+) -> None:
+    await kv.get_redis().delete(_hidden_key(customer))
+    await state.clear()
+    await list_services(message, session, customer, t)
+
+
 @router.callback_query(Svc.filter(F.action == "claim"))
 async def claim_ask(call: CallbackQuery, t: Texts, state: FSMContext) -> None:
     """Add a previous service: ask for its subscription link or username."""
     await call.answer()
     await state.set_state(ServiceStates.claim)
     if isinstance(call.message, Message):
-        await call.message.answer(t("import_ask"), reply_markup=keyboards.cancel(t))
+        kb = InlineKeyboardBuilder()
+        kb.button(text=t("import_hide"), callback_data=Svc(action="hide_import"))
+        from paurubot.bot.callbacks import Nav
+
+        kb.button(text=t("btn_cancel"), callback_data=Nav(to="home"))
+        await call.message.answer(t("import_ask"), reply_markup=kb.as_markup())
 
 
 @router.message(ServiceStates.claim, F.text)

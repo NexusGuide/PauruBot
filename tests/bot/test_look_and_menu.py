@@ -302,6 +302,13 @@ async def test_customer_adds_a_previous_service_from_the_bot(session, env) -> No
             await session.scalars(select(ServiceClaim.status).where(ServiceClaim.customer_id == customer.id))
         )
         assert statuses == ["approved", "pending"]
+        await send(callback_update(CUID, Svc(action="hide_import").pack()))
+        await send(message_update(CUID, FA("btn_services")))
+        assert Svc(action="claim").pack() not in [d for _, d in fake.buttons(fake.last(SendMessage))]
+        await shop_settings.set_many(session, shop.id, {"service_import_first": True})
+        await session.commit()
+        await send(message_update(CUID, "/show_import"))
+        assert fake.buttons(fake.last(SendMessage))[0][1] == Svc(action="claim").pack()
     finally:
         registry.test_transports.clear()
         registry._cache.clear()
