@@ -216,10 +216,18 @@ def receipt_caption(t: Texts, payment: Payment, customer: Customer, duplicate_of
     return text
 
 
-async def _mark(call: CallbackQuery, suffix: str) -> None:
+async def _mark(call: CallbackQuery, suffix: str, cfg: dict[str, Any]) -> None:
     message = call.message
     if not isinstance(message, Message):
         return
+    if cfg.get("reviewed_receipt_cleanup") and call.bot:
+        from paurubot.worker.runner import Retry
+
+        try:
+            if await review_sync.remove_copy(call.bot, message.chat.id, message.message_id):
+                return
+        except Retry:
+            pass
     body = f"{message.html_text}\n\n{suffix}"
     if message.caption is not None:
         await message.edit_caption(caption=body[:1024], reply_markup=None)
@@ -235,6 +243,7 @@ async def approve(
     shop: ShopRow,
     t: Texts,
     staff: StaffIdentity,
+    cfg: dict[str, Any],
 ) -> None:
     payment = await session.get(Payment, callback_data.id)
     if payment is None or payment.shop_id != shop.id:
@@ -261,7 +270,7 @@ async def approve(
     await payments.fulfill_one(session, payment.id)
     await call.answer(t("approved_short"))
     who = esc(call.from_user.full_name)
-    await _mark(call, t("adm_approved_by", admin=who))
+    await _mark(call, t("adm_approved_by", admin=who), cfg)
 
 
 @router.callback_query(Review.filter(F.action.in_(set(FIXES))), StaffOnly("payments.review"))
@@ -272,6 +281,7 @@ async def request_fix(
     shop: ShopRow,
     t: Texts,
     staff: StaffIdentity,
+    cfg: dict[str, Any],
 ) -> None:
     """Send a card receipt back to the customer instead of rejecting it (F-23)."""
     kind = FIXES[callback_data.action]
@@ -303,7 +313,7 @@ async def request_fix(
     )
     await session.commit()
     await call.answer(t("adm_fix_sent"))
-    await _mark(call, t(review_sync.OUTCOMES[outcome], admin=esc(call.from_user.full_name)))
+    await _mark(call, t(review_sync.OUTCOMES[outcome], admin=esc(call.from_user.full_name)), cfg)
 
 
 def _reject_reason_kb(t: Texts, cfg: dict[str, Any]) -> Any:

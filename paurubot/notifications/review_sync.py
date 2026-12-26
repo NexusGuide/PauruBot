@@ -116,11 +116,20 @@ def _editor(bot: Bot, ref: dict[str, Any], body: str) -> Callable[[], Awaitable[
     )
 
 
+async def remove_copy(bot: Bot, chat: int, message: int) -> bool:
+    """Fall back to showing the decision when Telegram will not remove a copy."""
+    try:
+        return bool(await telegram.deliver(lambda: bot.delete_message(chat_id=chat, message_id=message)))
+    except (telegram.Undeliverable, TelegramBadRequest):
+        return False
+
+
 async def edit_all(
     shop_id: int | None,
     refs: list[dict[str, Any]],
     body: str,
     *,
+    cleanup: bool = False,
     skip: tuple[int, int] | None = None,
 ) -> list[dict[str, Any]]:
     """Show the decision on every copy and drop its buttons. Returns copies to try again later."""
@@ -132,7 +141,8 @@ async def edit_all(
         ref = pending[0]
         if skip is None or (ref["chat"], ref["msg"]) != tuple(skip):
             try:
-                await telegram.deliver(_editor(bot, ref, body))
+                if not cleanup or not await remove_copy(bot, ref["chat"], ref["msg"]):
+                    await telegram.deliver(_editor(bot, ref, body))
             except (telegram.Undeliverable, TelegramBadRequest):
                 pass  # deleted, too old to edit or already showing the decision: nothing to fix
             except Retry:

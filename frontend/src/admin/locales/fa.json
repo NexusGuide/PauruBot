@@ -2108,6 +2108,8 @@
   "setting_qr_caption_hint": "متن دلخواه همراه عکس QR. از متغیرهای {name}، {username}، {shop} و {link} پشتیبانی می‌کند. خالی یعنی متن پیش‌فرض.",
   "setting_qr_send_enabled": "ارسال QR بعد از تحویل",
   "setting_qr_show_link": "لینک اشتراک زیر QR",
+  "setting_reviewed_receipt_cleanup": "حذف پیام رسید پس از بررسی",
+  "setting_reviewed_receipt_cleanup_hint": "نسخه‌های ارسالی برای بررسی‌کنندگان و کانال رسیدها حذف می‌شوند. اگر تلگرام اجازه ندهد، نتیجه روی پیام درج می‌شود. سوابق پرداخت حفظ می‌شوند.",
   "setting_receipt_duplicate_block": "رد خودکار رسید تکراری",
   "setting_receipt_duplicate_block_hint": "خاموش باشد فقط علامت تکراری می‌خورد.",
   "setting_referral_config_counts": "دعوت کی شمرده شود",

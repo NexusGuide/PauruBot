@@ -116,6 +116,7 @@ Each shop's settings, changed in the admin panel under Settings (appearance ones
 | `zarinpal_sandbox` | bool | false | Zarinpal sandbox |
 | `stars_enabled` | bool | false | Telegram Stars |
 | `stars_rate` | int | 2000 | Toman per Star |
+| `reviewed_receipt_cleanup` | bool | false | Remove reviewed receipt messages. Remove copies sent to reviewers and the receipt channel. If deletion is unavailable, show the decision on the message. Payment records are retained |
 | `receipt_duplicate_block` | bool | false | Block duplicate receipts. When off, duplicates are only flagged |
 | `card_auto_approve` | bool | false | Auto-approve receipts. Small receipts from customers with a clean history are approved without review; duplicates never are |
 | `card_auto_max_amount` | int | 300000 | Auto-approve up to |
