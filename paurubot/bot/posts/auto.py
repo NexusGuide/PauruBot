@@ -17,6 +17,17 @@ HELP = (catalog("fa")["post_auto0"], catalog("en")["post_auto0"])
 
 
 async def run(ctx: Post, args: str) -> str:
+    if not args.strip():
+        from html import escape
+
+        cfg = await ctx.db.scalar(
+            select(ShopSetting.value).where(
+                ShopSetting.shop_id == ctx.shop, ShopSetting.key == f"post_auto_{ctx.channel.id}"
+            )
+        )
+        if not cfg:
+            return "off"
+        return ("tap " if cfg.get("tap") else "link ") + escape(cfg["title"])
     mode, _, label = args.strip().partition(" ")
     title = label.strip() if mode in {"link", "tap"} else args.strip()
     if not 1 <= len(title) <= 64 or title == "stats" or title.startswith("tap "):
@@ -31,17 +42,19 @@ async def run(ctx: Post, args: str) -> str:
 
 
 async def install(message: Message, db: AsyncSession, shop: Shop, bot: Bot) -> None:
-    if (
-        message.reply_markup
-        or message.media_group_id
-        or not (
-            message.text
-            or message.photo
-            or message.video
-            or message.document
-            or message.audio
-            or message.animation
-        )
+    if message.media_group_id or not (
+        message.text
+        or message.photo
+        or message.video
+        or message.document
+        or message.audio
+        or message.animation
+        or message.voice
+        or message.video_note
+        or message.poll
+        or message.location
+        or message.contact
+        or message.sticker
     ):
         return
     channel = await db.scalar(
@@ -60,9 +73,13 @@ async def install(message: Message, db: AsyncSession, shop: Shop, bot: Bot) -> N
     )
     if not cfg:
         return
+    if message.reply_markup:
+        buttons = [b for row in message.reply_markup.inline_keyboard for b in row]
+        if len(buttons) >= 100 or any(not b.url or b.text == cfg["title"] for b in buttons):
+            return
     ctx = Post(db, bot, shop.id, channel, cfg["user"], message, False)
     prefix = "tap " if cfg.get("tap") else ""
     try:
-        await track.run(ctx, f"{message.message_id} {prefix}{cfg['title']}")
+        await track.run(ctx, f"{message.message_id} {prefix}{cfg['title']}", existing=message.reply_markup)
     except TelegramAPIError:
         return

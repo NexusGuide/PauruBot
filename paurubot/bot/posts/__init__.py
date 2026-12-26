@@ -19,7 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from paurubot.audit.log import Actor, record
 from paurubot.bot.context import StaffIdentity
 from paurubot.bot.utils import StaffOnly
-from paurubot.db.models import Shop, TrustChannel
+from paurubot.db.models import AuditLog, Shop, TrustChannel
 from paurubot.i18n import Texts
 
 router = Router(name="channel_posts")
@@ -404,7 +404,7 @@ async def handle(
             .where(TrustChannel.shop_id == shop.id, TrustChannel.is_active.is_(True))
             .order_by(TrustChannel.id)
         )
-        lines = [t("post_common_active_trust_channels")]
+        lines = [t("post_common_active_trust_channels"), "/postreview"]
         lines.extend(f"{c.id} · {c.title or c.chat_id}" for c in channels)
         lines.append(t("post_common_replace_id_with_the_channel_number_a"))
         for key, module in actions.items():
@@ -466,3 +466,87 @@ async def track_member(event: ChatMemberUpdated, session: AsyncSession, shop: Sh
     from .members import joined
 
     await joined(session, shop, event)
+
+
+@router.my_chat_member(F.chat.type == "channel")
+async def propose_channel(event: ChatMemberUpdated, session: AsyncSession, shop: Shop) -> None:
+    from sqlalchemy.dialects.postgresql import insert
+
+    if event.new_chat_member.status != "administrator" or event.old_chat_member.status == "administrator":
+        return
+    cid = await session.scalar(
+        insert(TrustChannel)
+        .values(
+            shop_id=shop.id,
+            chat_id=event.chat.id,
+            title=(event.chat.title or "")[:96],
+            is_active=False,
+            kinds=[],
+        )
+        .on_conflict_do_nothing(index_elements=["shop_id", "chat_id"])
+        .returning(TrustChannel.id)
+    )
+    if cid:
+        await record(
+            session,
+            shop_id=shop.id,
+            actor=Actor("telegram", event.from_user.id),
+            action="channel.proposed",
+            entity="trust_channel",
+            entity_id=cid,
+        )
+
+
+@router.message(
+    Command("postreview"), F.chat.type == "private", StaffOnly("settings.write"), StaffOnly("broadcast.send")
+)
+async def review_channel(
+    message: Message, command: CommandObject, session: AsyncSession, shop: Shop, bot: Bot
+) -> None:
+    if not message.from_user:
+        return
+    query = select(TrustChannel).where(
+        TrustChannel.shop_id == shop.id,
+        TrustChannel.is_active.is_(False),
+        TrustChannel.id.in_(
+            select(AuditLog.entity_id).where(
+                AuditLog.shop_id == shop.id, AuditLog.action == "channel.proposed"
+            )
+        ),
+        ~TrustChannel.id.in_(
+            select(AuditLog.entity_id).where(
+                AuditLog.shop_id == shop.id,
+                AuditLog.action.in_(["channel.approve", "channel.reject"]),
+                AuditLog.entity_id.is_not(None),
+            )
+        ),
+    )
+    args = (command.args or "").split()
+    if len(args) != 2 or args[0] not in ("approve", "reject") or not args[1].isdecimal() or len(args[1]) > 18:
+        rows = await session.scalars(query.order_by(TrustChannel.id).limit(20))
+        await message.answer(
+            "/postreview approve ID · /postreview reject ID\n"
+            + "\n".join(f"{c.id} · {c.chat_id} · {c.title}" for c in rows),
+            parse_mode=None,
+        )
+        return
+    c = await session.scalar(query.where(TrustChannel.id == int(args[1])).with_for_update())
+    if not c:
+        return
+    if args[0] == "approve":
+        try:
+            await check_access(bot, c.chat_id, message.from_user.id, "can_edit_messages")
+        except (TelegramAPIError, PermissionError):
+            await message.answer("⛔")
+            return
+        c.is_active = True
+    await record(
+        session,
+        shop_id=shop.id,
+        actor=Actor("telegram", message.from_user.id),
+        action="channel." + args[0],
+        entity="trust_channel",
+        entity_id=c.id,
+    )
+    await session.commit()
+    await message.answer(f"✓ {c.id}")

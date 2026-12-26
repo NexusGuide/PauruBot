@@ -79,6 +79,24 @@ async def test_channel_auto(session):
     await auto.run(ctx, "Open")
     await auto.install(msg, session, shop, bot)
     bot.edit_message_reply_markup.assert_awaited_once()
+    voice = msg.model_copy(update={"text": None, "voice": SimpleNamespace()})
+    await auto.install(voice, session, shop, bot)
+    assert bot.edit_message_reply_markup.await_count == 2
+    bot.edit_message_reply_markup.reset_mock()
+    await auto.install(msg.model_copy(update={"media_group_id": "album"}), session, shop, bot)
+    bot.edit_message_reply_markup.assert_not_awaited()
+    await auto.install(msg, session, shop, bot)
+    from paurubot.bot.posts import markup
+
+    original = markup([("Website", "https://example.com")])
+    await auto.install(msg.model_copy(update={"reply_markup": original}), session, shop, bot)
+    combined = bot.edit_message_reply_markup.await_args.kwargs["reply_markup"]
+    assert combined.inline_keyboard[0] == original.inline_keyboard[0]
+    assert combined.inline_keyboard[1][0].text == "Open"
+    bot.edit_message_reply_markup.reset_mock()
+    await auto.install(msg.model_copy(update={"reply_markup": combined}), session, shop, bot)
+    bot.edit_message_reply_markup.assert_not_awaited()
+    await auto.install(msg, session, shop, bot)
     await auto.run(ctx, "off")
     await auto.install(msg, session, shop, bot)
     bot.edit_message_reply_markup.assert_awaited_once()
@@ -93,8 +111,10 @@ async def test_auto_mode(session):
     session.add(channel)
     await session.flush()
     ctx = Post(session, AsyncMock(), shop.id, channel, 33, AsyncMock(), False)
+    assert await auto.run(ctx, "") == "off"
     for mode in ("tap", "link"):
         await auto.run(ctx, mode + " Open")
+        assert await auto.run(ctx, "") == mode + " Open"
         row = await session.get(ShopSetting, (shop.id, f"post_auto_{channel.id}"), populate_existing=True)
         assert row.value["tap"] == (mode == "tap")
         assert row.value["title"] == "Open"
@@ -122,3 +142,27 @@ async def test_post_invite(session):
         await members.joined(session, shop, ev)
     assert (await members.run(ctx, "45 stats")).endswith("· 1")
     assert (await members.run(ctx, "46 stats")).endswith("· 0")
+
+
+async def test_pending_channel(session):
+    from sqlalchemy import select
+
+    from paurubot.bot.posts import propose_channel, review_channel
+
+    shop = await factories.shop(session)
+    ev = SimpleNamespace(
+        chat=SimpleNamespace(id=-100122, title="Proposed"),
+        from_user=SimpleNamespace(id=77),
+        old_chat_member=SimpleNamespace(status="left"),
+        new_chat_member=SimpleNamespace(status="administrator"),
+    )
+    for _ in range(2):
+        await propose_channel(ev, session, shop)
+    c = (await session.scalars(select(TrustChannel).where(TrustChannel.shop_id == shop.id))).one()
+    assert not c.is_active and c.kinds == []
+    bot = AsyncMock()
+    bot.get_chat.return_value = SimpleNamespace(type="channel")
+    bot.get_chat_member.return_value = SimpleNamespace(status="creator")
+    msg = SimpleNamespace(answer=AsyncMock(), from_user=SimpleNamespace(id=42))
+    await review_channel(msg, SimpleNamespace(args=f"approve {c.id}"), session, shop, bot)
+    assert c.is_active and c.kinds == []
