@@ -44,3 +44,12 @@ def test_emergency_gb():
     settings._check("emergency_gb", 20)
     with pytest.raises(settings.SettingError):
         settings._check("emergency_gb", 21)
+
+
+def test_emergency_hours():
+    import pytest
+
+    settings._check("emergency_hours", 1)
+    settings._check("emergency_hours", 72)
+    with pytest.raises(settings.SettingError):
+        settings._check("emergency_hours", 73)

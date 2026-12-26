@@ -290,6 +290,8 @@ async def _create_service(session: AsyncSession, order: Order) -> Service:
                 options[dst] = override
     elif params.get("custom"):
         custom = params["custom"]
+        if order.source == "emergency":
+            trial_hours = int(params["hours"])
         days, data_gb, ip_limit = int(custom.get("days") or 0), int(custom.get("gb") or 0), 0
     else:
         assert plan is not None
