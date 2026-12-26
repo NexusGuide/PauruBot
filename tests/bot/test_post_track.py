@@ -122,3 +122,27 @@ async def test_post_invite(session):
         await members.joined(session, shop, ev)
     assert (await members.run(ctx, "45 stats")).endswith("· 1")
     assert (await members.run(ctx, "46 stats")).endswith("· 0")
+
+
+async def test_pending_channel(session):
+    from sqlalchemy import select
+
+    from paurubot.bot.posts import propose_channel, review_channel
+
+    shop = await factories.shop(session)
+    ev = SimpleNamespace(
+        chat=SimpleNamespace(id=-100122, title="Proposed"),
+        from_user=SimpleNamespace(id=77),
+        old_chat_member=SimpleNamespace(status="left"),
+        new_chat_member=SimpleNamespace(status="administrator"),
+    )
+    for _ in range(2):
+        await propose_channel(ev, session, shop)
+    c = (await session.scalars(select(TrustChannel).where(TrustChannel.shop_id == shop.id))).one()
+    assert not c.is_active and c.kinds == []
+    bot = AsyncMock()
+    bot.get_chat.return_value = SimpleNamespace(type="channel")
+    bot.get_chat_member.return_value = SimpleNamespace(status="creator")
+    msg = SimpleNamespace(answer=AsyncMock(), from_user=SimpleNamespace(id=42))
+    await review_channel(msg, SimpleNamespace(args=f"approve {c.id}"), session, shop, bot)
+    assert c.is_active and c.kinds == []
