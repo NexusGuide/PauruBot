@@ -1338,10 +1338,9 @@ async def customer_photo(
     customer_id: int, ctx: Annotated[StaffContext, Depends(require("customers.read"))], db: DB
 ) -> Any:
     """The customer's Telegram profile picture, through the shop's bot (ClockBot parity)."""
-    import io
-
     from fastapi.responses import Response
 
+    from paurubot.core import profile_photo
     from paurubot.notifications import telegram
 
     customer = await owned(db, Customer, customer_id, ctx)
@@ -1349,16 +1348,11 @@ async def customer_photo(
     if bot is None or customer.telegram_id <= 0:
         raise HTTPException(status_code=404, detail="not_found")
     try:
-        photos = await bot.get_user_profile_photos(customer.telegram_id, limit=1)
-        if not photos.photos:
+        image = await profile_photo.get(bot, customer.shop_id, customer.telegram_id)
+        if not image:
             raise HTTPException(status_code=404, detail="not_found")
-        largest = photos.photos[0][-1]
-        buffer = io.BytesIO()
-        await bot.download(largest.file_id, destination=buffer)
     except HTTPException:
         raise
     except Exception as exc:  # the customer hid it, or Telegram is unreachable
         raise HTTPException(status_code=404, detail="not_found") from exc
-    return Response(
-        buffer.getvalue(), media_type="image/jpeg", headers={"Cache-Control": "private, max-age=3600"}
-    )
+    return Response(image, media_type="image/jpeg", headers={"Cache-Control": "private, no-store"})

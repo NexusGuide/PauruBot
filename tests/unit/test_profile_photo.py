@@ -1,0 +1,30 @@
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
+
+from paurubot.core import profile_photo as photos
+
+
+def fake(bid):
+    async def download(fid, destination):
+        destination.write(b"picture")
+
+    return SimpleNamespace(
+        id=bid,
+        download=download,
+        get_user_profile_photos=AsyncMock(
+            return_value=SimpleNamespace(photos=[[SimpleNamespace(file_id="x")]])
+        ),
+    )
+
+
+async def test_isolation():
+    photos._cache.clear()
+    a, b = fake(11), fake(12)
+    for _ in range(2):
+        assert await photos.get(a, 1, 5) == b"picture"
+    assert a.get_user_profile_photos.await_count == 1
+    await photos.get(a, 2, 5)
+    await photos.get(a, 1, 6)
+    await photos.get(b, 1, 5)
+    assert a.get_user_profile_photos.await_count == 3
+    assert b.get_user_profile_photos.await_count == 1
