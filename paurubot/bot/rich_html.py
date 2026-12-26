@@ -6,12 +6,14 @@ from aiogram.types import (
     RichTextBold,
     RichTextCode,
     RichTextItalic,
+    RichTextSpoiler,
     RichTextStrikethrough,
     RichTextUnderline,
     RichTextUnion,
 )
 
 STYLES = {
+    "tg-spoiler": RichTextSpoiler,
     "s": RichTextStrikethrough,
     "strike": RichTextStrikethrough,
     "del": RichTextStrikethrough,
@@ -32,6 +34,10 @@ class Paragraphs(HTMLParser):
         self.tags: list[str] = []
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if tag == "span" and attrs == [("class", "tg-spoiler")]:
+            self.handle_starttag("tg-spoiler", [])
+            self.tags[-1] = "span"
+            return
         if attrs or tag not in STYLES or len(self.tags) >= 8:
             raise ValueError
         self.tags.append(tag)
@@ -43,7 +49,7 @@ class Paragraphs(HTMLParser):
     def handle_data(self, data: str) -> None:
         part: RichTextUnion = data
         for tag in reversed(self.tags):
-            part = STYLES[tag](text=part)
+            part = STYLES["tg-spoiler" if tag == "span" else tag](text=part)
         self.parts.append(part)
 
 

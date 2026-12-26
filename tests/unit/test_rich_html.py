@@ -32,3 +32,13 @@ def test_strike() -> None:
     data = paragraphs("<b><del>سلام</del></b>", True)
     assert data.blocks and data.is_rtl
     assert data.blocks[0].text[0].text == types.RichTextStrikethrough(text="سلام")
+
+
+def test_spoiler() -> None:
+    from aiogram import types
+
+    data = paragraphs("<b><tg-spoiler>سلام</tg-spoiler></b>", True)
+    assert data.blocks and data.is_rtl
+    assert data.blocks[0].text[0].text == types.RichTextSpoiler(text="سلام")
+    assert paragraphs('<span class="tg-spoiler">راز</span>', True).blocks
+    assert paragraphs("<span>plain</span>", False).html
