@@ -256,3 +256,49 @@ def test_app_link_validation() -> None:
     assert subscription.wants_page("Mozilla/5.0", "text/html,application/xhtml+xml")
     assert not subscription.wants_page("Hiddify/2.0", "text/html")
     assert not subscription.wants_page("Mozilla/5.0", "*/*")
+
+
+async def test_reversed_ban_before_worker(session, env):
+    from paurubot.audit.log import Actor
+
+    c = env["cust"]
+    s = await _service(session, await _buy(session, c, OrderKind.PURCHASE, plan=env["plan"]))
+    for flag in [True, False]:
+        await customers.set_ban(session, c, flag, "review", Actor.system())
+    await session.commit()
+    await drain(session, "bulk")
+    await session.refresh(s)
+    assert s.status == ServiceStatus.ACTIVE and not s.disabled_reason
+    assert env["fake"].users[s.panel_username]["status"] == "active"
+
+
+async def test_shop_hold_scope(session, env):
+    from paurubot.audit.log import Actor
+    from paurubot.core import shop_hold, shops
+
+    parent = env["shop"].id
+    child = await shops.create_shop(session, "child", parent_id=parent)
+    assert await shop_hold.change(session, child.id, parent, True, "check", Actor.system()) is None
+    assert await shop_hold.change(session, parent, child.id, True, "check", Actor.system()) == 0
+    assert await shop_hold.held(session, child.id)
+    assert await shop_hold.change(session, parent, child.id, False, "ok", Actor.system()) == 0
+    assert not await shop_hold.held(session, child.id)
+
+
+async def test_nested_group_holds(session, env):
+    from paurubot.core import shop_hold
+    from paurubot.db.models import ShopSetting
+
+    c = env["cust"]
+    s = await _service(session, await _buy(session, c, OrderKind.PURCHASE, plan=env["plan"]))
+    assert await shop_hold.transition(session, s, True, "ban")
+    assert s.group_hold["before"] == "active"
+    marker = ShopSetting(shop_id=s.shop_id, key=shop_hold.KEY, value={})
+    session.add(marker)
+    await session.flush()
+    assert not await shop_hold.transition(session, s, False, "ban")
+    assert s.disabled_reason == "shop_hold"
+    await session.delete(marker)
+    await session.flush()
+    assert await shop_hold.transition(session, s, False, "shop_hold")
+    assert s.status == ServiceStatus.ACTIVE and s.group_hold is None

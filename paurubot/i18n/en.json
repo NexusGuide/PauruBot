@@ -1156,6 +1156,8 @@
   "credit_step_2": "New services blocked · Outstanding {amount} Toman · Due {due}",
   "credit_step_3": "Renewals and changes blocked · Outstanding {amount} Toman · Due {due}",
   "credit_step_4": "Overdue suspension · Outstanding {amount} Toman · Due {due}",
+  "shop_hold_count": "Shop status saved. Services queued for review {count}",
+  "shop_hold_invalid": "Shop or state not eligible.",
   "adm_look_menu": "📋 Change menu mode",
   "adm_look_ask_emoji_add": "Send a message with premium emoji. From now on, wherever the bot sends the ordinary version of one, the premium one is shown.\n\nNote: a bot only shows premium emoji when you bought it a Fragment username; otherwise the ordinary emoji stays.",
   "adm_look_ask_start_set": "Send an emoji, sticker, GIF, video, voice message, video note, audio file or photo to show before the welcome message.",

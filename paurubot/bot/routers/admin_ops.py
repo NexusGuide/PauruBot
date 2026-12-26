@@ -456,3 +456,31 @@ async def cashback_summary(
         lines.append(f"{label} · {count} · {total:+,}")
     lines.append((t("ui_net")) + f" · {sum(v for _, v in totals.values()):+,}")
     await message.answer("\n".join(lines), parse_mode=None)
+
+
+@router.message(
+    Command("shophold", "shoprelease"),
+    F.chat.type == "private",
+    StaffOnly("services.write"),
+    StaffOnly("settings.write"),
+)
+async def shop_hold_command(
+    message: Message,
+    command: CommandObject,
+    staff: StaffIdentity,
+    session: AsyncSession,
+    shop: ShopRow,
+    t: Texts,
+) -> None:
+    from paurubot.core.shop_hold import change
+    from paurubot.db.models import StaffRole
+
+    if shop.parent_id is not None or staff.role != StaffRole.OWNER:
+        return
+    args = (command.args or "").split(maxsplit=2)
+    if len(args) != 3 or args[1] != "confirm" or not args[0].isdecimal() or len(args[0]) > 18:
+        await message.answer("/shophold ID confirm reason\n/shoprelease ID confirm reason")
+        return
+    count = await change(session, shop.id, int(args[0]), command.command == "shophold", args[2], actor(staff))
+    await session.commit()
+    await message.answer(t("shop_hold_count", count=count) if count is not None else t("shop_hold_invalid"))
