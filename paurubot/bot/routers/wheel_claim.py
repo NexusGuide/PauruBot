@@ -25,3 +25,19 @@ async def claim(
         return
     o = await wheel_delivery.claim(session, customer, num(args[0]), num(args[1]))
     await message.answer(t("wheel_queued", oid=o.id) if o else t("wheel_unavailable"))
+
+
+@router.message(Command("wheeltargets"))
+async def targets(
+    message: Message, command: CommandObject, session: AsyncSession, customer: Customer, t: Texts
+) -> None:
+    args = (command.args or "").split()
+    if not 1 <= len(args) <= 2 or not all(num(v) for v in args):
+        await message.answer("/wheeltargets 123")
+        return
+    wid = num(args[0])
+    ids = await wheel_delivery.targets(session, customer, wid, num(args[1]) if len(args) == 2 else 0)
+    lines = [f"/wheelclaim {wid} {sid}" for sid in ids[:10]]
+    if len(ids) > 10:
+        lines.append(f"/wheeltargets {wid} {ids[9]}")
+    await message.answer("\n".join(lines) or t("wheel_unavailable"))

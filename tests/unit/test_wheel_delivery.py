@@ -35,6 +35,8 @@ async def test_award(session, kind, key):
     }
     result = await growth.spin(session, c, cfg)
     assert not await wheel_delivery.claim(session, other, result.spin_id, s.id)
+    assert await wheel_delivery.targets(session, c, result.spin_id) == [s.id]
+    assert not await wheel_delivery.targets(session, other, result.spin_id)
     order = await wheel_delivery.claim(session, c, result.spin_id, s.id)
     assert order and order.amount == 0 and order.params[key] == 5
     assert not await wheel_delivery.claim(session, c, result.spin_id, s.id)

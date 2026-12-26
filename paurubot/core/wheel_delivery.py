@@ -73,3 +73,33 @@ async def claim(db: AsyncSession, c: Customer, wid: int, sid: int) -> Order | No
     )
     await db.flush()
     return order
+
+
+async def targets(db: AsyncSession, c: Customer, wid: int, after: int = 0) -> list[int]:
+    win = await db.scalar(
+        select(WheelSpin).where(
+            WheelSpin.id == wid, WheelSpin.shop_id == c.shop_id, WheelSpin.customer_id == c.id
+        )
+    )
+    if not win or c.is_banned or win.kind not in KINDS or (win.delivery or {}).get("order_id"):
+        return []
+    ids: list[int] = []
+    while len(ids) < 11:
+        rows = list(
+            await db.scalars(
+                select(Service)
+                .where(
+                    Service.shop_id == c.shop_id,
+                    Service.customer_id == c.id,
+                    Service.status == ServiceStatus.ACTIVE,
+                    Service.id > after,
+                )
+                .order_by(Service.id)
+                .limit(50)
+            )
+        )
+        ids.extend(s.id for s in rows if eligible(s, win.kind))
+        if len(rows) < 50:
+            break
+        after = rows[-1].id
+    return ids[:11]
