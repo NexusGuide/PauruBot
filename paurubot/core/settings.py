@@ -301,6 +301,7 @@ SPECS: dict[str, Spec] = {
     "pause_count": Spec(int, 1, "services"),
     "pause_min_days": Spec(int, 0, "services"),
     "pause_plans": Spec(list, [], "services"),
+    "emergency_enabled": Spec(bool, False, "services"),
     "renew_queue_when_active": Spec(bool, False, "services"),
     "ban_disables_services": Spec(bool, True, "services"),
     "branded_sub_links": Spec(bool, True, "services"),

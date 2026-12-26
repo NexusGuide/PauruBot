@@ -2155,6 +2155,8 @@
   "setting_pause_min_days_hint": "0 تا 30",
   "setting_pause_plans": "پلن‌های مجاز برای توقف",
   "setting_pause_plans_hint": "خالی یعنی همه",
+  "setting_emergency_enabled": "بسته اضطراری مستقل پس از اتمام سرویس",
+  "setting_emergency_enabled_hint": "پس از اتمام سرویس، با دستور /emergency و شناسه سرویس",
   "setting_renew_queue_when_active": "رزرو تمدید برای سرویس فعال",
   "setting_renew_queue_when_active_hint": "تمدید سرویسی که هنوز وقت و حجم داره، بعد از تموم شدن دوره‌ی فعلی اعمال می‌شه.",
   "setting_renew_resets_usage": "تمدید مصرف را صفر کند",

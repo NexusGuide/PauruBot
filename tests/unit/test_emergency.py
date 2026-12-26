@@ -1,0 +1,37 @@
+from paurubot.core import emergency, settings
+from paurubot.db.models import Order, OrderKind, OrderStatus, Service, ServiceStatus
+from tests import factories
+
+
+async def test_claim(session):
+    shop = await factories.shop(session)
+    c = await factories.customer(session, shop)
+    panel = await factories.panel(session, shop)
+    s = Service(
+        shop_id=shop.id,
+        customer_id=c.id,
+        panel_id=panel.id,
+        panel_username="rescue",
+        status=ServiceStatus.EXPIRED,
+    )
+    session.add(s)
+    await session.flush()
+    args = (session, shop.id, c.id, s.id)
+    assert not await emergency.claim(*args)
+    await settings.set_many(session, shop.id, {"emergency_enabled": True})
+    assert not await emergency.claim(*args)
+    session.add(
+        Order(
+            shop_id=shop.id,
+            customer_id=c.id,
+            service_id=s.id,
+            kind=OrderKind.PURCHASE,
+            status=OrderStatus.COMPLETED,
+            amount=100,
+        )
+    )
+    await session.flush()
+    assert not await emergency.claim(session, shop.id, (await factories.customer(session, shop)).id, s.id)
+    result = await emergency.claim(*args)
+    assert result and result.params["origin_service"] == s.id
+    assert not await emergency.claim(*args)

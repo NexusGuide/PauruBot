@@ -1,0 +1,121 @@
+"""Emergency packs are separate custom subscriptions. Never mutate the original."""
+
+from datetime import timedelta
+
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from paurubot.core import settings
+from paurubot.db.base import utcnow
+from paurubot.db.models import (
+    Customer,
+    Order,
+    OrderKind,
+    OrderStatus,
+    PanelKind,
+    Service,
+    ServiceStatus,
+    Shop,
+    ShopStatus,
+)
+from paurubot.worker import queue
+
+
+async def claim(
+    db: AsyncSession, shop_id: int, cid: int, sid: int, *, confirmed: int = 0, automatic: bool = False
+) -> Order | None:
+    cfg = await settings.load(db, shop_id)
+    if not cfg.get("emergency_enabled"):
+        return None
+    s = await db.scalar(
+        select(Service)
+        .where(Service.id == sid, Service.customer_id == cid, Service.shop_id == shop_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    if (
+        not s
+        or s.is_trial
+        or s.disabled_reason
+        or s.status not in {ServiceStatus.EXPIRED, ServiceStatus.LIMITED}
+    ):
+        return None
+    if (
+        not s.panel
+        or s.panel.shop_id != shop_id
+        or s.panel.national_mode
+        or not s.panel.is_active
+        or s.panel.kind not in (PanelKind.MARZBAN, PanelKind.PASARGUARD)
+    ):
+        return None
+    # Serialize eligibility checks and daily allocation across customers of this shop.
+    shop = await db.scalar(
+        select(Shop).where(Shop.id == shop_id).with_for_update().execution_options(populate_existing=True)
+    )
+    if not shop or shop.status != ShopStatus.ACTIVE or shop.reseller_profile_id or shop.own_account_id:
+        return None
+    if not await db.scalar(
+        select(Customer.id).where(
+            Customer.id == cid, Customer.shop_id == shop_id, Customer.is_banned.is_(False)
+        )
+    ):
+        return None
+    purchase = await db.scalar(
+        select(Order.id)
+        .where(
+            Order.shop_id == shop_id,
+            Order.customer_id == cid,
+            Order.service_id == sid,
+            Order.kind.in_([OrderKind.PURCHASE, OrderKind.RENEW]),
+            Order.status == OrderStatus.COMPLETED,
+            Order.amount > 0,
+            Order.source != "emergency",
+        )
+        .order_by(Order.id.desc())
+        .limit(1)
+    )
+    if (s.pause_state or {}).get("until"):
+        return None
+    if not purchase:
+        return None
+    now = utcnow()
+    existing = select(Order.id).where(
+        Order.shop_id == shop_id,
+        Order.source == "emergency",
+        Order.status.not_in([OrderStatus.FAILED, OrderStatus.REFUNDED, OrderStatus.CANCELED]),
+    )
+    if await db.scalar(
+        existing.where(
+            Order.customer_id == cid,
+            (Order.paid_at >= now - timedelta(days=30))
+            | (Order.params["origin_order"].as_integer() == purchase),
+        ).limit(1)
+    ):
+        return None
+    params = {
+        "custom": {"gb": 1, "days": 1},
+        "panel_id": s.panel_id,
+        "origin_order": purchase,
+        "origin_service": sid,
+        "label": "emergency",
+    }
+    order = Order(
+        shop_id=shop_id,
+        customer_id=cid,
+        kind=OrderKind.PURCHASE,
+        status=OrderStatus.PAID,
+        params=params,
+        paid_at=now,
+        source="emergency",
+    )
+    db.add(order)
+    await db.flush()
+    await queue.enqueue(
+        db,
+        "provision",
+        "order",
+        {"order_id": order.id},
+        shop_id=shop_id,
+        dedupe_key=f"order:{order.id}:provision",
+    )
+    return order
