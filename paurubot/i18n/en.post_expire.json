@@ -1,0 +1,5 @@
+{
+  "post_expire_message_id_minutes_1_2879_delete": "message_id minutes (1–2879) DELETE",
+  "post_expire_already_queued": "Already queued.",
+  "post_expire_deletion_job_subject_to_telegram_age": "Deletion job, subject to Telegram age limits "
+}
