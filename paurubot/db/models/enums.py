@@ -27,6 +27,7 @@ class PanelKind(enum.StrEnum):
     GUARD = "guard"
     HIDDIFY = "hiddify"
     WGDASHBOARD = "wgdashboard"
+    SUI = "sui"
     WGMATE = "wgmate"
     MIKROTIK = "mikrotik"
     IBSNG = "ibsng"

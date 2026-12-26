@@ -111,7 +111,27 @@ class SuiDriver(PanelDriver):
             c = await self.raw(ref)
         except PanelNotFound:
             return None
-        return self.parse(c, await self.api("settings"))
+        user = self.parse(c, await self.api("settings"))
+        if user.username in await self.online_names():
+            user.online_at = datetime.now(UTC)
+        return user
+
+    async def online_names(self) -> set[str]:
+        try:
+            names = (await self.api("onlines")).get("user")
+        except PanelError:
+            return set()
+        return {str(n) for n in names} if isinstance(names, list) else set()
+
+    async def list_users(self, offset: int = 0, limit: int = 100) -> tuple[list[PanelUser], int | None]:
+        rows = await self.clients()
+        settings = await self.api("settings")
+        names = await self.online_names()
+        page = [self.parse(c, settings) for c in rows[offset : offset + limit]]
+        for user in page:
+            if user.username in names:
+                user.online_at = datetime.now(UTC)
+        return page, len(rows)
 
     async def create_user(self, spec: UserSpec) -> PanelUser:
         ids = [int(v) for v in spec.options.get("inbounds", self.options.get("inbounds", []))]

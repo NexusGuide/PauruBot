@@ -54,3 +54,10 @@ async def test_delete_sui():
     d, h = driver()
     await d.delete_user(PanelRef("aa", {"id": "5"}))
     assert h.request.await_args.kwargs["data"] == {"action": "del", "object": "clients", "data": "5"}
+
+
+async def test_online_sui():
+    d, _ = driver()
+    users, total = await d.list_users()
+    assert total == 1 and users[0].online_at is not None
+    assert (await d.get_user(PanelRef("aa"))).online_at is not None

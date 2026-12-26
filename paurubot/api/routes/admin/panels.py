@@ -102,6 +102,7 @@ TOKEN_PANELS = {
     PanelKind.GUARD,
     PanelKind.HIDDIFY,
     PanelKind.WGDASHBOARD,
+    PanelKind.SUI,
     PanelKind.WGMATE,
 }
 

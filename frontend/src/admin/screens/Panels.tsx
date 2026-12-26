@@ -78,7 +78,7 @@ interface TestResult {
 }
 
 // Panels that can be reached with an API token alone.
-const TOKEN_KINDS = ["remnawave", "rebecca", "guard", "hiddify", "wgdashboard", "wgmate"];
+const TOKEN_KINDS = ["remnawave", "rebecca", "guard", "hiddify", "wgdashboard", "wgmate", "sui"];
 
 export function OptionPicker({
   kind,
@@ -237,6 +237,7 @@ const PANEL_KINDS: [string, string][] = [
   ["hiddify", "Hiddify"],
   ["xui", "3x-ui (Sanaei)"],
   ["wgdashboard", "WGDashboard (WireGuard)"],
+  ["sui", "S-UI (API v2)"],
   ["wgmate", "WG-Mate"],
   ["mikrotik", "MikroTik User Manager"],
   ["ibsng", "IBSng"],
