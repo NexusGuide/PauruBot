@@ -879,6 +879,8 @@
   "combined_start": "Start at the first of selected date, service expiry or data exhaustion",
   "expiry_only": "Only at current expiry, even if data runs out earlier",
   "fixed_start_apply": "Use fixed date",
+  "volume_choose": "Wait for data exhaustion only",
+  "volume_wait": "Expiry alone will not renew. To start manually send /volumenow {id} confirm to the bot.",
   "fixed_start_help": "Fixed date waits even if time or data runs out earlier. Service may be interrupted.",
   "fixed_start_active": "Fixed date selected",
   "renew_start_at_label": "Custom start date (optional)",

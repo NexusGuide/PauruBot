@@ -34,6 +34,22 @@ log = logging.getLogger(__name__)
 router = Router(name="services")
 
 
+@router.message(Command("volumenow"), F.chat.type == "private")
+async def volume_now(message: Message, session: AsyncSession, customer: Customer, t: Texts) -> None:
+    from paurubot.core.orders import release_volume
+
+    args = (message.text or "").split()
+    if len(args) != 3 or not args[1].isdecimal() or len(args[1]) > 18 or args[2] != "confirm":
+        await message.answer("/volumenow 123 confirm")
+        return
+    s = await owned(session, customer, int(args[1]))
+    if s and s.shop_id == customer.shop_id and await release_volume(session, s.id):
+        await session.commit()
+        await message.answer(t("order_processing"))
+    else:
+        await message.answer(t("no_volume_wait"))
+
+
 async def owned(session: AsyncSession, customer: Customer, service_id: int) -> Service | None:
     service = await session.get(Service, service_id)
     if service is None or service.customer_id != customer.id or service.status == ServiceStatus.DELETED:

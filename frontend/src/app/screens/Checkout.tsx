@@ -76,6 +76,7 @@ export function Checkout() {
         label: params.get("draft_label") || undefined,
         combined_start: params.get("combined_start") === "1",
         follow_expiry: params.get("follow_expiry") === "1",
+        volume_only: params.get("volume_only") === "1",
         fixed_start: params.get("fixed_start") === "1",
         start_at: params.get("draft_start_at") || undefined,
       };
@@ -162,6 +163,8 @@ export function Checkout() {
       if (nextStartAt !== undefined) {
         if (combined) next.set("combined_start", "1"); else next.delete("combined_start");
         if (follow) next.set("follow_expiry", "1"); else next.delete("follow_expiry");
+        if (busyKey === "volume") next.set("volume_only", "1");
+        else next.delete("volume_only");
         if (fixed && nextStartAt) next.set("fixed_start", "1");
         else next.delete("fixed_start");
       }
@@ -281,6 +284,9 @@ export function Checkout() {
             <Button tone="quiet" disabled={busy !== null} onClick={() => applyDraftEdit("start_at", new Date(startAtLocal).toISOString(), false, false, true)}>{t("combined_start")}</Button>
           )}
           {params.get("combined_start") === "1" && <p role="status">{t("combined_start")}</p>}
+          <Button tone="quiet" disabled={busy !== null} onClick={() => { setStartAtLocal(""); void applyDraftEdit(params.has("volume_only") ? "start_at" : "volume", ""); }}>
+            {t(params.has("volume_only") ? "renew_start_at_clear" : "volume_choose")}
+          </Button>
           <p className="app-hint mt-2 text-xs">{t("fixed_start_help")}</p>
           {expiry && previewedOrderId === order.id && Date.parse(expiry) > Date.now() + 300000 && Date.parse(expiry) <= Date.now() + 365 * 86400000 && (
             <Button tone="quiet" disabled={busy !== null} onClick={() => { setStartAtLocal(localDate(expiry)); void applyDraftEdit("start_at", expiry, true, true); }}>{t("expiry_only")}</Button>
@@ -417,6 +423,7 @@ export function Done() {
   const navigate = useNavigate();
   const { id } = useParams();
   const [fixed, setFixed] = useState(false);
+  const [volumeId, setVolumeId] = useState<number | null>(null);
   const [queuedUntil, setQueuedUntil] = useState<string | null>(null);
   const [target, setTarget] = useState<{ path: string; label: string } | null>(null);
   useEffect(() => {
@@ -424,6 +431,7 @@ export function Done() {
       .order(Number(id))
       .then((r) => {
         setFixed(Boolean(r.order.params.fixed_start));
+        setVolumeId(r.order.params.volume_only && r.order.params.queued ? r.order.service_id : null);
         setQueuedUntil(r.order.params.queued ? (r.order.params.queued_until ?? null) : null);
         setTarget(
           r.order.kind.startsWith("account")

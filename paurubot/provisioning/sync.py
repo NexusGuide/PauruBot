@@ -68,6 +68,10 @@ async def evaluate_alerts(
         return []
     if await orders.has_queued(session, service.id):
         await orders.refresh_expiry_jobs(session, service)
+        if service.status == ServiceStatus.LIMITED or (
+            bool(getattr(service, "data_limit", 0)) and service.used_bytes >= service.data_limit
+        ):
+            await orders.release_volume(session, service.id)
         return []
 
     if (

@@ -276,6 +276,7 @@ async def draft(
     fixed_start: bool = False,
     follow_expiry: bool = False,
     combined_start: bool = False,
+    volume_only: bool = False,
 ) -> Draft:
     from paurubot.core import own_panel, resale, usernames
 
@@ -350,6 +351,21 @@ async def draft(
             raise OrderError("renew_start_at_invalid")
         start_at = service.expire_at
         d.params["follow_expiry"] = True
+    if volume_only:
+        if (
+            kind != OrderKind.RENEW
+            or start_at is not None
+            or fixed_start
+            or d.params.get("stock_plan_id")
+            or not service
+            or not service.data_limit
+            or service.status != ServiceStatus.ACTIVE
+            or service.used_bytes >= service.data_limit
+        ):
+            raise OrderError("renew_start_at_invalid")
+        if not await shop_settings.get(session, customer.shop_id, "renew_queue_when_active"):
+            raise OrderError("renew_start_at_unavailable")
+        d.params["volume_only"] = True
     if fixed_start:
         if start_at is None:
             raise OrderError("renew_start_at_invalid")
@@ -873,7 +889,12 @@ def _parse_start_at(raw: Any) -> datetime | None:
 
 async def queued_until(session: AsyncSession, order: Order) -> datetime | None:
     """When a renewal should wait for the current period or custom start date (SVC-02)."""
-    if order.params.get("stock_plan_id") or order.kind != OrderKind.RENEW or not order.service_id:
+    if (
+        order.params.get("volume_only")
+        or order.params.get("stock_plan_id")
+        or order.kind != OrderKind.RENEW
+        or not order.service_id
+    ):
         return None
     if not await shop_settings.get(session, order.shop_id, "renew_queue_when_active"):
         return None
@@ -910,10 +931,25 @@ async def queued_until(session: AsyncSession, order: Order) -> datetime | None:
 
 
 async def enqueue_provision(session: AsyncSession, order: Order) -> None:
+    wait_volume = False
+    if order.kind == OrderKind.RENEW and order.params.get("volume_only") and order.service_id:
+        svc = await session.scalar(
+            select(Service)
+            .where(Service.id == order.service_id, Service.customer_id == order.customer_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+        wait_volume = bool(
+            svc
+            and svc.status != ServiceStatus.LIMITED
+            and not (svc.data_limit and svc.used_bytes >= svc.data_limit)
+        )
+        if wait_volume:
+            order.params = {**order.params, "queued": True}
     run_at = await queued_until(session, order)
     if run_at is not None:
         order.params = {**(order.params or {}), "queued": True, "queued_until": run_at.isoformat()}
-    await queue.enqueue(
+    job_id = await queue.enqueue(
         session,
         PROVISION_QUEUE,
         "order",
@@ -922,6 +958,30 @@ async def enqueue_provision(session: AsyncSession, order: Order) -> None:
         dedupe_key=f"order:{order.id}:provision",
         run_at=run_at,
         max_attempts=6,
+    )
+
+    if wait_volume and job_id:
+        await session.execute(update(Job).where(Job.id == job_id).values(status=JobStatus.PAUSED))
+
+
+async def release_volume(session: AsyncSession, service_id: int) -> int:
+    ids = await session.scalars(
+        select(Order.id).where(
+            Order.service_id == service_id,
+            Order.kind == OrderKind.RENEW,
+            Order.status == OrderStatus.PAID,
+            Order.params["volume_only"].as_boolean().is_(True),
+        )
+    )
+    keys = [f"order:{oid}:provision" for oid in ids]
+    if not keys:
+        return 0
+    return affected(
+        await session.execute(
+            update(Job)
+            .where(Job.dedupe_key.in_(keys), Job.status == JobStatus.PAUSED)
+            .values(status=JobStatus.QUEUED, run_at=utcnow())
+        )
     )
 
 
@@ -947,6 +1007,7 @@ async def release_queued(session: AsyncSession, service_id: int) -> int:
                 Order.service_id == service_id,
                 Order.kind == OrderKind.RENEW,
                 Order.status == OrderStatus.PAID,
+                Order.params["volume_only"].as_boolean().is_not(True),
                 Order.params["fixed_start"].as_boolean().is_not(True),
             )
         )

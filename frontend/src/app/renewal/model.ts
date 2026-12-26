@@ -12,7 +12,7 @@ export interface Preview {
   computed_at: string;
   valid_until: string;
   basis: "stored_service_snapshot";
-  timing: "immediate" | "queued";
+  timing: "immediate" | "queued" | "volume";
   queued_until: string | null;
   policy: { time: "append" | "reset" | "keep"; volume: "append" | "reset" | "keep"; reset_usage: boolean };
   before: Snapshot;
@@ -35,7 +35,9 @@ export function decodePreview(v: unknown, expected: Expected): Preview {
     !record(v.policy) || !["append", "reset", "keep"].includes(String(v.policy.time)) ||
     !["append", "reset", "keep"].includes(String(v.policy.volume)) || typeof v.policy.reset_usage !== "boolean" ||
     typeof v.resets_usage !== "boolean" || !snapshot(v.before)) throw Error("renewal_preview_invalid");
-  if (v.timing === "queued") {
+  if (v.timing === "volume") {
+    if (v.queued_until !== null || v.after !== null) throw Error("renewal_preview_invalid");
+  } else if (v.timing === "queued") {
     if (!instant(v.queued_until) || v.after !== null) throw Error("renewal_preview_invalid");
   } else if (v.timing === "immediate") {
     if (v.queued_until !== null || !snapshot(v.after) || v.after.used_bytes !== (v.resets_usage ? 0 : v.before.used_bytes))
