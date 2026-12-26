@@ -71,3 +71,12 @@ def test_emergency_minimum():
     settings._check("emergency_minimum", 1000000000)
     with pytest.raises(settings.SettingError):
         settings._check("emergency_minimum", 1000000001)
+
+
+def test_emergency_daily():
+    import pytest
+
+    settings._check("emergency_daily", 0)
+    settings._check("emergency_daily", 1000000)
+    with pytest.raises(settings.SettingError):
+        settings._check("emergency_daily", 1000001)

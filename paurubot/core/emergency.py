@@ -1,10 +1,9 @@
-"""Emergency packs are separate custom subscriptions. Never mutate the original."""
-
 from datetime import timedelta
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from paurubot.config import get_settings
 from paurubot.core import settings
 from paurubot.db.base import utcnow
 from paurubot.db.models import (
@@ -93,6 +92,14 @@ async def claim(
         ).limit(1)
     ):
         return None
+    cap = cfg["emergency_daily"]
+    if cap:
+        midnight = now.astimezone(get_settings().tz).replace(hour=0, minute=0, second=0, microsecond=0)
+        count = await db.scalar(
+            select(func.count()).select_from(existing.where(Order.paid_at >= midnight).subquery())
+        )
+        if (count or 0) >= cap:
+            return None
     params = {
         "custom": {"gb": cfg["emergency_gb"], "days": 1},
         "hours": cfg["emergency_hours"],
