@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import math
 import signal
 import time
 from collections.abc import Awaitable, Callable
@@ -27,7 +28,6 @@ class Retry(Exception):
     """Retry without a traceback, optionally respecting a provider's minimum wait."""
 
     def __init__(self, message: str = "", *, retry_after: float | None = None) -> None:
-        import math
 
         super().__init__(message)
         if retry_after is not None and (not math.isfinite(retry_after) or retry_after < 0):
@@ -37,6 +37,10 @@ class Retry(Exception):
 
 class Defer(Exception):
     """A service is busy: requeue without using a failure attempt or running dead hooks."""
+
+    def __init__(self, message: str = "", *, seconds: float = 30) -> None:
+        super().__init__(message)
+        self.seconds = max(1, math.ceil(seconds))
 
 
 class Permanent(Exception):
@@ -167,7 +171,7 @@ async def _run_job(name: str, spec: QueueSpec, job: queue.Claimed) -> None:
             return
         except Defer as exc:
             await session.rollback()
-            if await queue.defer(session, job, str(exc) or "service busy"):
+            if await queue.defer(session, job, str(exc) or "service busy", seconds=exc.seconds):
                 await session.commit()
             else:
                 await session.rollback()

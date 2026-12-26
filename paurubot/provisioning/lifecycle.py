@@ -1106,7 +1106,9 @@ async def _fulfill(session: AsyncSession, order_id: int) -> Service | None:
     await _partner_bots.record_partner_order(session, order, panel_id=getattr(service, "panel_id", None))
     await after_sale(session, order)
     from paurubot.worker import queue
+    from paurubot.worker.config_files import schedule
 
+    await schedule(session, order)
     if order.params.get("batch"):
         await batch_progress(session, order)  # one message for the whole batch (CAT-07)
     else:
