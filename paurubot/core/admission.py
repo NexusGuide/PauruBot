@@ -63,3 +63,18 @@ async def decide(
     }
     await db.flush()
     return True
+
+
+async def reopen(db: AsyncSession, shop_id: int, cid: int) -> bool:
+    c = await db.scalar(
+        select(Customer)
+        .where(Customer.id == cid, Customer.shop_id == shop_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    if not c or c.is_banned or (c.admission or {}).get("status") != "declined":
+        return False
+    c.admission = None
+    gate(c, True, True)
+    await db.flush()
+    return True

@@ -28,3 +28,7 @@ async def test_decline(session):
     assert await admission.decide(session, shop.id, c.id, token, 1, reason="internal")
     assert admission.gate(c, False, True) == "admission_declined"
     assert not c.is_banned
+    assert not await admission.reopen(session, shop.id + 1, c.id)
+    assert await admission.reopen(session, shop.id, c.id)
+    assert not await admission.decide(session, shop.id, c.id, token, 1)
+    assert admission.gate(c, False, True) == "admission_pending"
