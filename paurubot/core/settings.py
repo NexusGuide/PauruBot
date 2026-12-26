@@ -111,6 +111,8 @@ SPECS: dict[str, Spec] = {
     "loyalty_enabled": Spec(bool, False, "growth"),
     "loyalty_tiers": Spec(list, [], "growth"),
     "wheel_enabled": Spec(bool, False, "growth"),
+    "wheel_service_panel": Spec(int, 0, "growth"),
+    "wheel_service_days": Spec(int, 30, "growth"),
     "wheel_every_hours": Spec(int, 24, "growth"),
     "wheel_buyers_only": Spec(bool, True, "growth"),
     # Foxima parity: the wheel can instead be Telegram's own dice ("dice": a six wins) or slot
@@ -716,6 +718,10 @@ def _check(key: str, value: Any) -> None:
         _check_method_rules(value)
     if key == "auto_replies":
         _check_auto_replies(value)
+    if key == "wheel_service_panel" and not 0 <= value <= 2147483647:
+        raise SettingError("wheel_service_panel_invalid")
+    if key == "wheel_service_days" and not 1 <= value <= 3650:
+        raise SettingError("wheel_service_days_invalid")
     if key == "wheel_style" and value not in {"wheel", "dice", "slot"}:
         raise SettingError("wheel_style_invalid")
     if key == "wheel_dice_prize" and not 0 <= value <= 10**9:

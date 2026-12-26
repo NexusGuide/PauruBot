@@ -29,6 +29,8 @@ class Fun(CallbackData, prefix="g"):
 
 
 def _prize_text(t: Texts, prize: dict[str, Any]) -> str:
+    if prize["kind"] == "service":
+        return t("wheel_service", value=prize["value"])
     if prize["kind"] == "days":
         return t("wheel_days", value=prize["value"])
     if prize["kind"] == "volume":

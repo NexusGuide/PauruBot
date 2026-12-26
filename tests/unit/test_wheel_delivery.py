@@ -38,3 +38,27 @@ async def test_award(session, kind, key):
     order = await wheel_delivery.claim(session, c, result.spin_id, s.id)
     assert order and order.amount == 0 and order.params[key] == 5
     assert not await wheel_delivery.claim(session, c, result.spin_id, s.id)
+
+
+async def test_new_service(session):
+    from paurubot.db.models import Order, WheelSpin
+
+    shop = await factories.shop(session)
+    c = await factories.customer(session, shop)
+    panel = await factories.panel(session, shop)
+    cfg = {
+        "wheel_enabled": True,
+        "wheel_service_panel": panel.id + 1,
+        "wheel_service_days": 8,
+        "wheel_prizes": [
+            {"kind": "service", "label": "win", "weight": 1, "value": 3},
+            {"kind": "nothing", "label": "-", "weight": 0},
+        ],
+    }
+    with pytest.raises(growth.GrowthError):
+        await growth.spin(session, c, cfg)
+    cfg["wheel_service_panel"] = panel.id
+    result = await growth.spin(session, c, cfg)
+    win = await session.get(WheelSpin, result.spin_id)
+    order = await session.get(Order, win.delivery["order_id"])
+    assert order.params["custom"] == {"gb": 3, "days": 8} and order.amount == 0

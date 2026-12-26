@@ -98,6 +98,8 @@ Each shop's settings, changed in the admin panel under Settings (appearance ones
 | `loyalty_enabled` | bool | false | Loyalty levels. Customers who spend more get a standing discount. Resellers keep their own discount |
 | `loyalty_tiers` | list | [] | Levels. Total spent on completed orders to reach each level, and its discount (up to 50%) |
 | `wheel_enabled` | bool | false | Lucky wheel. A Lucky wheel button in the bot gives a spin with a prize from the list below |
+| `wheel_service_panel` | int | 0 | Wheel service panel ID. Active panel in this shop |
+| `wheel_service_days` | int | 30 | Wheel service duration. 1 to 3650 days |
 | `wheel_every_hours` | int | 24 | Hours between spins |
 | `wheel_buyers_only` | bool | true | Wheel only for buyers |
 | `wheel_style` | str | "wheel" | Wheel style. Wheel: your own prizes. Dice: a six wins. Slot: three of a kind wins |
