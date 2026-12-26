@@ -12,14 +12,15 @@ from paurubot.db.models import Shop, ShopSetting, TrustChannel
 from . import Post, track
 
 RIGHT = "can_edit_messages"
-HELP = ("عنوان دکمه یا off", "Button title or off")
+HELP = ("link یا tap سپس عنوان، یا off", "link or tap then title, or off")
 
 
 async def run(ctx: Post, args: str) -> str:
-    title = args.strip()
+    mode, _, label = args.strip().partition(" ")
+    title = label.strip() if mode in {"link", "tap"} else args.strip()
     if not 1 <= len(title) <= 64 or title == "stats" or title.startswith("tap "):
         raise ValueError
-    value = {"title": title, "user": ctx.user} if title != "off" else {}
+    value = {"title": title, "user": ctx.user, "tap": mode == "tap"} if title != "off" else {}
     await ctx.db.execute(
         insert(ShopSetting)
         .values(shop_id=ctx.shop, key=f"post_auto_{ctx.channel.id}", value=value)
@@ -59,7 +60,8 @@ async def install(message: Message, db: AsyncSession, shop: Shop, bot: Bot) -> N
     if not cfg:
         return
     ctx = Post(db, bot, shop.id, channel, cfg["user"], message, False)
+    prefix = "tap " if cfg.get("tap") else ""
     try:
-        await track.run(ctx, f"{message.message_id} {cfg['title']}")
+        await track.run(ctx, f"{message.message_id} {prefix}{cfg['title']}")
     except TelegramAPIError:
         return
