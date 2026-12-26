@@ -191,7 +191,9 @@ async def check_purchase(
     profile = customer.reseller_profile
     if profile is None or not profile.is_current:
         return
-    if await credit_month.blocked(session, profile, kind.value, utcnow()):
+    if getattr(profile, "billing_debt", 0) and await credit_month.blocked(
+        session, profile, kind.value, utcnow()
+    ):
         raise ResellerError("credit_overdue")
     if profile.suspended_at is not None:
         raise ResellerError("reseller_suspended_error")
