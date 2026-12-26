@@ -1,0 +1,6 @@
+{
+  "post_agenda_list_cancel_job_id": "list | cancel job_id",
+  "post_agenda_operation_canceled": "Operation canceled.",
+  "post_agenda_not_in_your_queue_or_already_running": "Not in your queue or already running.",
+  "post_agenda_no_queued_operations": "No queued operations."
+}
