@@ -354,6 +354,7 @@
   "btn_redeem_gift": "🎁 Redeem a gift code",
   "gift_ask_code": "Send the gift code.",
   "gift_redeemed": "🎁 {amount} Toman was added to your wallet.\nBalance: {balance} Toman",
+  "gift_link_confirm": "Redeem gift code <code>{code}</code> for this account?",
   "gift_invalid": "That code is not valid.",
   "gift_expired": "That code has expired.",
   "gift_used_up": "That code has been used up.",

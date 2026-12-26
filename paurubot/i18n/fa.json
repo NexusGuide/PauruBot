@@ -354,6 +354,7 @@
   "btn_redeem_gift": "🎁 ثبت کد هدیه",
   "gift_ask_code": "کد هدیه را بفرست.",
   "gift_redeemed": "🎁 {amount} تومان به کیف پولت اضافه شد.\nموجودی: {balance} تومان",
+  "gift_link_confirm": "کد هدیه <code>{code}</code> را برای همین حساب استفاده می‌کنی؟",
   "gift_invalid": "این کد معتبر نیست.",
   "gift_expired": "مهلت این کد تمام شده.",
   "gift_used_up": "ظرفیت این کد تمام شده.",

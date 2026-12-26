@@ -278,6 +278,34 @@ async def start(
         await session.commit()
         await home(message, t, cfg, staff, "guest_claimed", count=moved)
         return
+    if message.chat.type == "private" and arg.startswith(("renew_", "gift_")):
+        import re
+
+        if welcome_gift:
+            await message.answer(t("start_gift", amount=money(welcome_gift)))
+        if arg.startswith("renew_"):
+            from paurubot.bot.callbacks import Svc
+            from paurubot.bot.routers.shop import show_service_plans
+
+            raw = arg[6:]
+            if not re.fullmatch(r"[1-9][0-9]{0,18}", raw) or int(raw) > 2**63 - 1:
+                await message.answer(t("service_not_found"))
+                return
+            await show_service_plans(message, Svc(action="renew", id=int(raw)), session, customer, t, cfg)
+            return
+        code = arg[5:]
+        if not re.fullmatch(r"[A-Za-z0-9_-]{4,32}", code):
+            await message.answer(t("gift_invalid"))
+            return
+        kb = InlineKeyboardBuilder()
+        import secrets
+
+        token = secrets.token_hex(8)
+        await state.update_data(gift_link_token=token, gift_link_code=code)
+        kb.button(text=t("btn_confirm"), callback_data="redeem:" + token)
+        kb.button(text=t("btn_cancel"), callback_data=Nav(to="home"))
+        await message.answer(t("gift_link_confirm", code=code), reply_markup=kb.as_markup())
+        return
     if arg.startswith("pay_paid_"):
         await home(message, t, cfg, staff, "payment_return_paid")
         return

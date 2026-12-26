@@ -745,7 +745,25 @@ async def list_gifts(
     rows, total = await paginate(
         db, select(GiftCode).where(GiftCode.shop_id == ctx.shop_id).order_by(GiftCode.id.desc()), page
     )
-    return {"items": [plain(c, GIFT_FIELDS) for c in rows], "total": total}
+    import re
+
+    from paurubot.db.base import utcnow
+    from paurubot.db.models import Shop
+
+    username = await db.scalar(select(Shop.bot_username).where(Shop.id == ctx.shop_id))
+    items = []
+    for c in rows:
+        item = plain(c, GIFT_FIELDS)
+        if (
+            username
+            and c.is_active
+            and (c.expires_at is None or c.expires_at > utcnow())
+            and (c.max_uses is None or c.used_count < c.max_uses)
+            and re.fullmatch(r"[A-Za-z0-9_-]{4,32}", c.code)
+        ):
+            item["start_link"] = f"https://t.me/{username.lstrip('@')}?start=gift_{c.code}"
+        items.append(item)
+    return {"items": items, "total": total}
 
 
 @router.post("/gift-codes")

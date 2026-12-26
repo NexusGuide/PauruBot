@@ -644,9 +644,31 @@ async def renew_or_upgrade(
     t: Texts,
     cfg: dict[str, Any],
 ) -> None:
-    service = await session.get(Service, callback_data.id)
-    if service is None or service.customer_id != customer.id:
-        await call.answer(t("service_not_found"), show_alert=True)
+    await show_service_plans(call, callback_data, session, customer, t, cfg)
+
+
+async def show_service_plans(
+    call: Message | CallbackQuery,
+    callback_data: Svc,
+    session: AsyncSession,
+    customer: Customer,
+    t: Texts,
+    cfg: dict[str, Any],
+) -> None:
+    from paurubot.bot.routers.services import _renewable, owned
+
+    async def unavailable(key: str) -> None:
+        if isinstance(call, CallbackQuery):
+            await call.answer(t(key), show_alert=True)
+        else:
+            await call.answer(t(key))
+
+    service = await owned(session, customer, callback_data.id)
+    if service is None or service.shop_id != customer.shop_id:
+        await unavailable("service_not_found")
+        return
+    if callback_data.action == "renew" and (service.is_trial or not _renewable(service)):
+        await unavailable("no_plans_for_service")
         return
     plans = await catalog.plans_for_service(session, customer.shop_id, customer, service)
     plans = [p for p in plans if p.delivery != "stock"]
@@ -658,9 +680,10 @@ async def renew_or_upgrade(
 
         plans = [p for p in plans if orders.upgradable(p, service, floor, fx_base_price(cfg, p))]
     if not plans:
-        await call.answer(t("no_plans_for_service"), show_alert=True)
+        await unavailable("no_plans_for_service")
         return
-    await call.answer()
+    if isinstance(call, CallbackQuery):
+        await call.answer()
     kind = OrderKind.RENEW.value if callback_data.action == "renew" else OrderKind.UPGRADE.value
     await show(
         call,

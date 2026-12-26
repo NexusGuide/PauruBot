@@ -241,6 +241,7 @@
   "bot_logs_search": "Search orders, errors, actions, customers…",
   "bot_logs_title": "Bot logs",
   "brand": "Pauru",
+  "renew_start_link": "Direct renewal link for the service owner",
   "branded_link": "Subscription link (bot domain)",
   "broadcast_buttons": "Buttons",
   "broadcast_confirm_body": "Goes to up to {n} people. Once started it can only be stopped.",

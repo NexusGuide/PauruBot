@@ -662,7 +662,20 @@ async def service_detail(
             await lifecycle.refresh(db, service)
         except PanelError as exc:
             raise HTTPException(status_code=502, detail="panel_error") from exc
-    return {"service": service_out(service, await shop_settings.load(db, ctx.shop_id))}
+    from paurubot.core.orders import can_change
+    from paurubot.db.models import Shop
+
+    username = await db.scalar(select(Shop.bot_username).where(Shop.id == service.shop_id))
+    link = None
+    if (
+        username
+        and not service.is_trial
+        and service.status != ServiceStatus.DELETED
+        and can_change(service, "renew")
+        and (service.panel is None or (service.panel.options or {}).get("allow_renewals") is not False)
+    ):
+        link = f"https://t.me/{username.lstrip('@')}?start=renew_{service.id}"
+    return {"service": service_out(service, await shop_settings.load(db, ctx.shop_id)), "renew_link": link}
 
 
 class ServiceAction(ConfirmFields):
