@@ -191,3 +191,11 @@ def test_dd_accounts(tmp_path):
     path.write_text(DD_DATA)
     assert sources.guess(path) == "ddbot"
     assert {k: v.balance for k, v in sources.ddbot(path).customers.items()} == {19: 52, 20: 0}
+
+
+def test_dd_panels(tmp_path):
+    path = tmp_path / "dd.sql"
+    path.write_text(DD_DATA)
+    assert runner.summary(sources.ddbot(path))["panels"] == [
+        {"key": "2", "label": "East (#2)", "services": 0}
+    ]

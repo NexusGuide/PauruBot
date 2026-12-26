@@ -160,7 +160,15 @@ def wizwiz(path: Path) -> Extract:
 
 def ddbot(path: Path) -> Extract:
     out = Extract("ddbot")
-    for _table, row in rows(path, {"user"}):
+    for table, row in rows(path, {"user", "panel"}):
+        if table == "panel":
+            panel = _int(_get(row, "id"))
+            if not panel or panel < 0 or str(_get(row, "type")).strip().lower() != "pasarguard":
+                out.skipped += 1
+                continue
+            name = _text(_get(row, "server_name")) or "PasarGuard"
+            out.panels[str(panel)] = f"{name} (#{panel})"
+            continue
         uid = _int(_get(row, "id"))
         if not uid or not 0 < uid < 2**63:
             out.skipped += 1
