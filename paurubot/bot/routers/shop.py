@@ -120,7 +120,8 @@ async def plans_or_durations(
         isinstance(event, CallbackQuery)
         and isinstance(event.message, Message)
         and event.data
-        and Shop.unpack(event.data).kind != "return"
+        and event.data.startswith("b:")
+        and not event.data.endswith(":return:0")
     ):
         from paurubot.bot.routers.foxima import send_section_banner
 
