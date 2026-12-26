@@ -1220,6 +1220,9 @@ async def after_sale(session: AsyncSession, order: Order) -> None:
     from paurubot.core.sale_points import award
 
     await award(session, order, int(cfg.get("club_unit") or 0))
+    from paurubot.core import rebates
+
+    await rebates.award(session, order, cfg)
     customer = await session.get(Customer, order.customer_id)
     if customer is None:
         return

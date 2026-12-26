@@ -2053,6 +2053,8 @@
   "setting_next_coupon_percent_hint": "صفر خاموش، ۱ تا ۹۰ درصد. کد شخصی یک‌بارمصرف با اعتبار ۷ روز.",
   "setting_club_tiers": "سطح‌بندی بر اساس امتیاز باشگاه",
   "setting_club_tiers_hint": "اگر روشن باشد، آستانهٔ خرید هر سطح را به امتیاز وارد کنید. مجموع خرید مالی تغییر نمی‌کند.",
+  "setting_rebate_purchase_percent": "درصد کش‌بک خرید اشتراک",
+  "setting_rebate_purchase_percent_hint": "برای مشتری عادی، از صفر تا ۱۰۰ درصد. صفر یعنی غیرفعال.",
   "setting_loyalty_enabled": "سطح‌های وفاداری",
   "setting_loyalty_enabled_hint": "مشتری‌ای که بیشتر خرید کرده تخفیف دائمی می‌گیرد. نماینده‌ها تخفیف خودشان را دارند.",
   "setting_loyalty_tiers": "سطح‌ها",
