@@ -176,7 +176,11 @@ class SuiDriver(PanelDriver):
         await self.save("edit", c)
 
     async def delete_user(self, ref: PanelRef) -> None:
-        raise PanelError("delete unsupported")
+        try:
+            c = await self.raw(ref)
+        except PanelNotFound:
+            return
+        await self.save("del", int(c["id"]))
 
     async def revoke_subscription(self, ref: PanelRef) -> PanelUser:
         raise PanelError("revocation unsupported")

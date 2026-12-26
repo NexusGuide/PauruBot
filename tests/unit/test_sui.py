@@ -48,3 +48,9 @@ async def test_reset_sui():
     await d.reset_usage(PanelRef("aa"))
     c = json.loads(h.request.await_args.kwargs["data"]["data"])
     assert c["up"] == c["down"] == 0 and c["volume"] == 100
+
+
+async def test_delete_sui():
+    d, h = driver()
+    await d.delete_user(PanelRef("aa", {"id": "5"}))
+    assert h.request.await_args.kwargs["data"] == {"action": "del", "object": "clients", "data": "5"}
