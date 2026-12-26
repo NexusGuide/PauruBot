@@ -1,3 +1,4 @@
+import { ThemeLibrary } from "./ThemeLibrary";
 import { PasswordRecovery } from "../password-recovery/PasswordRecovery";
 import { InstallBrand } from "./InstallBrand";
 import { useEffect, useMemo, useState } from "react";
@@ -969,6 +970,7 @@ export function MiniAppLook() {
             (item): item is SettingItem => Boolean(item),
           );
           const valueOf = (key: string) => (key in changes ? changes[key] : items.find((item) => item.key === key)?.value);
+          const library = changes.miniapp_themes ?? value.groups.appearance?.find(item => item.key === "miniapp_themes")?.value;
           const accent = ACCENTS[String(valueOf("miniapp_accent") ?? "")] ?? ACCENTS[""];
           const enabled = Boolean(valueOf("miniapp_enabled"));
           const notice = String(valueOf("miniapp_notice") ?? "").trim();
@@ -976,6 +978,7 @@ export function MiniAppLook() {
             <div className="flex flex-wrap items-start gap-6">
               <div className="min-w-0 flex-[2_1_420px]">
                 <Section title={t("appearance_settings")}>
+                  {writable && <ThemeLibrary value={library} change={next => setChanges(prev => ({ ...prev, miniapp_themes: next }))} />}
                   <div className="flex flex-col gap-5">
                     {items.map((item) => (
                       <SettingControl

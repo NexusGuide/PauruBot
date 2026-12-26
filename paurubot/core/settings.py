@@ -241,6 +241,7 @@ SPECS: dict[str, Spec] = {
     "resale_trial_fee": Spec(int, 2_000, "resale"),
     "miniapp_enabled": Spec(bool, True, "appearance"),
     # The shop's own look in the Mini App (REF-08): a preset colour, the bot's photo, a notice.
+    "miniapp_themes": Spec(dict, {}, "appearance"),
     "miniapp_accent": Spec(str, "", "appearance"),
     "miniapp_allow_mode": Spec(bool, True, "appearance"),
     "miniapp_allow_palette": Spec(bool, False, "appearance"),
@@ -658,6 +659,11 @@ def _check(key: str, value: Any) -> None:
         return
     if key.startswith("rebate_") and key.endswith("_percent") and not 0 <= value <= 100:
         raise SettingError(f"{key}_invalid")
+    if key == "miniapp_themes":
+        from paurubot.core.brand import valid_library
+
+        if not valid_library(value):
+            raise SettingError("miniapp_themes_invalid")
     if key == "bulk_buy_tiers" and not all(
         isinstance(tier, dict)
         and isinstance(tier.get("min"), int)
