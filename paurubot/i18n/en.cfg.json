@@ -1,4 +1,7 @@
 {
+  "adm_cfg_group_bbc": "BezanBeCard",
+  "adm_cfg_bbc_enabled": "Enabled",
+  "adm_cfg_bbc_api_key": "API key",
   "adm_cfg_btn": "⚙️ Gateways & schedules",
   "adm_cards_btn": "💳 Bank cards",
   "adm_dc_btn": "🏷 Discount codes",

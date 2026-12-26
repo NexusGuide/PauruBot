@@ -1,4 +1,7 @@
 {
+  "adm_cfg_group_bbc": "بزن به کارت",
+  "adm_cfg_bbc_enabled": "فعال",
+  "adm_cfg_bbc_api_key": "کلید API",
   "adm_cfg_btn": "⚙️ تنظیمات درگاه و زمان‌بندی",
   "adm_cards_btn": "💳 کارت‌های بانکی",
   "adm_dc_btn": "🏷 کدهای تخفیف",

@@ -92,6 +92,10 @@ _GROUPS: dict[str, tuple[str, ...]] = {
     "aqayepardakht": ("aqayepardakht_enabled", "aqayepardakht_pin"),
     "tetra98": ("tetra98_enabled", "tetra98_api_key"),
     "variza": ("variza_enabled", "variza_api_token", "variza_webhook_secret"),
+    "bbc": (
+        "bbc_enabled",
+        "bbc_api_key",
+    ),
     "abangateway": (
         "abangateway_enabled",
         "abangateway_url",

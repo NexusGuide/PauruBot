@@ -87,3 +87,10 @@ async def test_bbc_registration():
     assert engine.provider("bbc") is gw.GATEWAYS["bbc"]
     assert "bbc_enabled" in ONLINE_GATEWAY_SETTINGS
     assert not await engine.provider("bbc").enabled({})
+
+
+def test_bbc_admin_labels():
+    from paurubot.i18n import catalog
+
+    for lang in ("fa", "en"):
+        assert catalog(lang)["adm_cfg_group_bbc"] and catalog(lang)["adm_f_gateway_bbc"]
