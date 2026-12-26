@@ -264,6 +264,7 @@ async def _collect(session: AsyncSession, profile: ResellerProfile, amount: int,
         posted = await wallet.usage_charge(session, profile.shop_id, profile.customer_id, take, key=key)
         if posted is None or not posted.created:
             return 0  # this period was already collected
+    await credit_month.allocate(session, profile, take)
     profile.billing_debt = due - take
     return take
 

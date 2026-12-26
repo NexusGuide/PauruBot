@@ -49,3 +49,28 @@ async def recent(session: AsyncSession, profile: ResellerProfile) -> list[Credit
             .limit(6)
         )
     )
+
+
+async def outstanding(
+    session: AsyncSession, profile: ResellerProfile, *, lock: bool = False
+) -> list[CreditMonth]:
+    query = (
+        select(CreditMonth)
+        .where(CreditMonth.profile_id == profile.id, CreditMonth.remaining > 0)
+        .order_by(CreditMonth.cutoff)
+    )
+    if lock:
+        query = query.with_for_update().execution_options(populate_existing=True)
+    return list(await session.scalars(query))
+
+
+async def allocate(session: AsyncSession, profile: ResellerProfile, charged: int) -> None:
+    if charged <= 0:
+        return
+    for row in await outstanding(session, profile, lock=True):
+        part = min(charged, row.remaining)
+        row.remaining -= part
+        charged -= part
+        if not charged:
+            break
+    await session.flush()

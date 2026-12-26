@@ -250,3 +250,16 @@ async def test_credit_due_pinned(session, env):
     await settings.set_many(session, p.shop_id, {"credit_due_days": 3})
     await credit_month.close(session, p, now)
     assert (await credit_month.recent(session, p))[0].due == now + timedelta(days=14)
+
+
+async def test_credit_fifo(session, env):
+    from paurubot.core import credit_month
+
+    c, p, now = await _credit_fixture(session, env)
+    await credit_month.close(session, p, now)
+    p.billing_debt += 600
+    await credit_month.close(session, p, now + timedelta(days=32))
+    await wallet.topup(session, p.shop_id, c.id, 1200, provider="card", payment_id=c.id)
+    result = await resellers.settle_debt(session, p, now + timedelta(days=33))
+    assert result.debt_after == 400
+    assert [i.remaining for i in await credit_month.recent(session, p)] == [400, 0]
