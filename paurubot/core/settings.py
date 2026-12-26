@@ -353,6 +353,8 @@ SPECS: dict[str, Spec] = {
     "premium_emojis": Spec(dict, {}, "appearance"),  # emoji -> custom emoji id (BOT-10)
     "start_media": Spec(dict, {}, "appearance"),  # {"type": sticker|animation|photo, "file_id"} (BOT-11)
     "buy_banner_file_id": Spec(str, "", "appearance"),
+    "menu_persistent": Spec(bool, False, "appearance"),
+    "menu_restart_row": Spec(bool, False, "appearance"),
     "menu_mode": Spec(str, "reply", "appearance"),  # reply | inline | miniapp (BOT-12)
     # Keep one home menu per chat: a new one deletes the previous (P3, after PGClockBot).
     "menu_cleanup": Spec(bool, True, "appearance"),

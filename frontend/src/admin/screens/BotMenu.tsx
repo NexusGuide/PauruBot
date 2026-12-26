@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState, type DragEvent } from "react";
 import { call, type SettingItem } from "../api";
 import { useAction, useLoad } from "../hooks";
 import { useSession } from "../session";
-import { Async, Button, Empty, Field, Input, Page, Section, Select, Textarea } from "../ui";
+import { Async, Button, Empty, Field, Input, Page, Section, Select, Textarea, Toggle } from "../ui";
 import { GuidesEditor, type Guide } from "./ClockTools2";
 
 const BUTTONS = [
@@ -299,6 +299,8 @@ export function BotMenu() {
   const [apps, setApps] = useState<AppItem[]>([]);
   const [guides, setGuides] = useState<Guide[]>([]);
   const [cacheChat, setCacheChat] = useState<number | null>(null);
+  const [persistent, setPersistent] = useState(false);
+  const [restartRow, setRestartRow] = useState(false);
   const [menuMode, setMenuMode] = useState("reply");
   const [busy, run] = useAction();
   const writable = can("settings.write");
@@ -312,6 +314,8 @@ export function BotMenu() {
     setApps(((values.download_apps as AppItem[]) ?? []).map((a) => ({ ...a, repo: a.repo ?? "", pattern: a.pattern ?? "", store_url: a.store_url ?? "" })));
     setCacheChat((values.app_cache_chat_id as number | null) ?? null);
     setGuides((values.connection_guides as Guide[]) ?? []);
+    setPersistent(Boolean(values.menu_persistent));
+    setRestartRow(Boolean(values.menu_restart_row));
     setMenuMode((values.menu_mode as string) || "reply");
   }, [data, values]);
 
@@ -322,7 +326,7 @@ export function BotMenu() {
     const baseHelp = ((values.help_items as HelpItem[]) ?? []).map((h) => ({ title: h.title, text: h.text ?? "", url: h.url ?? "" }));
     const baseApps = ((values.download_apps as AppItem[]) ?? []).map((a) => ({ ...a, repo: a.repo ?? "", pattern: a.pattern ?? "", store_url: a.store_url ?? "" }));
     return (
-      JSON.stringify({ layout, styles, help, apps, cacheChat, guides, menuMode }) !==
+      JSON.stringify({ layout, styles, help, apps, cacheChat, guides, menuMode, persistent, restartRow }) !==
       JSON.stringify({
         layout: baseLayout,
         styles: (values.button_styles as Styles) ?? {},
@@ -331,9 +335,11 @@ export function BotMenu() {
         cacheChat: (values.app_cache_chat_id as number | null) ?? null,
         guides: (values.connection_guides as Guide[]) ?? [],
         menuMode: (values.menu_mode as string) || "reply",
+        persistent: Boolean(values.menu_persistent),
+        restartRow: Boolean(values.menu_restart_row),
       })
     );
-  }, [data, values, layout, styles, help, apps, cacheChat, guides, menuMode]);
+  }, [data, values, layout, styles, help, apps, cacheChat, guides, menuMode, persistent, restartRow]);
 
   useEffect(() => {
     if (!dirty) return;
@@ -361,6 +367,8 @@ export function BotMenu() {
                 .map((g) => ({ ...g, media_url: g.media_url || undefined, link: g.link || undefined })),
               app_cache_chat_id: cacheChat,
               menu_mode: menuMode,
+              menu_persistent: persistent,
+              menu_restart_row: restartRow,
             },
           },
         }),
@@ -406,6 +414,12 @@ export function BotMenu() {
                     </Select>
                   )}
                 </Field>
+              </div>
+              <div className="mb-4 space-y-3">
+                <Toggle label={t("setting_menu_persistent")} hint={t("setting_menu_persistent_hint")}
+                  checked={persistent} onChange={setPersistent} disabled={!writable} />
+                <Toggle label={t("setting_menu_restart_row")} checked={restartRow}
+                  onChange={setRestartRow} disabled={!writable} />
               </div>
               <LayoutEditor layout={layout} styles={styles} onLayout={setLayout} onStyles={setStyles} />
             </Section>
