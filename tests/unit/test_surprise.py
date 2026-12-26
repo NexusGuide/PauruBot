@@ -64,3 +64,9 @@ async def test_minimum(session, env):
     shop, c, d = env
     await settings.set_many(session, shop.id, {P + "minimum": 100001, P + "low": 1, P + "high": 1})
     assert not (await orders.create(session, c, d)).code_discount
+
+
+async def test_plans(session, env):
+    shop, c, d = env
+    await settings.set_many(session, shop.id, {P + "plans": [d.plan.id + 1], P + "low": 1, P + "high": 1})
+    assert not (await orders.create(session, c, d)).code_discount
