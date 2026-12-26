@@ -69,3 +69,12 @@ async def test_read_order(change):
     result = await gw.BezanBeCard(httpx.MockTransport(reply)).verify(payment(), BBC, {"status": "paid"})
     assert result.paid == (not change)
     assert result.amount == (None if change else 10000)
+
+
+def test_dispute_is_visible_but_cannot_be_credited():
+    from paurubot.db.models import PaymentStatus
+    from paurubot.payments import engine
+
+    row = Payment(provider="bbc", status=PaymentStatus.DISPUTED, failure_reason="rial_order_mismatch")
+    assert engine.awaiting_review(row)
+    assert not engine.manually_reviewable(row)

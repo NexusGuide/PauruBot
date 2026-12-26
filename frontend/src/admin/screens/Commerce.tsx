@@ -295,9 +295,9 @@ export function PaymentSheet({
               <Button tone="danger" onClick={() => setRejecting(true)}>
                 {t("reject")}
               </Button>
-              <Button tone="approve" icon="check" busy={busy} onClick={() => void approve()}>
+              {payment.failure_reason !== "rial_order_mismatch" && <Button tone="approve" icon="check" busy={busy} onClick={() => void approve()}>
                 {t("approve")}
-              </Button>
+              </Button>}
             </>
           )
         ) : voidable ? (
@@ -317,6 +317,7 @@ export function PaymentSheet({
       }
     >
       <div className="flex flex-col gap-5">
+        {payment.failure_reason === "rial_order_mismatch" && <p>{t("rial_order_review")}</p>}
         {payment.review_amount !== null && (
           <p className="rounded-xl bg-saffron-100 px-3 py-2 text-[0.85rem] font-semibold text-saffron-700">
             {t("payment_amount_differs", { amount: payment.review_amount.toLocaleString() })}

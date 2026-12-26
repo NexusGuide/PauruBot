@@ -1716,6 +1716,7 @@
   "provider_trx": "TRX",
   "provider_usdt_trc20": "USDT TRC20",
   "provider_variza": "Variza",
+  "rial_order_review": "Gateway reports a paid order with inconsistent details. Reconcile with the gateway before rejecting. Direct credit is blocked.",
   "provider_zarinpal": "Zarinpal",
   "purpose_order": "Order",
   "purpose_topup": "Wallet top-up",

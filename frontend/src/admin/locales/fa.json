@@ -1716,6 +1716,7 @@
   "provider_trx": "ترون",
   "provider_usdt_trc20": "تتر TRC20",
   "provider_variza": "واریزا",
+  "rial_order_review": "درگاه پرداخت را تأیید کرده اما مشخصات سفارش یا مبلغ مطابق نیست. پیش از رد، درگاه را بررسی کنید. شارژ مستقیم مسدود است.",
   "provider_zarinpal": "زرین‌پال",
   "purpose_order": "سفارش",
   "purpose_topup": "شارژ کیف پول",
