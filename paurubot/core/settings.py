@@ -312,6 +312,8 @@ SPECS: dict[str, Spec] = {
     "emergency_auto": Spec(bool, False, "services"),
     "emergency_review": Spec(bool, False, "services"),
     "emergency_ttl": Spec(int, 24, "services"),
+    "emergency_on_limit": Spec(bool, True, "services"),
+    "emergency_on_expiry": Spec(bool, True, "services"),
     "renew_queue_when_active": Spec(bool, False, "services"),
     "ban_disables_services": Spec(bool, True, "services"),
     "branded_sub_links": Spec(bool, True, "services"),

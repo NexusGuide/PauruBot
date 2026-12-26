@@ -327,6 +327,8 @@ Each shop's settings, changed in the admin panel under Settings (appearance ones
 | `emergency_auto` | bool | false | Automatic free emergency pack. Free packs only, without a reserved renewal |
 | `emergency_review` | bool | false | Staff approval for emergency packs. Disables automatic grants. Customer claims again after approval |
 | `emergency_ttl` | int | 24 | Emergency approval window. 1 to 168 hours from submission |
+| `emergency_on_limit` | bool | true | Emergency on data exhaustion. Allow limited services |
+| `emergency_on_expiry` | bool | true | Emergency on expiry. Allow expired services |
 | `renew_queue_when_active` | bool | false | Reserve renewals for active services. Renewing a service that still has time and data applies when the current period ends |
 | `ban_disables_services` | bool | true | Banning disables services. Banning a customer turns their services off; unbanning turns them back on |
 | `branded_sub_links` | bool | true | Subscription links on your domain. Customers see a /s/... link on the bot's domain and the panel address stays hidden |

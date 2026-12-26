@@ -71,6 +71,8 @@ async def claim(
         )
     ):
         return None
+    if not cfg["emergency_on_limit" if s.status == ServiceStatus.LIMITED else "emergency_on_expiry"]:
+        return None
     if cfg["emergency_plans"] and s.plan_id not in cfg["emergency_plans"]:
         return None
     purchase = await db.scalar(

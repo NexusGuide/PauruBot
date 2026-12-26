@@ -42,6 +42,10 @@ async def test_claim(session):
     await wallet.topup(session, shop.id, c.id, 100, provider="test", payment_id=900)
     assert not await emergency.claim(*args, confirmed=51)
     await settings.set_many(session, shop.id, {"emergency_review": True})
+    await settings.set_many(session, shop.id, {"emergency_on_expiry": False})
+    assert not await emergency.claim(*args, confirmed=50)
+    assert s.emergency_review is None
+    await settings.set_many(session, shop.id, {"emergency_on_expiry": True})
     receipt = []
     assert not await emergency.claim(*args, confirmed=50, receipt=receipt)
     assert not await emergency.cancel(session, await factories.customer(session, shop), s.id, receipt[0])
