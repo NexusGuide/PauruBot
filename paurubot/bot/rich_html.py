@@ -6,6 +6,7 @@ from aiogram.types import (
     RichTextBold,
     RichTextCode,
     RichTextItalic,
+    RichTextMarked,
     RichTextSpoiler,
     RichTextStrikethrough,
     RichTextUnderline,
@@ -13,6 +14,7 @@ from aiogram.types import (
 )
 
 STYLES = {
+    "mark": RichTextMarked,
     "tg-spoiler": RichTextSpoiler,
     "s": RichTextStrikethrough,
     "strike": RichTextStrikethrough,
