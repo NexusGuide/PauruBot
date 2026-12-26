@@ -99,3 +99,12 @@ async def test_webapp(session, env):
     b = await orders.create(session, c, d, source="webapp")
     assert a.amount == b.amount and order_view(b)["surprise"]
     assert "draw_seed" not in order_view(b)["params"]
+
+
+async def test_ledger(session, env):
+    shop, c, d = env
+    await settings.set_many(session, shop.id, {P + "low": 111, P + "high": 111})
+    a = await orders.create(session, c, d)
+    assert [o.id for o in await surprise.ledger(session, shop.id)] == [a.id]
+    assert not await surprise.ledger(session, shop.id + 1)
+    assert not await surprise.ledger(session, shop.id, a.id)

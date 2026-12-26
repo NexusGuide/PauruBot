@@ -97,3 +97,17 @@ def active(shop_id: int, month: str) -> tuple[Any, ...]:
         Order.status.not_in([OrderStatus.CANCELED, OrderStatus.FAILED, OrderStatus.REFUNDED]),
         or_(Order.status != OrderStatus.PENDING, Order.expires_at.is_(None), Order.expires_at > utcnow()),
     )
+
+
+def current_month() -> str:
+    return utcnow().astimezone(get_settings().tz).strftime("%Y-%m")
+
+
+async def ledger(db: AsyncSession, shop_id: int, before: int = 0) -> list[Order]:
+    # Use the order as the unique journal entry. Its status tracks refunds and cancellations.
+    query = select(Order).where(
+        Order.shop_id == shop_id, Order.params["surprise"]["rule"].as_string().in_(["fixed", "percent"])
+    )
+    if before:
+        query = query.where(Order.id < before)
+    return list(await db.scalars(query.order_by(Order.id.desc()).limit(11)))
