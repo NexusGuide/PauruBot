@@ -309,6 +309,7 @@ SPECS: dict[str, Spec] = {
     "emergency_daily": Spec(int, 0, "services"),
     "emergency_plans": Spec(list, [], "services"),
     "emergency_price": Spec(int, 0, "services"),
+    "emergency_auto": Spec(bool, False, "services"),
     "renew_queue_when_active": Spec(bool, False, "services"),
     "ban_disables_services": Spec(bool, True, "services"),
     "branded_sub_links": Spec(bool, True, "services"),

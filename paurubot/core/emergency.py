@@ -28,6 +28,8 @@ async def claim(
     cfg = await settings.load(db, shop_id)
     if not cfg.get("emergency_enabled"):
         return None
+    if automatic and (not cfg.get("emergency_auto") or cfg.get("emergency_price")):
+        return None
     s = await db.scalar(
         select(Service)
         .where(Service.id == sid, Service.customer_id == cid, Service.shop_id == shop_id)

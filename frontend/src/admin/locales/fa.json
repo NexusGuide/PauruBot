@@ -2171,6 +2171,8 @@
   "setting_emergency_plans_hint": "خالی یعنی همه پلن‌ها",
   "setting_emergency_price": "خرید بسته اضطراری با تأیید قیمت و پرداخت کیف پول",
   "setting_emergency_price_hint": "صفر یعنی رایگان. برای خرید تأیید مبلغ لازم است.",
+  "setting_emergency_auto": "اعطای خودکار بسته رایگان هنگام اتمام سرویس",
+  "setting_emergency_auto_hint": "فقط برای بسته رایگان، در نبود تمدید رزرو شده",
   "setting_renew_queue_when_active": "رزرو تمدید برای سرویس فعال",
   "setting_renew_queue_when_active_hint": "تمدید سرویسی که هنوز وقت و حجم داره، بعد از تموم شدن دوره‌ی فعلی اعمال می‌شه.",
   "setting_renew_resets_usage": "تمدید مصرف را صفر کند",
