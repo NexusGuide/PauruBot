@@ -73,6 +73,19 @@ interface AppState {
   toastMessage: { text: string; tone: "ok" | "error" } | null;
 }
 
+export function choiceKey(profile: Me) {
+  return "shop-theme:" + profile.id + ":" + (profile.shop.bot_username ?? profile.shop.title);
+}
+
+export function selectedTheme(profile: Me) {
+  const options = profile.shop.brand?.choices;
+  if (!options?.length) return "";
+  try {
+    const value = localStorage.getItem(choiceKey(profile));
+    return options.find(item => item.name === value)?.name ?? "";
+  } catch { return ""; }
+}
+
 const Ctx = createContext<AppState | null>(null);
 
 export function AppProvider({ children }: { children: ReactNode }) {

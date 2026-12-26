@@ -253,6 +253,7 @@ SPECS: dict[str, Spec] = {
     "own_bot_expiry_warned": Spec(str, "", "own"),  # the end date already warned about
     # Set in the main shop: what a reseller pays from its wallet per trial its own bot gives (TEN-18).
     "resale_trial_fee": Spec(int, 2_000, "resale"),
+    "miniapp_theme_choice": Spec(bool, False, "appearance"),
     "miniapp_enabled": Spec(bool, True, "appearance"),
     # The shop's own look in the Mini App (REF-08): a preset colour, the bot's photo, a notice.
     "miniapp_themes": Spec(dict, {}, "appearance"),

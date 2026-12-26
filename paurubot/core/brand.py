@@ -77,7 +77,9 @@ def view(cfg: dict[str, Any]) -> dict[str, Any]:
     # The app needs the two apart: a preset switches `data-accent`, a free colour sets variables.
     is_hex = bool(HEX.match(accent))
     library = cfg.get("miniapp_themes")
-    extra = {}
+    extra: dict[str, Any] = {}
+    if cfg.get("miniapp_theme_choice") and library and valid_library(library):
+        extra["choices"] = library["themes"]
     if library and valid_library(library) and library["active"] >= 0:
         item = library["themes"][library["active"]]
         extra["theme"] = {k: v for k, v in item.items() if k != "name"}

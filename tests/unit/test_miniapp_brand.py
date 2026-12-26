@@ -122,3 +122,17 @@ def test_every_preset_has_a_palette(value: str) -> None:
 
     css = (Path(__file__).resolve().parents[2] / "frontend/src/app/app.css").read_text()
     assert not value or css.count(f'[data-accent="{value}"]') == 3  # light, dark by system, dark by choice
+
+
+def test_library_choice_opt_in():
+    from paurubot.core import brand
+
+    colors = dict(bg="#abcdef", surface="#eeeeee", text="#333333", accent="#aaaaaa")
+    item = dict(name="Sea", light=colors, dark=colors, radius=12, opacity=90)
+    library = dict(active=-1, themes=[item])
+    cfg = {"miniapp_themes": library}
+    assert "choices" not in brand.view(cfg)
+    assert brand.view({**cfg, "miniapp_theme_choice": True})["choices"] == [item]
+    assert "choices" not in brand.view(
+        {"miniapp_theme_choice": True, "miniapp_themes": {"active": 5, "themes": []}}
+    )

@@ -9,7 +9,7 @@ import { ReferralReward } from "./ReferralReward";
 import { Item, Screen, Seg } from "../ui";
 
 export function More() {
-  const { me, t, locale } = useApp();
+  const { me, t, locale, reload, toast } = useApp();
   const [theme, setTheme] = useState<ThemePref>(() => themePref());
   const [palette, setPalette] = useState(() => me ? savedPalette(me) : "");
   if (!me) return null;
@@ -79,6 +79,22 @@ export function More() {
           </span>
           <span className="app-grow text-[0.95rem] font-bold">{t("appearance")}</span>
         </div>
+        {!!me.shop.brand?.choices?.length && (
+          <label className="mb-3 flex flex-col gap-2">
+            {t("library_theme")}
+            <select className="app-input w-full" value={selectedTheme(me)} onChange={(event) => {
+              try {
+                const value = event.target.value;
+                if (value) localStorage.setItem(choiceKey(me), value);
+                else localStorage.removeItem(choiceKey(me));
+                void reload();
+              } catch { toast(t("library_save_error"), "error"); }
+            }}>
+              <option value="">{t("library_default")}</option>
+              {me.shop.brand.choices.map(item => <option key={item.name} value={item.name}>{item.name}</option>)}
+            </select>
+          </label>
+        )}
         {me.shop.allow_mode !== false && <Seg
           options={[
             { value: "light", label: t("theme_light") },
