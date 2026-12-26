@@ -308,6 +308,7 @@ SPECS: dict[str, Spec] = {
     "emergency_minimum": Spec(int, 0, "services"),
     "emergency_daily": Spec(int, 0, "services"),
     "emergency_plans": Spec(list, [], "services"),
+    "emergency_price": Spec(int, 0, "services"),
     "renew_queue_when_active": Spec(bool, False, "services"),
     "ban_disables_services": Spec(bool, True, "services"),
     "branded_sub_links": Spec(bool, True, "services"),
@@ -621,6 +622,8 @@ def _check(key: str, value: Any) -> None:
         raise SettingError("emergency_daily_invalid")
     if key == "emergency_plans" and not all(type(v) is int and v > 0 for v in value):
         raise SettingError("emergency_plans_invalid")
+    if key == "emergency_price" and not 0 <= value <= 1000000000:
+        raise SettingError("emergency_price_invalid")
     if key == "delete_warn_days" and not 0 <= value <= 30:
         raise SettingError("delete_warn_days_invalid")
     if key == "warn_time_percent" and not 0 <= value <= 99:

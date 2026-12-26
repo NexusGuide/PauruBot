@@ -35,7 +35,15 @@ async def test_claim(session):
     await settings.set_many(session, shop.id, {"emergency_plans": [123]})
     assert not await emergency.claim(*args)
     await settings.set_many(session, shop.id, {"emergency_plans": []})
-    result = await emergency.claim(*args)
+    from paurubot.ledger import wallet
+
+    await settings.set_many(session, shop.id, {"emergency_price": 50})
+    assert not await emergency.claim(*args, confirmed=50)
+    await wallet.topup(session, shop.id, c.id, 100, provider="test", payment_id=900)
+    assert not await emergency.claim(*args, confirmed=51)
+    result = await emergency.claim(*args, confirmed=50)
+    assert result and result.amount == 50
+    assert not await emergency.claim(*args, confirmed=50)
     assert result and result.params["origin_service"] == s.id
     assert not await emergency.claim(*args)
 
@@ -83,3 +91,12 @@ def test_emergency_daily():
     settings._check("emergency_daily", 1000000)
     with pytest.raises(settings.SettingError):
         settings._check("emergency_daily", 1000001)
+
+
+def test_emergency_price():
+    import pytest
+
+    settings._check("emergency_price", 0)
+    settings._check("emergency_price", 1000000000)
+    with pytest.raises(settings.SettingError):
+        settings._check("emergency_price", 1000000001)

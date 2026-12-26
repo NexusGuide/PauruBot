@@ -17,6 +17,8 @@ from paurubot.db.models import (
     Shop,
     ShopStatus,
 )
+from paurubot.ledger import wallet
+from paurubot.ledger.posting import InsufficientFunds
 from paurubot.worker import queue
 
 
@@ -110,7 +112,12 @@ async def claim(
         "origin_service": sid,
         "label": "emergency",
     }
+    price = cfg["emergency_price"]
+    if price != confirmed or (automatic and price):
+        return None
     order = Order(
+        amount=price,
+        base_price=price,
         shop_id=shop_id,
         customer_id=cid,
         kind=OrderKind.PURCHASE,
@@ -119,8 +126,14 @@ async def claim(
         paid_at=now,
         source="emergency",
     )
-    db.add(order)
-    await db.flush()
+    try:
+        async with db.begin_nested():
+            db.add(order)
+            await db.flush()
+            if price:
+                await wallet.charge(db, shop_id, cid, price, order_id=order.id)
+    except InsufficientFunds:
+        return None
     await queue.enqueue(
         db,
         "provision",

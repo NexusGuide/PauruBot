@@ -2169,6 +2169,8 @@
   "setting_emergency_daily_hint": "Zero disables the daily shop limit",
   "setting_emergency_plans": "Eligible emergency plans",
   "setting_emergency_plans_hint": "Empty allows all plans",
+  "setting_emergency_price": "Emergency pack price",
+  "setting_emergency_price_hint": "Zero is free. Paid claims require price confirmation.",
   "setting_renew_queue_when_active": "Reserve renewals for active services",
   "setting_renew_queue_when_active_hint": "Renewing a service that still has time and data applies when the current period ends.",
   "setting_renew_resets_usage": "Renewal resets usage",
