@@ -2157,6 +2157,8 @@
   "setting_pause_plans_hint": "Empty allows all plans",
   "setting_emergency_enabled": "Enable emergency packs",
   "setting_emergency_enabled_hint": "Use /emergency with the exhausted service ID",
+  "setting_emergency_gb": "Emergency volume (1–20 GB)",
+  "setting_emergency_gb_hint": "Emergency volume (1–20 GB)",
   "setting_renew_queue_when_active": "Reserve renewals for active services",
   "setting_renew_queue_when_active_hint": "Renewing a service that still has time and data applies when the current period ends.",
   "setting_renew_resets_usage": "Renewal resets usage",

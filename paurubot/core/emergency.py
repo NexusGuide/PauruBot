@@ -93,7 +93,7 @@ async def claim(
     ):
         return None
     params = {
-        "custom": {"gb": 1, "days": 1},
+        "custom": {"gb": cfg["emergency_gb"], "days": 1},
         "panel_id": s.panel_id,
         "origin_order": purchase,
         "origin_service": sid,

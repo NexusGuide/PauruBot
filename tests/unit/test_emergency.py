@@ -35,3 +35,12 @@ async def test_claim(session):
     result = await emergency.claim(*args)
     assert result and result.params["origin_service"] == s.id
     assert not await emergency.claim(*args)
+
+
+def test_emergency_gb():
+    import pytest
+
+    settings._check("emergency_gb", 1)
+    settings._check("emergency_gb", 20)
+    with pytest.raises(settings.SettingError):
+        settings._check("emergency_gb", 21)

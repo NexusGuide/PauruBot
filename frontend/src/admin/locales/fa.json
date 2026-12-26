@@ -2157,6 +2157,8 @@
   "setting_pause_plans_hint": "خالی یعنی همه",
   "setting_emergency_enabled": "بسته اضطراری مستقل پس از اتمام سرویس",
   "setting_emergency_enabled_hint": "پس از اتمام سرویس، با دستور /emergency و شناسه سرویس",
+  "setting_emergency_gb": "حجم بسته اضطراری از ۱ تا ۲۰ گیگابایت",
+  "setting_emergency_gb_hint": "حجم بسته اضطراری از ۱ تا ۲۰ گیگابایت",
   "setting_renew_queue_when_active": "رزرو تمدید برای سرویس فعال",
   "setting_renew_queue_when_active_hint": "تمدید سرویسی که هنوز وقت و حجم داره، بعد از تموم شدن دوره‌ی فعلی اعمال می‌شه.",
   "setting_renew_resets_usage": "تمدید مصرف را صفر کند",
