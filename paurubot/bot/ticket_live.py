@@ -124,3 +124,27 @@ async def refresh_staff(db: AsyncSession, ticket: Ticket, chat: int, t: Texts) -
         return "not modified" in str(exc)
     except TelegramAPIError:
         return False
+
+
+async def customer_active(ticket: Ticket, chat: int) -> bool:
+    from paurubot.notifications import telegram
+
+    if chat <= 0 or ticket.status == TicketStatus.CLOSED:
+        return False
+    bot = await telegram.bot_for(ticket.shop_id)
+    return bool(bot and await active(ticket.shop_id, chat, bot.id, ticket.id, "customer"))
+
+
+def preview(caption: str, body: str, limit: int = 3900) -> str:
+    room = limit - len(caption) - 3
+    if not body or room < 1:
+        return caption
+    parts = []
+    for ch in body:
+        escaped = html.escape(ch, quote=False)
+        if len(escaped) > room:
+            parts.append("…")
+            break
+        parts.append(escaped)
+        room -= len(escaped)
+    return caption + "\n\n" + "".join(parts)

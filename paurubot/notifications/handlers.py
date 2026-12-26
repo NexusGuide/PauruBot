@@ -1500,7 +1500,7 @@ async def ticket_reply(session: AsyncSession, job: queue.Claimed) -> None:
     except Exception:
         pass
     customer = await session.get(Customer, ticket.customer_id)
-    if customer is None:
+    if customer is None or customer.shop_id != ticket.shop_id:
         return
     t = await _texts(session, customer)
     markup = InlineKeyboardMarkup(
@@ -1522,6 +1522,17 @@ async def ticket_reply(session: AsyncSession, job: queue.Claimed) -> None:
         if msg is not None and not msg.attachment_expired
         else None
     )
+    from paurubot.bot import ticket_live
+
+    cfg = await shop_settings.load(session, ticket.shop_id)
+    live = bool(
+        cfg.get("ticket_live_seconds")
+        and msg
+        and not customer.is_banned
+        and await ticket_live.customer_active(ticket, customer.telegram_id)
+    )
+    if live and msg and msg.text and not raw_data:
+        caption = ticket_live.preview(caption, msg.text)
     if msg is not None and raw_data:
         mime = (msg.attachment_mime or "").lower()
         filename = msg.attachment_name or ("attachment.jpg" if mime.startswith("image/") else "attachment")
