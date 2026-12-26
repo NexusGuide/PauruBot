@@ -121,3 +121,27 @@ async def test_invite_floor(session, shop):
 
     await shop_settings.set_many(session, shop.id, {"referral_min_payout": 60000})
     assert await minimum(session, shop.id) == 60000
+
+
+async def _card(session, c):
+    from paurubot.db.models import VerifiedCard
+
+    card = VerifiedCard(
+        shop_id=c.shop_id, customer_id=c.id, last4="8765", masked="****8765", digest="test", status="approved"
+    )
+    session.add(card)
+    await session.flush()
+    return card.id
+
+
+async def test_invite_request(session, shop):
+    from paurubot.ledger.invites import LedgerError, request_card
+
+    c = await _earned(session, shop)
+    card = await _card(session, c)
+    jid = await request_card(session, c, 7000, card, 18)
+    assert await request_card(session, c, 7000, card, 18) == jid
+    with pytest.raises(LedgerError):
+        await request_card(session, c, 7000, card, 19)
+    with pytest.raises(LedgerError):
+        await request_card(session, await factories.customer(session, shop), 1000, card, 21)

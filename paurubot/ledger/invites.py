@@ -1,9 +1,11 @@
 """Non-spendable referral balances. The normal wallet keeps its unique customer FK."""
 
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from paurubot.db.models import LedgerAccount, LedgerAccountKind
+from paurubot.db.models import Customer, LedgerAccount, LedgerAccountKind, VerifiedCard
 from paurubot.ledger.accounts import _ensure
+from paurubot.ledger.posting import LedgerError, transfer
 
 
 async def income(session: AsyncSession, shop_id: int, customer_id: int) -> LedgerAccount:
@@ -14,3 +16,35 @@ async def minimum(session: AsyncSession, shop_id: int) -> int:
     from paurubot.core import settings
 
     return max(1, int((await settings.load(session, shop_id)).get("referral_min_payout") or 0))
+
+
+async def request_card(session: AsyncSession, c: Customer, amount: int, card_id: int, message_id: int) -> int:
+    if c.is_banned or not await minimum(session, c.shop_id) <= amount < 2**63 or not 0 < card_id < 2**63:
+        raise LedgerError("invalid withdrawal")
+    card = await session.scalar(
+        select(VerifiedCard)
+        .where(
+            VerifiedCard.id == card_id,
+            VerifiedCard.customer_id == c.id,
+            VerifiedCard.shop_id == c.shop_id,
+            VerifiedCard.status == "approved",
+        )
+        .with_for_update()
+    )
+    if not card:
+        raise LedgerError("unapproved card")
+    src = await income(session, c.shop_id, c.id)
+    hold = await _ensure(session, c.shop_id, f"payout:{c.id}:{message_id}", LedgerAccountKind.REFERRAL)
+    result = await transfer(
+        session,
+        shop_id=c.shop_id,
+        source_id=src.id,
+        target_id=hold.id,
+        amount=amount,
+        kind="invite_request",
+        reference_type="verified_card",
+        reference_id=card.id,
+        idempotency_key=f"invite-request:{c.id}:{message_id}",
+        memo=card.masked,
+    )
+    return result.journal.id
