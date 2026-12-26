@@ -1005,6 +1005,7 @@
   "choose_effect": "Welcome effect",
   "toggle_start_decorations": "Start reactions and effects",
   "toggle_start_big_reaction": "Large start reaction",
+  "toggle_start_media_enabled": "Show welcome media",
   "adm_media_photo": "photo",
   "adm_menu_reply": "keyboard",
   "adm_menu_inline": "glass buttons",

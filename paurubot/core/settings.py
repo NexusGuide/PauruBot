@@ -348,6 +348,7 @@ SPECS: dict[str, Spec] = {
     "start_reaction": Spec(str, "", "appearance"),
     "start_decorations": Spec(bool, True, "appearance"),
     "start_big_reaction": Spec(bool, True, "appearance"),
+    "start_media_enabled": Spec(bool, True, "appearance"),
     "start_effect": Spec(str, "", "appearance"),
     "keyboard_restart": Spec(bool, False, "appearance"),
     "keyboard_persistent": Spec(bool, False, "appearance"),

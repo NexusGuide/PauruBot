@@ -307,7 +307,8 @@ async def start(
     decorate = message.chat.type == "private" and cfg.get("start_decorations", True)
     if decorate:
         await react(message, cfg.get("start_reaction", ""), big=cfg.get("start_big_reaction", True))
-    await send_start_media(message, cfg)
+    if cfg.get("start_media_enabled", True):
+        await send_start_media(message, cfg)
     effect = EFFECTS.get(cfg.get("start_effect", "")) if decorate else None
     await home(message, t, cfg, staff, trial_used=bool(data.get("trial_used")), effect=effect)
     if welcome_gift:

@@ -532,3 +532,26 @@ async def test_start_big_reaction(session, env) -> None:  # type: ignore[no-unty
     fake.reset()
     await send(message_update(UID, "/start"))
     assert fake.last(SetMessageReaction).is_big is False
+
+
+async def test_start_media_enabled(session, env) -> None:  # type: ignore[no-untyped-def]
+
+    send, fake = env["send"], env["fake"]
+    await send(message_update(OWNER, "/start"))
+    await shop_settings.set_many(
+        session,
+        env["shop"].id,
+        {
+            "start_reaction": "🔥",
+            "start_effect": "🎉",
+            "start_media": {"type": "sticker", "file_id": "stored"},
+        },
+    )
+    await session.commit()
+    await send(callback_update(OWNER, Admin(section="look", action="toggle_start_media_enabled").pack()))
+    cfg = await shop_settings.load(session, env["shop"].id, fresh=True)
+    assert cfg["start_media_enabled"] is False and cfg["start_reaction"] == "🔥"
+    fake.reset()
+    await send(message_update(UID, "/start"))
+    assert not any(isinstance(item, SendSticker) for item in fake.calls)
+    assert cfg["start_media"]["file_id"] == "stored"
