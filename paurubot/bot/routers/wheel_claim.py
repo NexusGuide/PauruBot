@@ -3,8 +3,9 @@ from aiogram.filters import Command, CommandObject
 from aiogram.types import Message
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from paurubot.bot.utils import StaffOnly
 from paurubot.core import wheel_delivery
-from paurubot.db.models import Customer
+from paurubot.db.models import Customer, Shop
 from paurubot.i18n import Texts
 
 router = Router(name="wheel_claim")
@@ -77,4 +78,20 @@ async def history(
         lines.append(f"{item}\n{action}")
     if len(rows) > 10:
         lines.append(f"/wheelwins {rows[9].id}")
+    await message.answer("\n".join(lines) or t("wheel_empty"))
+
+
+@router.message(Command("wheelstats"), StaffOnly("reports.read"))
+async def stats(message: Message, session: AsyncSession, shop: Shop, t: Texts) -> None:
+    rows = await wheel_delivery.stats(session, shop.id)
+    lines = [
+        t(
+            "wheel_stats",
+            kind=t(f"adm_grw_kind_{kind}"),
+            state=status if status != "-" else t("wheel_no_order"),
+            count=count,
+            total=total,
+        )
+        for kind, status, count, total in rows
+    ]
     await message.answer("\n".join(lines) or t("wheel_empty"))

@@ -311,3 +311,43 @@ async def test_auto_emergency(session, fakes, kind):
     result = await session.get(Service, pack.service_id)
     assert result.data_limit == 2 * GB
     assert abs((result.expire_at - utcnow()).total_seconds() - 10800) < 60
+
+
+@pytest.mark.parametrize("kind", ["days", "volume", "service"])
+async def test_wheel_panel_delivery(session, fakes, kind):
+    from paurubot.core import growth, wheel_delivery
+    from paurubot.db.models import Order, WheelSpin
+
+    shop, panel, plan, cust, _ = await _setup(session, fakes)
+    original = await _buy(session, cust, OrderKind.PURCHASE, plan=plan)
+    await drain(session, "provision")
+    await session.refresh(original)
+    service = await session.get(Service, original.service_id)
+    expiry = service.expire_at
+    result = await growth.spin(
+        session,
+        cust,
+        {
+            "wheel_enabled": True,
+            "wheel_service_panel": panel.id,
+            "wheel_service_days": 7,
+            "wheel_prizes": [
+                {"kind": kind, "label": "win", "weight": 1, "value": 2},
+                {"kind": "nothing", "label": "-", "weight": 0},
+            ],
+        },
+    )
+    if kind != "service":
+        assert await wheel_delivery.claim(session, cust, result.spin_id, service.id)
+    await session.commit()
+    assert await drain(session, "provision") == 1
+    win = await session.get(WheelSpin, result.spin_id)
+    order = await session.get(Order, win.delivery["order_id"], populate_existing=True)
+    assert order.status == OrderStatus.COMPLETED
+    delivered = await session.get(Service, order.service_id, populate_existing=True)
+    if kind == "service":
+        assert delivered.id != service.id and delivered.data_limit == 2 * GB
+    elif kind == "volume":
+        assert delivered.data_limit == 52 * GB
+    else:
+        assert delivered.expire_at - expiry == timedelta(days=2)

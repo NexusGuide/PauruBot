@@ -39,6 +39,8 @@ async def test_award(session, kind, key):
     assert not await wheel_delivery.targets(session, other, result.spin_id)
     order = await wheel_delivery.claim(session, c, result.spin_id, s.id)
     assert order and order.amount == 0 and order.params[key] == 5
+    assert await wheel_delivery.stats(session, shop.id) == [(kind, "paid", 1, 5)]
+    assert not await wheel_delivery.stats(session, shop.id + 1)
     assert (await wheel_delivery.history(session, c))[0].delivery["order_id"] == order.id
     assert not await wheel_delivery.history(session, other)
     assert not await wheel_delivery.claim(session, c, result.spin_id, s.id)

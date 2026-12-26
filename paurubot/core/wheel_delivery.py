@@ -129,3 +129,25 @@ async def history(db: AsyncSession, c: Customer, before: int = 0) -> list[WheelS
 def expired(win: WheelSpin) -> bool:
     deadline = (win.delivery or {}).get("deadline")
     return bool(deadline and deadline <= int(utcnow().timestamp()))
+
+
+async def stats(db: AsyncSession, shop_id: int) -> list[tuple[str, str, int, int]]:
+    from sqlalchemy import and_, func
+
+    w = WheelSpin
+    rows = await db.execute(
+        select(w.kind, Order.status, func.count(w.id), func.sum(w.value))
+        .outerjoin(
+            Order,
+            and_(
+                Order.id == w.delivery["order_id"].as_integer(),
+                Order.shop_id == w.shop_id,
+                Order.customer_id == w.customer_id,
+                Order.source == "wheel",
+            ),
+        )
+        .where(w.shop_id == shop_id, w.kind.in_([*KINDS, "service"]))
+        .group_by(w.kind, Order.status)
+        .order_by(w.kind, Order.status)
+    )
+    return [(kind, status.value if status else "-", count, value) for kind, status, count, value in rows]
