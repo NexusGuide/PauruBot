@@ -2,7 +2,16 @@ from aiogram.types import InputRichBlockTable, InputRichMessage, RichBlockTableC
 
 
 def cell(value: str, rtl: bool, header: bool) -> RichBlockTableCell:
-    return RichBlockTableCell(text=value, align="right" if rtl else "left", valign="middle", is_header=header)
+    from unicodedata import bidirectional
+
+    direction = next((bidirectional(c) for c in value if bidirectional(c) in {"L", "R", "AL"}), None)
+    right = direction in {"R", "AL"} if direction else rtl and not any(c.isdecimal() for c in value)
+    return RichBlockTableCell(
+        text=("\u2067" if right else "\u2066") + value + "\u2069",
+        align="right" if right else "left",
+        valign="middle",
+        is_header=header,
+    )
 
 
 def table(rows: list[list[str]], rtl: bool) -> InputRichMessage:
