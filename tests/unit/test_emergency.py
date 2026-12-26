@@ -210,3 +210,12 @@ async def test_auto_emergency_consent(session):
     assert await emergency.claim(session, c.shop_id, c.id, s.id, automatic=True)
     assert await wallet_balance(session, c.shop_id, c.id) == 50
     assert "emergency_consent" not in s.alerts_sent
+
+
+def test_emergency_parent_lock():
+    from paurubot.core import child_features
+
+    cfg = {"emergency_enabled": True, "emergency_auto": True}
+    child_features.apply_to_settings(cfg, {"emergency_packs": False})
+    assert not any(cfg.values())
+    assert "emergency_enabled" in child_features.locked_setting_keys({"emergency_packs": False})
