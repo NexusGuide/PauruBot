@@ -6,6 +6,7 @@ Column names are looked up loosely because these bots grew their schemas over ma
 
 from __future__ import annotations
 
+import re
 from collections.abc import Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -157,22 +158,63 @@ def wizwiz(path: Path) -> Extract:
     return out
 
 
-SOURCES = {"mirza": mirza, "faoxima": mirza, "wizwiz": wizwiz}
+def ddbot(path: Path) -> Extract:
+    out = Extract("ddbot")
+    for table, row in rows(path, {"user", "panel"}):
+        if table == "panel":
+            panel = _int(_get(row, "id"))
+            if not panel or panel < 0 or str(_get(row, "type")).strip().lower() != "pasarguard":
+                out.skipped += 1
+                continue
+            name = _text(_get(row, "server_name")) or "PasarGuard"
+            out.panels[str(panel)] = f"{name} (#{panel})"
+            continue
+        uid = _int(_get(row, "id"))
+        if not uid or not 0 < uid < 2**63:
+            out.skipped += 1
+            continue
+        raw = str(_get(row, "balance") or "0").strip()
+        balance = int(raw.partition(".")[0]) if re.fullmatch(r"[0-9]{1,18}(?:[.][0-9]+)?", raw) else 0
+        out.customers[uid] = OldCustomer(uid, username=_text(_get(row, "username")), balance=balance)
+    for _, row in rows(path, {"subscription"}):
+        key = str(_int(_get(row, "server_id")))
+        uid = _int(_get(row, "user_id"))
+        username = str(_get(row, "username", "uuid") or "").strip()
+        if (
+            not uid
+            or uid not in out.customers
+            or key not in out.panels
+            or not 0 < len(username) <= 64
+            or _get(row, "delete_requested") is not None
+        ):
+            out.skipped += 1
+            continue
+        out.services.append(OldService(uid, key, username))
+    return out
+
+
+SOURCES = {"ddbot": ddbot, "mirza": mirza, "faoxima": mirza, "wizwiz": wizwiz}
 
 
 def guess(path: Path) -> str:
     """Pick the source by which tables the file has."""
-    found = {table for table, _ in _first_rows(path)}
+    found = dict(_first_rows(path))
     if "invoice" in found or "marzban_panel" in found:
         return "mirza"
     if "orders_list" in found:
         return "wizwiz"
+    if {"id", "balance"} <= found.get("user", {}).keys() and (
+        "subscription" in found or "server_url" in found.get("panel", {})
+    ):
+        return "ddbot"
     raise ValueError("unknown_source")
 
 
 def _first_rows(path: Path) -> Iterator[tuple[str, dict[str, Any]]]:
     seen: set[str] = set()
-    for table, row in rows(path, {"user", "invoice", "marzban_panel", "users", "orders_list"}):
+    for table, row in rows(
+        path, {"user", "invoice", "marzban_panel", "users", "orders_list", "panel", "subscription"}
+    ):
         if table not in seen:
             seen.add(table)
             yield table, row

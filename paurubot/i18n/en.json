@@ -618,6 +618,7 @@
   "infocard_unit_mb": "MB",
   "infocard_unit_gb": "GB",
   "infocard_unit_tb": "TB",
+  "btn_pay_zibal": "🏦 Zibal gateway",
   "btn_pay_aqayepardakht": "🏦 Aqayepardakht gateway",
   "btn_pay_tetra98": "🏦 Tetra98 gateway",
   "btn_pay_variza": "🏦 Variza gateway",

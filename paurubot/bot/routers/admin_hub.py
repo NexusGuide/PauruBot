@@ -97,6 +97,7 @@ REQUIRES: dict[str, tuple[str, ...]] = {
     "zarinpal_enabled": ("zarinpal_merchant",),
     "nowpayments_enabled": ("nowpayments_api_key",),
     "plisio_enabled": ("plisio_api_key",),
+    "zibal_enabled": ("zibal_merchant",),
     "aqayepardakht_enabled": ("aqayepardakht_pin",),
     "tetra98_enabled": ("tetra98_api_key",),
     "variza_enabled": ("variza_api_token",),

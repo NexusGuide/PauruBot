@@ -250,6 +250,7 @@
   "err_trial_unavailable": "تست رایگان برای حسابت فعال نیست.",
   "toman_amount": "{amount} تومان",
   "cancel": "انصراف",
+  "method_zibal": "درگاه زیبال",
   "method_aqayepardakht": "درگاه آقای پرداخت",
   "method_tetra98": "درگاه تترا۹۸",
   "method_variza": "درگاه واریزا",

@@ -31,7 +31,7 @@ import {
 const PAYMENT_CHIPS = ["verifying", "paid", "pending", "created", "failed", "expired", "refunded", "disputed", "voided"];
 const ORDER_CHIPS = ["completed", "provisioning", "paid", "awaiting_payment", "pending", "failed", "refunded", "canceled"];
 const VOID_REASONS = ["fake_receipt", "wrong_amount", "duplicate", "mistake", "other"];
-const PROVIDERS = ["card", "zarinpal", "stars", "usdt_trc20", "trx", "ton", "nowpayments", "plisio", "aqayepardakht", "tetra98", "variza", "abangateway", "blupal", "tronado", "cubepay", "atlaspay"];
+const PROVIDERS = ["card", "zarinpal", "stars", "usdt_trc20", "trx", "ton", "nowpayments", "plisio", "zibal", "aqayepardakht", "tetra98", "variza", "abangateway", "blupal", "tronado", "cubepay", "atlaspay"];
 
 export function formatOrderSpecs(
   details: OrderDetails | undefined,

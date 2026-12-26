@@ -20,6 +20,7 @@ from paurubot.panels.drivers.mikrotik import MikrotikDriver
 from paurubot.panels.drivers.pasarguard import PasarGuardDriver
 from paurubot.panels.drivers.rebecca import RebeccaDriver
 from paurubot.panels.drivers.remnawave import RemnawaveDriver
+from paurubot.panels.drivers.sui import SuiDriver
 from paurubot.panels.drivers.wgdashboard import WGDashboardDriver
 from paurubot.panels.drivers.wgmate import WGMateDriver
 from paurubot.panels.drivers.xui import XuiDriver
@@ -36,6 +37,7 @@ DRIVERS: dict[PanelKind, type[PanelDriver]] = {
     PanelKind.GUARD: GuardDriver,
     PanelKind.HIDDIFY: HiddifyDriver,
     PanelKind.WGDASHBOARD: WGDashboardDriver,
+    PanelKind.SUI: SuiDriver,
     PanelKind.WGMATE: WGMateDriver,
     PanelKind.MIKROTIK: MikrotikDriver,
     PanelKind.IBSNG: IbsngDriver,

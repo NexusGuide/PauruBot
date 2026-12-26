@@ -56,6 +56,7 @@ GATEWAYS = (
     "zarinpal",
     "crypto",
     "stars",
+    "zibal",
     "aqayepardakht",
 )
 FLAGS = tuple(f"{name}_enabled" for name in GATEWAYS)

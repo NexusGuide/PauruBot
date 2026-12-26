@@ -250,6 +250,7 @@
   "err_trial_unavailable": "A free trial isn't available for your account.",
   "toman_amount": "{amount} Toman",
   "cancel": "Cancel",
+  "method_zibal": "Zibal gateway",
   "method_aqayepardakht": "Aqayepardakht gateway",
   "method_tetra98": "Tetra98 gateway",
   "method_variza": "Variza gateway",
