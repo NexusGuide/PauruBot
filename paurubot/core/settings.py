@@ -37,6 +37,7 @@ SPECS: dict[str, Spec] = {
     # entry: before using the bot at all; purchase: only before a new purchase.
     "terms_when": Spec(str, "entry", "general"),
     # typed second step for destructive staff actions on the web (F-22)
+    "record_delete_button": Spec(bool, False, "general"),
     "typed_confirm_enabled": Spec(bool, False, "general"),
     "typed_confirm_refund_min": Spec(int, 1_000_000, "general"),
     "discounts_enabled": Spec(bool, True, "general"),

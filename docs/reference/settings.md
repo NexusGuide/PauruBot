@@ -17,6 +17,7 @@ Each shop's settings, changed in the admin panel under Settings (appearance ones
 | `terms_required` | bool | false | Require terms |
 | `terms_version` | int | 1 | Terms version. Raising it asks everyone to accept again |
 | `terms_when` | str | "entry" | When to ask for the terms. Entry: before anything in the bot and Mini App. Purchase: only before buying (and after each new version) |
+| `record_delete_button` | bool | false | Delete button on customer notifications. Customers can delete the private message. Payments, orders and tickets remain on record |
 | `typed_confirm_enabled` | bool | false | Type to confirm deletions. Deleting a service, a bulk delete or disable, and a large refund need a typed confirmation. Turn it on after the panel shows the confirm dialog |
 | `typed_confirm_refund_min` | int | 1000000 | Typed confirmation for refunds from (Toman). Refunds of this amount or more need the amount typed. Empty: never |
 | `discounts_enabled` | bool | true | Enable discount codes. Turn off to temporarily hide and block discount codes in both bot and Mini App |

@@ -2057,6 +2057,8 @@
   "setting_max_daily_purchases": "Most purchases per customer in 24 hours",
   "setting_max_daily_purchases_hint": "0 is no cap. Renewals don't count.",
   "setting_max_topup": "Maximum top-up",
+  "setting_record_delete_button": "Delete button on customer notifications",
+  "setting_record_delete_button_hint": "Customers can delete the private message. Payments, orders and tickets remain on record.",
   "setting_menu_cleanup": "Keep only the latest menu in the chat",
   "setting_menu_cleanup_hint": "When the bot sends the home menu again it deletes the previous one in that chat, so stale buttons do not pile up. Other messages (orders, payments, configs) are left alone.",
   "setting_min_topup": "Minimum top-up",

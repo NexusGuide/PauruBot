@@ -64,9 +64,30 @@ async def _texts(session: AsyncSession, customer: Customer) -> Texts:
     )
 
 
+async def notice_markup(
+    session: AsyncSession, customer: Customer, markup: InlineKeyboardMarkup | None = None
+) -> InlineKeyboardMarkup | None:
+    from paurubot.bot.callbacks import Nav
+
+    if customer.telegram_id <= 0 or (markup is not None and not isinstance(markup, InlineKeyboardMarkup)):
+        return markup
+    if not (await shop_settings.load(session, customer.shop_id)).get("record_delete_button"):
+        return markup
+    rows = markup.inline_keyboard if markup else []
+    callback = Nav(to="dismiss_notice").pack()
+    if any(button.callback_data == callback for row in rows for button in row) or sum(map(len, rows)) >= 100:
+        return markup
+    t = await _texts(session, customer)
+    delete = InlineKeyboardButton(text=t("btn_dismiss_notice"), callback_data=callback)
+    return InlineKeyboardMarkup(inline_keyboard=[*rows, [delete]])
+
+
 async def _to_customer(session: AsyncSession, customer: Customer, text: str, **kwargs: Any) -> Any:
     """Send to the customer; the sent message, or None when they cannot be reached."""
     try:
+        markup = await notice_markup(session, customer, kwargs.get("reply_markup"))
+        if markup is not None:
+            kwargs["reply_markup"] = markup
         return await telegram.send_text(customer.telegram_id, text, shop_id=customer.shop_id, **kwargs)
     except telegram.Undeliverable:
         customer.blocked_bot_at = utcnow()
@@ -217,12 +238,16 @@ async def _send_wireguard(session: AsyncSession, t: Texts, customer: Customer, s
             customer.telegram_id,
             BufferedInputFile(items[0].encode(), f"{service.panel_username}.conf"),
             caption=t("wireguard_caption", name=name),
+            reply_markup=await notice_markup(session, customer),
             shop_id=customer.shop_id,
         )
         png = qr_png(items[0])
         if png is not None:
             await telegram.send_photo(
-                customer.telegram_id, BufferedInputFile(png, "wireguard.png"), shop_id=customer.shop_id
+                customer.telegram_id,
+                BufferedInputFile(png, "wireguard.png"),
+                reply_markup=await notice_markup(session, customer),
+                shop_id=customer.shop_id,
             )
     except telegram.Undeliverable:
         customer.blocked_bot_at = utcnow()
@@ -308,7 +333,11 @@ async def order_completed(session: AsyncSession, job: queue.Claimed) -> None:
             if delivered is not None:
                 photo, caption = delivered
                 await telegram.send_photo(
-                    customer.telegram_id, photo, caption=caption, shop_id=customer.shop_id
+                    customer.telegram_id,
+                    photo,
+                    caption=caption,
+                    reply_markup=await notice_markup(session, customer),
+                    shop_id=customer.shop_id,
                 )
         except telegram.Undeliverable:
             pass
@@ -1563,7 +1592,7 @@ async def ticket_reply(session: AsyncSession, job: queue.Claimed) -> None:
                     customer.telegram_id,
                     blob,
                     caption=caption,
-                    reply_markup=markup,
+                    reply_markup=await notice_markup(session, customer, markup),
                     shop_id=customer.shop_id,
                 )
             else:
@@ -1571,7 +1600,7 @@ async def ticket_reply(session: AsyncSession, job: queue.Claimed) -> None:
                     customer.telegram_id,
                     blob,
                     caption=caption,
-                    reply_markup=markup,
+                    reply_markup=await notice_markup(session, customer, markup),
                     shop_id=customer.shop_id,
                 )
             return
@@ -1924,7 +1953,11 @@ async def batch_done(session: AsyncSession, job: queue.Claimed) -> None:
         document = BufferedInputFile(("\n".join(lines) + "\n").encode(), f"services-{batch}.txt")
         try:
             await telegram.send_document(
-                customer.telegram_id, document, caption=text, shop_id=customer.shop_id
+                customer.telegram_id,
+                document,
+                caption=text,
+                reply_markup=await notice_markup(session, customer),
+                shop_id=customer.shop_id,
             )
         except telegram.Undeliverable:
             pass
