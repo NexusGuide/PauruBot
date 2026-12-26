@@ -2267,6 +2267,8 @@
   "setting_tonpay_custom_review_window_hint": "مهلت بررسی رسید توسط تون‌پی. بیشتر از صفر؛ مثلاً ۱۸۰۰.",
   "setting_tonpay_enabled": "تون‌پی (فاکتور استاندارد)",
   "setting_tonpay_enabled_hint": "پیش‌فرض خاموش است. PUBLIC_URL و کلید تون‌پی لازم است. فقط پرداخت تومانیِ تأییدشده توسط سرور تسویه می‌شود؛ اختلاف مبلغ نیازمند بررسی است. حالت رسید کاستوم پشتیبانی نمی‌شود.",
+  "setting_rebate_topup_percent": "درصد کش‌بک شارژ مستقیم کیف پول",
+  "setting_rebate_topup_percent_hint": "علاوه بر پاداش شارژ قبلی برای مشتری عادی. صفر یعنی غیرفعال.",
   "setting_topup_bonus_rules": "هدیه‌ی شارژ",
   "setting_topup_bonus_rules_hint": "درصدی از مبلغ شارژ که هدیه به کیف پول اضافه می‌شود. بیشترین هدیه‌ی مطابق اعمال می‌شود.",
   "setting_trial_choose_panel": "انتخاب سرور تست توسط مشتری",

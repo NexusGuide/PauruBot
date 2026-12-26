@@ -620,6 +620,21 @@ async def fulfill_one(session: AsyncSession, payment_id: int) -> Fulfilled | Non
     if payment.purpose == PaymentPurpose.TOPUP:
         cfg = await shop_settings.load(session, payment.shop_id)
         bonus = bonus_for(cfg.get("topup_bonus_rules"), payment.provider, payment.amount)
+        rate = cfg.get("rebate_topup_percent", 0)
+        if type(rate) is int and 0 < rate <= 100 and not payment.order_id:
+            from paurubot.db.models import Customer as Buyer
+
+            buyer = await session.get(Buyer, payment.customer_id)
+            cash = payment.amount * rate // 100
+            if cash > 0 and buyer and buyer.shop_id == payment.shop_id and not buyer.is_reseller:
+                await wallet.reward(
+                    session,
+                    payment.shop_id,
+                    buyer.id,
+                    cash,
+                    key=f"payment:{payment.id}:cashback",
+                    memo=f"Top-up cashback #{payment.id}",
+                )
         if bonus > 0:
             await wallet.reward(
                 session,
