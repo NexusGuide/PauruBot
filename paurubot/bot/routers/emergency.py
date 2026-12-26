@@ -239,3 +239,50 @@ async def eparked(
     if len(rows) > 10:
         lines.append(f"/eparked {rows[9].id}")
     await message.answer("\n".join(lines) or t("emergency_empty"))
+
+
+@router.message(Command("erecheck"), StaffOnly("services.write"))
+async def erecheck(
+    message: Message,
+    command: CommandObject,
+    session: AsyncSession,
+    t: Texts,
+    shop: Shop,
+    staff: StaffIdentity,
+) -> None:
+    from paurubot.provisioning import lifecycle
+
+    if not manager(staff) or not staff.can("payments.review"):
+        return
+    args = (command.args or "").split()
+    oid = number(args[0]) if args else 0
+    if not oid:
+        await message.answer("/erecheck 123")
+        return
+    if args[1:] != ["confirm"]:
+        await message.answer(t("rescue_check", oid=oid))
+        return
+    row = await session.scalar(
+        select(Order)
+        .where(
+            Order.id == oid,
+            Order.shop_id == shop.id,
+            Order.source == "emergency",
+            Order.params["create"]["parked"].as_boolean().is_(True),
+        )
+        .with_for_update()
+    )
+    if not row:
+        await message.answer(t("emergency_empty"))
+        return
+    await record(
+        session,
+        shop_id=shop.id,
+        actor=Actor("staff", staff.id),
+        action="emergency.recheck",
+        entity="order",
+        entity_id=oid,
+        after={"telegram_id": message.from_user.id if message.from_user else None},
+    )
+    result = await lifecycle.reconcile_purchase(session, oid)
+    await message.answer(t("rescue_outcome", oid=oid, result=result))
