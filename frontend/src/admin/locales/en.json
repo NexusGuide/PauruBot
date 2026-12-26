@@ -2351,6 +2351,8 @@
   "setting_wheel_service_panel_hint": "Active panel in this shop",
   "setting_wheel_service_days": "Wheel service duration",
   "setting_wheel_service_days_hint": "1 to 3650 days",
+  "setting_wheel_claim_hours": "Wheel claim deadline",
+  "setting_wheel_claim_hours_hint": "Hours, zero for unlimited. Future spins only.",
   "setting_wheel_every_hours": "Hours between spins",
   "setting_wheel_prizes": "Wheel prizes",
   "setting_wheel_prizes_hint": "The chance of each slice is its weight against the total. Discount prizes become a one-time code valid for 7 days.",

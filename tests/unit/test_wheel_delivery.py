@@ -74,3 +74,26 @@ def test_staff_input(kind):
 
     assert parse_prize(f"gift | {kind} | 2 | 5")["value"] == 2
     assert not parse_prize(f"gift | {kind} | 0 | 5")
+
+
+async def test_expired(session, monkeypatch):
+    from paurubot.db.models import WheelSpin
+
+    shop = await factories.shop(session)
+    c = await factories.customer(session, shop)
+    result = await growth.spin(
+        session,
+        c,
+        {
+            "wheel_enabled": True,
+            "wheel_claim_hours": 2,
+            "wheel_prizes": [
+                {"kind": "days", "label": "win", "weight": 1, "value": 2},
+                {"kind": "nothing", "label": "-", "weight": 0},
+            ],
+        },
+    )
+    win = await session.get(WheelSpin, result.spin_id)
+    assert not wheel_delivery.expired(win)
+    monkeypatch.setattr(wheel_delivery, "utcnow", lambda: win.created_at + timedelta(hours=2))
+    assert wheel_delivery.expired(win)

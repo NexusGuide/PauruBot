@@ -100,6 +100,7 @@ Each shop's settings, changed in the admin panel under Settings (appearance ones
 | `wheel_enabled` | bool | false | Lucky wheel. A Lucky wheel button in the bot gives a spin with a prize from the list below |
 | `wheel_service_panel` | int | 0 | Wheel service panel ID. Active panel in this shop |
 | `wheel_service_days` | int | 30 | Wheel service duration. 1 to 3650 days |
+| `wheel_claim_hours` | int | 0 | Wheel claim deadline. Hours, zero for unlimited. Future spins only |
 | `wheel_every_hours` | int | 24 | Hours between spins |
 | `wheel_buyers_only` | bool | true | Wheel only for buyers |
 | `wheel_style` | str | "wheel" | Wheel style. Wheel: your own prizes. Dice: a six wins. Slot: three of a kind wins |

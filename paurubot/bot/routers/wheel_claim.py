@@ -72,6 +72,8 @@ async def history(
         action = (
             t("wheel_tracking", oid=oid, status=states.get(oid, "-")) if oid else f"/wheeltargets {row.id}"
         )
+        if not oid and wheel_delivery.expired(row):
+            action = t("wheel_elapsed")
         lines.append(f"{item}\n{action}")
     if len(rows) > 10:
         lines.append(f"/wheelwins {rows[9].id}")

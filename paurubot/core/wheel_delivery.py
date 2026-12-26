@@ -37,7 +37,13 @@ async def claim(db: AsyncSession, c: Customer, wid: int, sid: int) -> Order | No
         .with_for_update()
         .execution_options(populate_existing=True)
     )
-    if not win or win.kind not in KINDS or win.value <= 0 or (win.delivery or {}).get("order_id"):
+    if (
+        not win
+        or expired(win)
+        or win.kind not in KINDS
+        or win.value <= 0
+        or (win.delivery or {}).get("order_id")
+    ):
         return None
     s = await db.scalar(
         select(Service)
@@ -81,7 +87,13 @@ async def targets(db: AsyncSession, c: Customer, wid: int, after: int = 0) -> li
             WheelSpin.id == wid, WheelSpin.shop_id == c.shop_id, WheelSpin.customer_id == c.id
         )
     )
-    if not win or c.is_banned or win.kind not in KINDS or (win.delivery or {}).get("order_id"):
+    if (
+        not win
+        or expired(win)
+        or c.is_banned
+        or win.kind not in KINDS
+        or (win.delivery or {}).get("order_id")
+    ):
         return []
     ids: list[int] = []
     while len(ids) < 11:
@@ -112,3 +124,8 @@ async def history(db: AsyncSession, c: Customer, before: int = 0) -> list[WheelS
     if before:
         q = q.where(WheelSpin.id < before)
     return list(await db.scalars(q.order_by(WheelSpin.id.desc()).limit(11)))
+
+
+def expired(win: WheelSpin) -> bool:
+    deadline = (win.delivery or {}).get("deadline")
+    return bool(deadline and deadline <= int(utcnow().timestamp()))

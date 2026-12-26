@@ -309,6 +309,10 @@ async def spin(session: AsyncSession, customer: Customer, cfg: dict[str, Any]) -
             dedupe_key=f"order:{order.id}:provision",
         )
         await session.flush()
+    hours = int(cfg.get("wheel_claim_hours") or 0)
+    if hours and row.kind in {"days", "volume"}:
+        row.delivery = {"deadline": int((row.created_at + timedelta(hours=hours)).timestamp())}
+        await session.flush()
     return Spin(index, prize, code, row.id)
 
 

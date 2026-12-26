@@ -2351,6 +2351,8 @@
   "setting_wheel_service_panel_hint": "پنل فعال همین فروشگاه",
   "setting_wheel_service_days": "روزهای سرویس جایزه گردونه",
   "setting_wheel_service_days_hint": "۱ تا ۳۶۵۰ روز",
+  "setting_wheel_claim_hours": "مهلت دریافت حجم و روز جایزه",
+  "setting_wheel_claim_hours_hint": "ساعت، صفر برای بدون محدودیت. فقط جوایز بعدی",
   "setting_wheel_every_hours": "فاصله‌ی دو چرخش (ساعت)",
   "setting_wheel_prizes": "جایزه‌های گردونه",
   "setting_wheel_prizes_hint": "شانس هر خانه، وزن آن نسبت به جمع وزن‌هاست. جایزه‌ی تخفیف یک کد یک‌بارمصرف با اعتبار ۷ روز است.",

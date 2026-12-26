@@ -115,6 +115,8 @@ async def do_spin(
     if result.prize["kind"] in {"volume", "days"}:
         text += "\n" + t("wheel_how", wid=result.spin_id)
         text += f"\n/wheeltargets {result.spin_id}"
+        if cfg.get("wheel_claim_hours"):
+            text += "\n" + t("wheel_deadline", hours=cfg["wheel_claim_hours"])
     if result.code:
         text += "\n" + t("wheel_code", code=esc(result.code))
     await show(call, text)
