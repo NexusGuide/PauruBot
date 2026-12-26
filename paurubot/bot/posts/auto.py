@@ -31,23 +31,19 @@ async def run(ctx: Post, args: str) -> str:
 
 
 async def install(message: Message, db: AsyncSession, shop: Shop, bot: Bot) -> None:
-    if (
-        message.reply_markup
-        or message.media_group_id
-        or not (
-            message.text
-            or message.photo
-            or message.video
-            or message.document
-            or message.audio
-            or message.animation
-            or message.voice
-            or message.video_note
-            or message.poll
-            or message.location
-            or message.contact
-            or message.sticker
-        )
+    if message.media_group_id or not (
+        message.text
+        or message.photo
+        or message.video
+        or message.document
+        or message.audio
+        or message.animation
+        or message.voice
+        or message.video_note
+        or message.poll
+        or message.location
+        or message.contact
+        or message.sticker
     ):
         return
     channel = await db.scalar(
@@ -66,9 +62,13 @@ async def install(message: Message, db: AsyncSession, shop: Shop, bot: Bot) -> N
     )
     if not cfg:
         return
+    if message.reply_markup:
+        buttons = [b for row in message.reply_markup.inline_keyboard for b in row]
+        if len(buttons) >= 100 or any(not b.url or b.text == cfg["title"] for b in buttons):
+            return
     ctx = Post(db, bot, shop.id, channel, cfg["user"], message, False)
     prefix = "tap " if cfg.get("tap") else ""
     try:
-        await track.run(ctx, f"{message.message_id} {prefix}{cfg['title']}")
+        await track.run(ctx, f"{message.message_id} {prefix}{cfg['title']}", existing=message.reply_markup)
     except TelegramAPIError:
         return

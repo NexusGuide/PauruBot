@@ -154,7 +154,7 @@ async def sales(ctx: Post, mid: int) -> int:
     )
 
 
-async def run(ctx: Post, args: str) -> str:
+async def run(ctx: Post, args: str, *, existing: InlineKeyboardMarkup | None = None) -> str:
     key, _, title = args.partition(" ")
     mid = number(key)
     title = title.strip()
@@ -195,15 +195,18 @@ async def run(ctx: Post, args: str) -> str:
         raise ValueError
     code = secrets.token_urlsafe(16)
     link = f"https://t.me/{username}?start=post_{code}"
-    await ctx.bot.edit_message_reply_markup(
-        chat_id=ctx.chat,
-        message_id=mid,
-        reply_markup=InlineKeyboardMarkup(
+    keyboard = (
+        InlineKeyboardMarkup(
             inline_keyboard=[[InlineKeyboardButton(text=title, callback_data="posttap_" + code)]]
         )
         if counted
-        else markup([(title, link)]),
+        else markup([(title, link)])
     )
+    if existing:
+        keyboard = InlineKeyboardMarkup(
+            inline_keyboard=[*existing.inline_keyboard, *keyboard.inline_keyboard]
+        )
+    await ctx.bot.edit_message_reply_markup(chat_id=ctx.chat, message_id=mid, reply_markup=keyboard)
     await record(
         ctx.db,
         shop_id=ctx.shop,
