@@ -279,6 +279,7 @@ def order_view(order: Order) -> dict[str, Any]:
                 "queued_start_at",
                 "fixed_start",
                 "follow_expiry",
+                "combined_start",
                 "national",
                 # admin account orders: what they add, the renewal they give, whether codes apply
                 "gb",
@@ -716,6 +717,7 @@ class OrderBody(BaseModel):
     start_at: datetime | None = None
     fixed_start: bool = False
     follow_expiry: bool = False
+    combined_start: bool = False
 
 
 async def _owned_service(ctx: WebApp, service_id: int | None) -> Service | None:
@@ -802,6 +804,7 @@ async def _create_order(body: OrderBody, ctx: WebApp) -> Order:
             move_to=await _move_panel(ctx, service, body.location_id) if body.kind == "move" else None,
             fixed_start=body.fixed_start,
             follow_expiry=body.follow_expiry,
+            combined_start=body.combined_start,
             start_at=body.start_at if body.kind == "renew" else None,
         )
         try:
