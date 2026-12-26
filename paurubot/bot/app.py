@@ -32,6 +32,7 @@ from paurubot.bot.routers import (
     admin_user_actions,
     admin_users,
     business,
+    club,
     foxima,
     growth,
     resale_bot,
@@ -125,6 +126,7 @@ def build_dispatcher(storage: BaseStorage | None = None, shop_id: int | None = N
     dp.callback_query.middleware(antispam)
     dp.include_routers(
         business.router,
+        club.router,
         start.router,
         posts.router,
         admin_navigation.router,
