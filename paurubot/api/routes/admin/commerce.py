@@ -672,3 +672,52 @@ async def mark_delivered(
     )
     await db.commit()
     return {"order": plain(order, ORDER_FIELDS)}
+
+
+class ReceiptBatch(BaseModel):
+    ids: list[int] = Field(min_length=1, max_length=25)
+    hours: int = Field(ge=1, le=8760)
+    apply: bool = False
+
+
+def old_receipt(payment: Payment, hours: int) -> bool:
+    from datetime import datetime, timedelta
+
+    from paurubot.db.base import utcnow
+
+    if (
+        payment.provider != "card"
+        or payment.status != PaymentStatus.VERIFYING
+        or not payment.receipt_file_id
+        or payment.claim_token
+        or payment.lease_until
+        or payment.paid_at
+        or payment.fulfilled_at
+        or payment.provider_tx_id
+    ):
+        return False
+    try:
+        submitted = datetime.fromisoformat(str((payment.meta or {}).get("receipt_at")))
+        return submitted <= utcnow() - timedelta(hours=hours)
+    except (ValueError, TypeError):
+        return False
+
+
+@router.post("/payments/batch/old-receipts")
+async def old_receipts(
+    body: ReceiptBatch, ctx: Annotated[StaffContext, Depends(require("payments.review"))], db: DB
+) -> dict[str, list[int]]:
+    if ctx.scoped or not ctx.can("payments.read"):
+        raise HTTPException(403, "forbidden")
+    query = (
+        select(Payment).where(Payment.shop_id == ctx.shop_id, Payment.id.in_(body.ids)).order_by(Payment.id)
+    )
+    if body.apply:
+        query = query.with_for_update(skip_locked=True)
+    ids = []
+    for payment in (await db.scalars(query)).all():
+        if old_receipt(payment, body.hours):
+            if body.apply:
+                await reject(payment.id, RejectBody(reason=""), ctx, db)
+            ids.append(payment.id)
+    return {"ids": ids}

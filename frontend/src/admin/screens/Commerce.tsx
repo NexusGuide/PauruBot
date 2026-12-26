@@ -22,6 +22,7 @@ import {
   Textarea,
   Toggle,
   When,
+  useConfirm,
   useTypedConfirm,
   type Column,
 } from "../ui";
@@ -436,7 +437,27 @@ export function PaymentSheet({
 }
 
 export function Payments() {
-  const { t } = useSession();
+  const { t, can, locale, toast, errorText } = useSession();
+  const confirmBatch = useConfirm();
+  const [hours, setHours] = useState(72);
+  const [busyBatch, setBusyBatch] = useState(false);
+  const fa = locale === "fa";
+  async function reviewOld() {
+    const ids = list.data?.items.map(p => p.id) ?? [];
+    if (!ids.length) return;
+    const send = (ids: number[], apply: boolean) => call<{ ids: number[] }>("/api/admin/payments/batch/old-receipts", { method: "POST", body: { ids, hours, apply } });
+    setBusyBatch(true);
+    try {
+      const preview = await send(ids, false);
+      if (!preview.ids.length) return toast(fa ? "رسید واجد شرایطی در این صفحه نیست" : "No eligible receipts on this page");
+      const title = fa ? "رد رسیدهای قدیمی" : "Reject old receipts";
+      if (!await confirmBatch({ title, body: (fa ? "شناسه‌های پرداخت در این صفحه " : "Payment IDs on this page ") + preview.ids.join(", "), confirm: title, danger: true })) return;
+      const done = await send(preview.ids, true);
+      toast((fa ? "تعداد رسیدهای ردشده " : "Rejected receipts ") + done.ids.length);
+      await list.reload();
+    } catch (err) { toast(errorText(err), "error"); }
+    finally { setBusyBatch(false); }
+  }
   const list = useList<Payment>("/api/admin/payments", ["status", "provider", "customer_id", "id"]);
   const [open, setOpen] = useState<Payment | null>(null);
 
@@ -469,6 +490,12 @@ export function Payments() {
 
   return (
     <Page title={t("nav_payments")} wide>
+      {can("payments.review") && <div className="flex flex-wrap items-center gap-2">
+        <label>{fa ? "حداقل سن رسید در این صفحه به ساعت" : "Minimum receipt age on this page in hours"}
+          <input className="mx-2 w-24 rounded border bg-transparent p-2" type="number" min={1} max={8760} value={hours} onChange={e => setHours(Number(e.target.value))} />
+        </label>
+        <Button busy={busyBatch} disabled={!Number.isInteger(hours) || hours < 1 || hours > 8760 || !list.data?.items.length} onClick={() => void reviewOld()}>{fa ? "پیش‌نمایش رد گروهی" : "Preview batch rejection"}</Button>
+      </div>}
       <div className="flex flex-col gap-3">
         <Chips
           label={t("filter_status")}
