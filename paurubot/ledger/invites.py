@@ -97,7 +97,7 @@ async def summary(session: AsyncSession, c: Customer) -> tuple[int, int, int]:
     return int(available or 0), int(pending or 0), -int(paid or 0)
 
 
-def pending_query(shop_id: int) -> Select[tuple[LedgerJournal, LedgerAccount]]:
+def pending_query(shop_id: int) -> Select[LedgerJournal, LedgerAccount]:
     return (
         select(LedgerJournal, LedgerAccount)
         .join(LedgerEntry, LedgerEntry.journal_id == LedgerJournal.id)
