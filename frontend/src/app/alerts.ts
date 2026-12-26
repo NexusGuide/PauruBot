@@ -45,7 +45,7 @@ export function readAlertIds(customerId: number | string): Set<string> {
 export function markAlertsRead(customerId: number | string, ids: string[]): void {
   try {
     const merged = [...new Set([...readAlertIds(customerId), ...ids])];
-    localStorage.setItem(readKey(customerId), JSON.stringify(merged.slice(-300)));
+    localStorage.setItem(readKey(customerId), JSON.stringify(merged));
     localStorage.removeItem(LEGACY_READ_KEY);
   } catch {
     // storage can be unavailable inside some Telegram clients; read state is optional
@@ -131,8 +131,7 @@ export function buildAlerts(
         title: t("alert_expired_title"), body: t("alert_expired_body", { label }),
       });
     } else if (expiringWarning(service, policy, seconds)) {
-      // Match the existing worker payload, including its exact-day boundary convention.
-      const days = Math.max(1, Math.floor(seconds / 86400) + 1);
+      const days = Math.max(1, Math.ceil(seconds / 86400));
       serviceAlerts.push({
         id: `s${service.id}-expiring@${service.expire_at ?? "-"}`, kind: "service", tone: "orange", icon: "clock", at: service.expire_at, href,
         title: t("alert_expiring_title"), body: t("alert_expiring_body", { label, days: money(days, locale) }),
@@ -140,14 +139,15 @@ export function buildAlerts(
     }
   }
   const walletAlerts = history.slice(0, 40).map<AlertItem>((item) => {
-    const kind = item.kind.split(":").pop() ?? item.kind;
-    const meta = WALLET_KINDS[kind];
-    const amount = `${money(Math.abs(item.amount), locale)} ${t("currency")}`;
+    const kind = item.kind.startsWith("reversal:") ? "reversal" : item.kind;
+    const meta = (kind === "charge" ? item.amount < 0 : item.amount > 0) ? WALLET_KINDS[kind] : undefined;
+    const sign = meta ? "" : item.amount < 0 ? "−" : "+";
+    const amount = `${sign}${money(Math.abs(item.amount), locale)} ${t("currency")}`;
     return {
       id: `w${item.id}`, kind: "wallet",
       tone: meta?.tone ?? "blue", icon: meta?.icon ?? "wallet",
       at: item.created_at, href: "/wallet",
-      title: t(meta ? `tx_${kind}` : "alert_tx_title"),
+      title: t(meta || kind === "transfer" || kind === "reversal" ? `tx_${kind}` : "alert_tx_title"),
       body: t(meta?.body ?? "alert_tx_body", { amount }),
     };
   });

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import statistics
 from dataclasses import asdict, dataclass
 from datetime import datetime, time, timedelta
 from typing import Any
@@ -374,7 +375,7 @@ async def funnel(
         for cid, _n, first in buyers
         if first and cid in joined_at
     )
-    median = round(waits[len(waits) // 2], 1) if waits else None
+    median = round(statistics.median(waits), 1) if waits else None
     counts = {
         "joined": len(ids),
         "phone": phone,

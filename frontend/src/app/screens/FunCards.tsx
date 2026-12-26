@@ -122,9 +122,11 @@ export function FunCards() {
                     type="button"
                     tone="quiet"
                     className="!w-auto !px-3 !py-1.5 !text-[0.8rem]"
-                    onClick={() => {
-                      void navigator.clipboard.writeText(result.code ?? "");
-                      toast(t("copied"));
+                    onClick={async () => {
+                      try {
+                        await navigator.clipboard.writeText(result.code ?? "");
+                        toast(t("copied"));
+                      } catch { toast(t("copy_failed")); }
                     }}
                   >
                     {t("copy")}

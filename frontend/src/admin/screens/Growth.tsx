@@ -334,9 +334,11 @@ function BulkCodeSheet({ onClose, onCreated }: { onClose: () => void; onCreated:
           <div className="flex gap-2">
             <Button
               tone="quiet"
-              onClick={() => {
-                void navigator.clipboard.writeText(generated.join("\n"));
-                toast(t("copied"));
+              onClick={async () => {
+                try {
+                  await navigator.clipboard.writeText(generated.join("\n"));
+                  toast(t("copied"));
+                } catch { toast(t("copy_failed")); }
               }}
             >
               {t("copy_all_codes")}
@@ -618,9 +620,11 @@ function BulkGiftSheet({ onClose, onCreated }: { onClose: () => void; onCreated:
           <div className="flex gap-2">
             <Button
               tone="quiet"
-              onClick={() => {
-                void navigator.clipboard.writeText(generated.join("\n"));
-                toast(t("copied"));
+              onClick={async () => {
+                try {
+                  await navigator.clipboard.writeText(generated.join("\n"));
+                  toast(t("copied"));
+                } catch { toast(t("copy_failed")); }
               }}
             >
               {t("copy_all_codes")}

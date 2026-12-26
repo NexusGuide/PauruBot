@@ -2085,14 +2085,14 @@ export function Jobs() {
 
 // ---------------------------------------------------------------- reports
 
-function isoDay(offset: number): string {
-  const d = new Date();
-  d.setDate(d.getDate() + offset);
-  return d.toISOString().slice(0, 10);
-}
-
 export function Reports() {
   const { t, locale, me } = useSession();
+  function isoDay(offset: number) {
+    const today = new Intl.DateTimeFormat("sv-SE", {
+      timeZone: me?.timezone ?? "Asia/Tehran", year: "numeric", month: "2-digit", day: "2-digit",
+    }).format(new Date());
+    return new Date(Date.parse(today) + offset * 86400000).toISOString().slice(0, 10);
+  }
   const [range, setRange] = useState({ start: isoDay(-29), end: isoDay(0) });
   const path = `/api/admin/reports/sales${qs(range)}`;
   const { data, error, reload } = useLoad<SalesReport>(path);
@@ -2162,7 +2162,7 @@ export function Reports() {
                 title={t("report_daily")}
                 data={report.days.map((d) => ({
                   key: d.day,
-                  label: new Intl.DateTimeFormat(locale === "fa" ? "fa-IR-u-ca-persian" : "en-GB", { day: "numeric", month: "short" }).format(new Date(d.day)),
+                  label: new Intl.DateTimeFormat(locale === "fa" ? "fa-IR-u-ca-persian" : "en-GB", { day: "numeric", month: "short", timeZone: "UTC" }).format(new Date(d.day)),
                   value: d.amount,
                   detail: t("dash_orders_n", { n: money(d.orders, locale) }),
                 }))}
@@ -2231,13 +2231,13 @@ function Funnel({ range }: { range: { start: string; end: string } }) {
                         <span className="tabular-nums">
                           {money(step.count, locale)}
                           <span className="text-[var(--hint)]"> · {Math.round(share * 100)}%</span>
-                          {index > 0 && prev > 0 && (
+                          {(index === 1 || step.key === "repeat") && prev > 0 && (
                             <span className="text-[0.75rem] text-[var(--hint)]"> ({t("funnel_from_prev", { percent: Math.round((step.count / prev) * 100) })})</span>
                           )}
                         </span>
                       </div>
                       <div className="h-2.5 overflow-hidden rounded-full bg-[var(--line)]" aria-hidden="true">
-                        <div className="h-full rounded-full bg-firouzeh-600" style={{ width: `${Math.max(2, share * 100)}%` }} />
+                        <div className="h-full rounded-full bg-firouzeh-600" style={{ width: `${share * 100}%` }} />
                       </div>
                     </li>
                   );

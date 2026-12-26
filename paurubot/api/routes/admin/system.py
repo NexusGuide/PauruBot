@@ -21,6 +21,7 @@ from paurubot.api.admin_common import Page, owned, page_params, paginate, plain,
 from paurubot.api.channels import require_channel, resolve_channel
 from paurubot.api.deps import DB, StaffContext, require
 from paurubot.audit.log import record
+from paurubot.config import get_settings
 from paurubot.core import channels as channel_rules
 from paurubot.core import settings as shop_settings
 from paurubot.db.base import utcnow
@@ -1188,15 +1189,15 @@ SOLD = (OrderStatus.COMPLETED,)
 
 
 def _range(start: date | None, end: date | None) -> tuple[datetime, datetime, date, date]:
-    today = utcnow().date()
+    today = utcnow().astimezone(get_settings().tz).date()
     end = end or today
     start = start or end - timedelta(days=29)
     if start > end:
         raise HTTPException(status_code=422, detail="bad_range")
     if (end - start).days > 366:
         raise HTTPException(status_code=422, detail="range_too_long")
-    lo = datetime.combine(start, time.min).replace(tzinfo=utcnow().tzinfo)
-    hi = datetime.combine(end + timedelta(days=1), time.min).replace(tzinfo=utcnow().tzinfo)
+    lo = datetime.combine(start, time.min).replace(tzinfo=get_settings().tz)
+    hi = datetime.combine(end + timedelta(days=1), time.min).replace(tzinfo=get_settings().tz)
     return lo, hi, start, end
 
 
@@ -1214,7 +1215,7 @@ async def _sales(db: DB, ctx: StaffContext, lo: datetime, hi: datetime) -> dict[
     ]
     if scope is not None:
         base.append(Order.customer_id.in_(scope))
-    day = cast(Order.completed_at, Date)
+    day = cast(func.timezone(get_settings().timezone, Order.completed_at), Date)
     by_day = (
         await db.execute(
             select(day, func.count(Order.id), func.coalesce(func.sum(Order.amount), 0))
@@ -1383,8 +1384,8 @@ async def export_xlsx(
     scope = await reseller_scope(db, ctx)
     if scope is not None and kind == "customers":
         raise HTTPException(status_code=403, detail="forbidden")
-    lo = datetime.combine(start, time.min).replace(tzinfo=utcnow().tzinfo) if start else None
-    hi = datetime.combine(end + timedelta(days=1), time.min).replace(tzinfo=utcnow().tzinfo) if end else None
+    lo = datetime.combine(start, time.min).replace(tzinfo=get_settings().tz) if start else None
+    hi = datetime.combine(end + timedelta(days=1), time.min).replace(tzinfo=get_settings().tz) if end else None
     content = await build(db, kind, ctx.shop_id, start=lo, end=hi, customer_ids=scope)
     await record(
         db,
@@ -1457,7 +1458,6 @@ async def _require_root_shop(db: AsyncSession, ctx: StaffContext) -> Any:
 
 
 async def _backup_schedule(db: AsyncSession) -> dict[str, Any]:
-    from paurubot.config import get_settings
     from paurubot.ops import backup_schedule
 
     settings = get_settings()
@@ -1522,7 +1522,6 @@ async def save_backup_schedule(body: BackupScheduleBody, ctx: Backups, db: DB) -
 
 @router.post("/backups")
 async def start_backup(ctx: Backups, db: DB) -> dict[str, Any]:
-    from paurubot.config import get_settings
 
     await _require_root_shop(db, ctx)
     if not get_settings().backup_passphrase.get_secret_value():
@@ -1543,7 +1542,6 @@ async def start_backup(ctx: Backups, db: DB) -> dict[str, Any]:
 @router.post("/backups/{name}/verify")
 async def verify_backup(name: str, ctx: Backups, db: DB) -> dict[str, Any]:
     """Check that an archive opens and its database dump is whole (ClockBot's «verify last»)."""
-    from paurubot.config import get_settings
     from paurubot.ops import backup
 
     await _require_root_shop(db, ctx)
