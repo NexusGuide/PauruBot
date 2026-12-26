@@ -2163,6 +2163,8 @@
   "setting_emergency_hours_hint": "مهلت بسته اضطراری از ۱ تا ۷۲ ساعت",
   "setting_emergency_cooldown": "فاصله مجاز دریافت مجدد بسته اضطراری",
   "setting_emergency_cooldown_hint": "۱ تا ۳۶۵ روز و حداکثر یک بار برای هر خرید یا تمدید",
+  "setting_emergency_minimum": "شرط حداقل مبلغ خرید قبلی برای بسته اضطراری",
+  "setting_emergency_minimum_hint": "حداقل مبلغ خرید یا تمدید همین سرویس",
   "setting_renew_queue_when_active": "رزرو تمدید برای سرویس فعال",
   "setting_renew_queue_when_active_hint": "تمدید سرویسی که هنوز وقت و حجم داره، بعد از تموم شدن دوره‌ی فعلی اعمال می‌شه.",
   "setting_renew_resets_usage": "تمدید مصرف را صفر کند",

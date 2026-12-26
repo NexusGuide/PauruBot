@@ -69,6 +69,7 @@ async def claim(
             Order.kind.in_([OrderKind.PURCHASE, OrderKind.RENEW]),
             Order.status == OrderStatus.COMPLETED,
             Order.amount > 0,
+            Order.amount >= cfg["emergency_minimum"],
             Order.source != "emergency",
         )
         .order_by(Order.id.desc())

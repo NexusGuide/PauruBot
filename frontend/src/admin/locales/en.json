@@ -2163,6 +2163,8 @@
   "setting_emergency_hours_hint": "Emergency duration (1–72 hours)",
   "setting_emergency_cooldown": "Emergency cooldown (1–365 days)",
   "setting_emergency_cooldown_hint": "Once per purchase or renewal, subject to cooldown",
+  "setting_emergency_minimum": "Minimum previous purchase",
+  "setting_emergency_minimum_hint": "Required amount of a purchase or renewal on this service",
   "setting_renew_queue_when_active": "Reserve renewals for active services",
   "setting_renew_queue_when_active_hint": "Renewing a service that still has time and data applies when the current period ends.",
   "setting_renew_resets_usage": "Renewal resets usage",

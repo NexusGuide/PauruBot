@@ -62,3 +62,12 @@ def test_emergency_cooldown():
     settings._check("emergency_cooldown", 365)
     with pytest.raises(settings.SettingError):
         settings._check("emergency_cooldown", 366)
+
+
+def test_emergency_minimum():
+    import pytest
+
+    settings._check("emergency_minimum", 0)
+    settings._check("emergency_minimum", 1000000000)
+    with pytest.raises(settings.SettingError):
+        settings._check("emergency_minimum", 1000000001)
