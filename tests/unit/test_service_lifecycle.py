@@ -256,3 +256,17 @@ def test_app_link_validation() -> None:
     assert subscription.wants_page("Mozilla/5.0", "text/html,application/xhtml+xml")
     assert not subscription.wants_page("Hiddify/2.0", "text/html")
     assert not subscription.wants_page("Mozilla/5.0", "*/*")
+
+
+async def test_reversed_ban_before_worker(session, env):
+    from paurubot.audit.log import Actor
+
+    c = env["cust"]
+    s = await _service(session, await _buy(session, c, OrderKind.PURCHASE, plan=env["plan"]))
+    for flag in [True, False]:
+        await customers.set_ban(session, c, flag, "review", Actor.system())
+    await session.commit()
+    await drain(session, "bulk")
+    await session.refresh(s)
+    assert s.status == ServiceStatus.ACTIVE and not s.disabled_reason
+    assert env["fake"].users[s.panel_username]["status"] == "active"

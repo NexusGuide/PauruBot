@@ -176,6 +176,11 @@ async def bulk_service(session: AsyncSession, job: queue.Claimed) -> None:
                     await queue.update_payload(session, job, {**data, "outcome": "skipped_ineligible"})
                 return
             if action in {"enable", "disable"}:
+                if data.get("reason") == "ban":
+                    from paurubot.core.customers import reconcile_ban
+
+                    if not await reconcile_ban(session, service, data.get("owner"), action == "disable"):
+                        return
                 if action == "enable" and data.get("reason") and service.disabled_reason != data["reason"]:
                     return  # someone else disabled it since, for another reason
                 await lifecycle.set_enabled(
