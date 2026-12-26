@@ -91,6 +91,8 @@ Each shop's settings, changed in the admin panel under Settings (appearance ones
 | `wheel_every_hours` | int | 24 | Hours between spins |
 | `wheel_buyers_only` | bool | true | Wheel only for buyers |
 | `wheel_style` | str | "wheel" | Wheel style. Wheel: your own prizes. Dice: a six wins. Slot: three of a kind wins |
+| `wheel_games_enabled` | bool | false | Telegram games menu (/games and /dice). Requires the wheel and shares its cooldown, buyer and reseller rules. Each game has different winning odds |
+| `wheel_games_prize` | int | 0 | Wallet prize for each game win (0 for free play) |
 | `wheel_dice_prize` | int | 10000 | Dice or slot prize |
 | `wheel_prizes` | list | [{"label": "5,000", "kind": "wallet", "value": 5000, "weight": 30}, {"label": "10%", "kind": "discount", "value": 10, "weight": 20}, {"label": "20,000", "kind": "wallet", "value": 20000, "weight": 5}, {"label": "-", "kind": "nothing", "value": 0, "weight": 45}] | Wheel prizes. The chance of each slice is its weight against the total. Discount prizes become a one-time code valid for 7 days |
 | `lottery_enabled` | bool | false | Lottery button. Shows the Lottery button in the bot. Lotteries themselves are set up on the Lotteries page |
