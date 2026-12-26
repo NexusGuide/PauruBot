@@ -72,7 +72,7 @@ pauru channels                  # کانال فعلی و نسخهٔ هر کان�
 pauru versions                  # نسخه‌های منتشرشدهٔ stable
 pauru switch beta               # رفتن به beta (main/edge)
 pauru switch stable             # برگشت به stable
-pauru switch --version v0.5.7   # نصب یک نسخهٔ مشخص
+pauru switch --version v0.5.8   # نصب یک نسخهٔ مشخص
 ```
 
 `switch` قبل از تغییر، پشتیبان می‌گیرد. اگر از beta/dev به stable برگردید و پایگاه داده جدیدتر باشد، همان پشتیبان پیش از کانال آزمایشی به‌طور خودکار پیشنهاد/بازیابی می‌شود؛ در غیر این صورت باید تا انتشار stable جدید صبر کنید یا پشتیبان قدیمی‌تر را برگردانید.
