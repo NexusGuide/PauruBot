@@ -1,10 +1,11 @@
 from aiogram import F, Router
 from aiogram.filters import Command, CommandObject
 from aiogram.types import Message
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from paurubot.core import emergency, settings
-from paurubot.db.models import Customer
+from paurubot.db.models import Customer, Order
 from paurubot.i18n import Texts
 
 router = Router(name="emergency")
@@ -37,3 +38,27 @@ async def request(
         return
     order = await emergency.claim(session, customer.shop_id, customer.id, int(args[0]), confirmed=price)
     await message.answer(t("emergency_pending" if order else "emergency_unavailable"))
+
+
+@router.message(Command("emergencyhistory"))
+async def history(message: Message, session: AsyncSession, customer: Customer, t: Texts) -> None:
+    rows = await session.scalars(
+        select(Order)
+        .where(
+            Order.shop_id == customer.shop_id, Order.customer_id == customer.id, Order.source == "emergency"
+        )
+        .order_by(Order.id.desc())
+        .limit(10)
+    )
+    lines = [
+        t(
+            "emergency_row",
+            oid=row.id,
+            sid=row.params.get("origin_service"),
+            pack=row.service_id or "-",
+            price=row.amount,
+            status=row.status.value,
+        )
+        for row in rows
+    ]
+    await message.answer("\n".join(lines) or t("emergency_empty"))
