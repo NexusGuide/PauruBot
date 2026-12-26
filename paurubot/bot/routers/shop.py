@@ -116,7 +116,12 @@ async def plans_or_durations(
     custom: bool = False,
 ) -> None:
     """The plans, or first their durations when the shop sells by duration (Foxima parity)."""
-    if isinstance(event, CallbackQuery) and isinstance(event.message, Message):
+    if (
+        isinstance(event, CallbackQuery)
+        and isinstance(event.message, Message)
+        and event.data
+        and Shop.unpack(event.data).kind != "return"
+    ):
         from paurubot.bot.routers.foxima import send_section_banner
 
         await send_section_banner(event.message, session, shop_id=customer.shop_id, section_id="tariffs")
@@ -160,9 +165,9 @@ async def pick_duration(
         await show(call, t("no_plans"))
         return
     back = (
-        Shop(step="loc", loc=callback_data.loc).pack()
+        Shop(step="loc", loc=callback_data.loc, kind="return").pack()
         if every
-        else Shop(step="cat", loc=callback_data.loc, cat=callback_data.cat).pack()
+        else Shop(step="cat", loc=callback_data.loc, cat=callback_data.cat, kind="return").pack()
     )
     await show(
         call, t("choose_plan"), keyboards.plans_kb(t, await priced(session, plans, customer), back_cb=back)
