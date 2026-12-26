@@ -2285,6 +2285,8 @@
   "setting_warn_remaining_percent": "Low data warning (% left)",
   "setting_warn_time_percent": "Expiry warning (% time left)",
   "setting_warn_time_percent_hint": "Warn when remaining time drops to this percent of the service period; 0 is off.",
+  "setting_wheel_min_balance": "Minimum wheel balance",
+  "setting_wheel_min_balance_hint": "Toman. Zero disables. Bonus spins are exempt.",
   "setting_wheel_buyers_only": "Wheel only for buyers",
   "setting_wheel_dice_prize": "Dice or slot prize",
   "setting_wheel_enabled": "Lucky wheel",

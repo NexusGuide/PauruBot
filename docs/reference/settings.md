@@ -89,6 +89,7 @@ Each shop's settings, changed in the admin panel under Settings (appearance ones
 | `loyalty_tiers` | list | [] | Levels. Total spent on completed orders to reach each level, and its discount (up to 50%) |
 | `wheel_enabled` | bool | false | Lucky wheel. A Lucky wheel button in the bot gives a spin with a prize from the list below |
 | `wheel_every_hours` | int | 24 | Hours between spins |
+| `wheel_min_balance` | int | 0 | Minimum wheel balance. Toman. Zero disables. Bonus spins are exempt. |
 | `wheel_buyers_only` | bool | true | Wheel only for buyers |
 | `wheel_style` | str | "wheel" | Wheel style. Wheel: your own prizes. Dice: a six wins. Slot: three of a kind wins |
 | `wheel_dice_prize` | int | 10000 | Dice or slot prize |

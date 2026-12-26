@@ -15,9 +15,17 @@ async def test_bonus(session, monkeypatch):  # type: ignore[no-untyped-def]
     monkeypatch.setattr(growth._random, "uniform", lambda a, b: 0.2)
     await growth.spin(session, c, cfg)
     assert c.bonus_spins == 50
+    cfg["wheel_min_balance"] = 1000
     cfg["wheel_buyers_only"] = True
     await growth.spin(session, c, cfg)
     assert c.bonus_spins == 50
     monkeypatch.setattr(growth._random, "uniform", lambda a, b: 5)
     await growth.spin(session, c, cfg)
     assert c.bonus_spins == 49
+
+    import pytest
+
+    c.bonus_spins = 0
+    await session.flush()
+    with pytest.raises(growth.GrowthError, match="wheel_balance_low"):
+        await growth.spin(session, c, cfg)

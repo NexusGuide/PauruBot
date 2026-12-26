@@ -2285,6 +2285,8 @@
   "setting_warn_remaining_percent": "هشدار حجم (درصد باقی‌مانده)",
   "setting_warn_time_percent": "هشدار انقضا (درصد زمان باقی‌مانده)",
   "setting_warn_time_percent_hint": "وقتی زمان باقی‌مانده به این درصد از کل دورهٔ سرویس برسد هشدار ارسال شود؛ ۰ یعنی غیرفعال.",
+  "setting_wheel_min_balance": "حداقل موجودی گردونه",
+  "setting_wheel_min_balance_hint": "تومان، صفر غیرفعال. دور جایزه معاف است.",
   "setting_wheel_buyers_only": "گردونه فقط برای خریدارها",
   "setting_wheel_dice_prize": "جایزهٔ تاس یا اسلات (تومان)",
   "setting_wheel_enabled": "گردونه شانس",

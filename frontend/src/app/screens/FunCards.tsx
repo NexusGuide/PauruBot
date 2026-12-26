@@ -82,6 +82,7 @@ export function FunCards() {
               <p className="app-hint text-[0.8rem]">
                 {wheel.can_spin
                   ? t("wheel_ready")
+                  : wheel.reason === "wheel_balance_low" ? t("wheel_balance_low")
                   : wheel.reason === "wheel_buyers_only"
                     ? t("wheel_buyers_only")
                     : wheel.next_spin_at

@@ -181,6 +181,12 @@ async def _check_spin(
         await session.refresh(customer, ["bonus_spins"], with_for_update=True)
     if cfg.get("wheel_style", "wheel") == "wheel" and customer.bonus_spins:
         return
+    minimum = int(cfg.get("wheel_min_balance") or 0)
+    if minimum:
+        from paurubot.ledger.accounts import wallet_balance
+
+        if await wallet_balance(session, customer.shop_id, customer.id) < minimum:
+            raise GrowthError("wheel_balance_low")
     if cfg.get("wheel_buyers_only"):
         bought = await session.scalar(
             select(func.count(Order.id)).where(

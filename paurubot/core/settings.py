@@ -102,6 +102,7 @@ SPECS: dict[str, Spec] = {
     "loyalty_tiers": Spec(list, [], "growth"),
     "wheel_enabled": Spec(bool, False, "growth"),
     "wheel_every_hours": Spec(int, 24, "growth"),
+    "wheel_min_balance": Spec(int, 0, "growth"),
     "wheel_buyers_only": Spec(bool, True, "growth"),
     # Foxima parity: the wheel can instead be Telegram's own dice ("dice": a six wins) or slot
     # machine ("slot": a jackpot wins), for a set wallet prize. "wheel" is ours, as before.
@@ -580,6 +581,8 @@ def _check(key: str, value: Any) -> None:
     """Values a type alone cannot rule out."""
     if value is None:
         return
+    if key == "wheel_min_balance" and not 0 <= value <= 10**11:
+        raise SettingError("wheel_min_balance_invalid")
     if key == "bulk_buy_tiers" and not all(
         isinstance(tier, dict)
         and isinstance(tier.get("min"), int)
