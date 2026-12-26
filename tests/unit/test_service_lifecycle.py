@@ -270,3 +270,16 @@ async def test_reversed_ban_before_worker(session, env):
     await session.refresh(s)
     assert s.status == ServiceStatus.ACTIVE and not s.disabled_reason
     assert env["fake"].users[s.panel_username]["status"] == "active"
+
+
+async def test_shop_hold_scope(session, env):
+    from paurubot.audit.log import Actor
+    from paurubot.core import shop_hold, shops
+
+    parent = env["shop"].id
+    child = await shops.create_shop(session, "child", parent_id=parent)
+    assert await shop_hold.change(session, child.id, parent, True, "check", Actor.system()) is None
+    assert await shop_hold.change(session, parent, child.id, True, "check", Actor.system()) == 0
+    assert await shop_hold.held(session, child.id)
+    assert await shop_hold.change(session, parent, child.id, False, "ok", Actor.system()) == 0
+    assert not await shop_hold.held(session, child.id)
