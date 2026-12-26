@@ -89,3 +89,29 @@ async def test_section_preview(session, env) -> None:  # type: ignore[no-untyped
     confirm = next(d for _, d in fake.buttons(fake.last(EditMessageText)) if d and "confirm" in d)
     await send(callback_update(OWNER, confirm))
     assert not await ux.get_section_media(session, env["shop"].id, "wallet")
+
+
+@pytest.mark.parametrize("returning", [True, False])
+async def test_tariff_entry(monkeypatch, returning) -> None:  # type: ignore[no-untyped-def]
+    from paurubot.bot.routers import shop
+    from paurubot.i18n import Texts
+
+    banner = AsyncMock()
+    monkeypatch.setattr(foxima, "send_section_banner", banner)
+    monkeypatch.setattr(shop, "show", AsyncMock())
+    monkeypatch.setattr(shop, "priced", AsyncMock(return_value=[]))
+    call = callback_update(UID, "b:loc:0:0:0:0::0").callback_query
+    await shop.plans_or_durations(
+        call,
+        AsyncMock(),
+        SimpleNamespace(id=1),
+        SimpleNamespace(shop_id=1),
+        Texts("fa"),
+        [],
+        back_cb="x",
+        loc=0,
+        cat=0,
+        every=True,
+        returning=returning,
+    )
+    assert banner.await_count == int(not returning)

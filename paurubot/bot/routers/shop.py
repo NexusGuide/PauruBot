@@ -65,6 +65,8 @@ async def show_categories(
     customer: Customer,
     t: Texts,
     loc: int,
+    *,
+    returning: bool = False,
 ) -> None:
     custom = await custom_available(session, shop.id)
     # One step up is the locations when there is a choice of them; otherwise this is the first
@@ -91,6 +93,7 @@ async def show_categories(
             loc=loc,
             cat=0,
             every=True,
+            returning=returning,
             custom=custom,
         )
         return
@@ -113,16 +116,11 @@ async def plans_or_durations(
     loc: int,
     cat: int,
     every: bool,
+    returning: bool = False,
     custom: bool = False,
 ) -> None:
     """The plans, or first their durations when the shop sells by duration (Foxima parity)."""
-    if (
-        isinstance(event, CallbackQuery)
-        and isinstance(event.message, Message)
-        and event.data
-        and event.data.startswith("b:")
-        and not event.data.endswith(":return:0")
-    ):
+    if isinstance(event, CallbackQuery) and isinstance(event.message, Message) and not returning:
         from paurubot.bot.routers.foxima import send_section_banner
 
         await send_section_banner(event.message, session, shop_id=customer.shop_id, section_id="tariffs")
@@ -243,7 +241,9 @@ async def pick_location(
     t: Texts,
 ) -> None:
     await call.answer()
-    await show_categories(call, session, shop, customer, t, callback_data.loc)
+    await show_categories(
+        call, session, shop, customer, t, callback_data.loc, returning=callback_data.kind == "return"
+    )
 
 
 @router.callback_query(Shop.filter(F.step == "cat"))
@@ -304,6 +304,7 @@ async def pick_category(
         loc=callback_data.loc,
         cat=callback_data.cat,
         every=False,
+        returning=callback_data.kind == "return",
     )
 
 
