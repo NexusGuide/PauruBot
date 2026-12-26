@@ -42,7 +42,8 @@ async def request(db: AsyncSession, c: Customer, sid: int, days: int = 1, reason
         or not s.panel.is_active
         or s.panel.shop_id != c.shop_id
         or s.panel.national_mode
-        or s.panel.kind not in (PanelKind.MARZBAN, PanelKind.PASARGUARD)
+        or s.panel.kind
+        not in (PanelKind.MARZBAN, PanelKind.PASARGUARD, PanelKind.MARZNESHIN, PanelKind.REMNAWAVE)
     ):
         return False
     if await db.scalar(
@@ -140,7 +141,10 @@ async def process(db: AsyncSession, s: Service) -> None:
         if now < until or s.disabled_reason != "vacation":
             return
         target = until + state["remaining"]
-        if expiry == state["expiry"] and remote.status in ("disabled", "expired"):
+        # A split update may have changed the expiry before enabling failed.
+        if abs(expiry - target) <= 1 and remote.status == "disabled":
+            remote = await driver.update_user(ref, enabled=True)
+        elif expiry == state["expiry"] and remote.status in ("disabled", "expired"):
             remote = await driver.update_user(
                 ref, enabled=True, expire_at=datetime.fromtimestamp(target, UTC)
             )

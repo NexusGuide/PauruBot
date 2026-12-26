@@ -6,14 +6,17 @@ import pytest
 
 from paurubot.core import pauses, settings
 from paurubot.db.base import utcnow
-from paurubot.db.models import Service, ServiceStatus
+from paurubot.db.models import PanelKind, Service, ServiceStatus
 from tests import factories
 
 
 @pytest.mark.parametrize("early", [True, False])
-async def test_cycle(session, monkeypatch, early):
+@pytest.mark.parametrize(
+    "kind", [PanelKind.MARZBAN, PanelKind.PASARGUARD, PanelKind.MARZNESHIN, PanelKind.REMNAWAVE]
+)
+async def test_cycle(session, monkeypatch, early, kind):
     shop = await factories.shop(session)
-    panel = await factories.panel(session, shop)
+    panel = await factories.panel(session, shop, kind)
     c = await factories.customer(session, shop)
     s = Service(
         shop_id=shop.id,
@@ -54,6 +57,9 @@ async def test_cycle(session, monkeypatch, early):
     await session.flush()
     assert s.status == ServiceStatus.ACTIVE and int(s.expire_at.timestamp()) == target
     assert not await pauses.request(session, c, s.id)
+    await settings.set_many(session, shop.id, {"pause_count": 2})
+    assert await pauses.request(session, c, s.id)
+    assert s.pause_state["count"] == 2
 
 
 def test_pause_days():
