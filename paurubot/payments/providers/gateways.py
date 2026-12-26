@@ -822,6 +822,84 @@ class TonpayProvider(Gateway):
         )
 
 
+def _rial(value: object) -> int:
+    raw = str(value)
+    if not re.fullmatch(r"[0-9]{1,15}", raw):
+        return 0
+    return int(raw)
+
+
+def _page(value: object, hosts: set[str]) -> str:
+    if isinstance(value, str) and len(value) <= 2048 and value.startswith("https://"):
+        try:
+            if urlsplit(value).netloc.lower() in hosts and not any(c.isspace() for c in value):
+                return value
+        except ValueError:
+            pass
+    raise PaymentError("gateway_error")
+
+
+class BezanBeCard(Gateway):
+    name = "bbc"
+    required = ("bbc_api_key",)
+    endpoint = "https://api.bezanbecard.ir/api/v1/public/orders"
+    polls = True
+
+    async def enabled(self, cfg: dict[str, Any]) -> bool:
+        return (
+            await super().enabled(cfg)
+            and self.public_url().startswith("https://")
+            and len(cfg["bbc_api_key"].strip()) >= 8
+        )
+
+    def headers(self, cfg: dict[str, Any]) -> dict[str, str]:
+        key = str(cfg.get("bbc_api_key") or "").strip()
+        if len(key) < 8:
+            raise PaymentError("method_disabled")
+        return {"x-api-key": key, "Accept": "application/json"}
+
+    async def create(self, payment: Payment, cfg: dict[str, Any]) -> Checkout:
+        if not await self.enabled(cfg):
+            raise PaymentError("method_disabled")
+        if not 1000 <= payment.amount <= 100_000_000:
+            raise PaymentError("amount_out_of_range", low=1000, high=100_000_000)
+        callback = self.callback_url(payment)
+        code, data = await self.call(
+            "POST",
+            self.endpoint,
+            headers={**self.headers(cfg), "Idempotency-Key": f"bbc-{payment.shop_id}-{payment.id}"},
+            json={
+                "amount": payment.amount * 10,
+                "merchant_order_id": str(payment.id),
+                "callback_url": callback,
+                "return_url": callback,
+                "description": f"Payment {payment.id}",
+            },
+        )
+        token = data.get("payment_token")
+        unique = _rial(data.get("unique_amount"))
+        if not (
+            200 <= code < 300
+            and data.get("order_id")
+            and isinstance(token, str)
+            and re.fullmatch(r"[A-Za-z0-9_-]{8,128}", token)
+            and data.get("status") in {"pending", "paid", "needs_review"}
+            and unique
+            and _rial(data.get("base_amount", payment.amount * 10)) == payment.amount * 10
+            and str(data.get("merchant_order_id", payment.id)) == str(payment.id)
+        ):
+            raise PaymentError("gateway_error")
+        return Checkout(
+            provider_ref=token,
+            provider_amount=unique,
+            provider_currency="IRR",
+            redirect_url=_page(
+                data.get("payment_url"),
+                {"bezanbecard.ir", "www.bezanbecard.ir", "api.bezanbecard.ir", "pay.bezanbecard.ir"},
+            ),
+        )
+
+
 GATEWAYS: dict[str, Gateway] = {
     gateway.name: gateway
     for gateway in (

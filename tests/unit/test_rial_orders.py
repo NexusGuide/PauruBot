@@ -1,0 +1,50 @@
+import json
+
+import httpx
+import pytest
+
+from paurubot.config import get_settings
+from paurubot.db.models import Payment
+from paurubot.payments.base import PaymentError
+from paurubot.payments.providers import gateways as gw
+
+BBC = {"bbc_enabled": True, "bbc_api_key": "test-key"}
+ORDER = {
+    "order_id": "42",
+    "merchant_order_id": "7",
+    "status": "pending",
+    "payment_token": "example-token",
+    "base_amount": 100000,
+    "unique_amount": 100123,
+    "payment_url": "https://bezanbecard.ir/pay/42",
+}
+
+
+@pytest.fixture(autouse=True)
+def public(monkeypatch):
+    monkeypatch.setattr(get_settings(), "public_url", "https://bot.example.org")
+
+
+def payment():
+    return Payment(
+        id=7,
+        shop_id=1,
+        amount=10000,
+        provider_amount=100123,
+        provider_currency="IRR",
+        provider_ref="example-token",
+    )
+
+
+async def test_create():
+    def reply(req):
+        assert req.headers["Idempotency-Key"] == "bbc-1-7"
+        data = json.loads(req.content)
+        assert data["amount"] == 100000 and data["callback_url"].endswith("/bbc?pid=7")
+        return httpx.Response(201, json=ORDER)
+
+    provider = gw.BezanBeCard(httpx.MockTransport(reply))
+    assert not await provider.enabled({})
+    assert (await provider.create(payment(), BBC)).provider_amount == 100123
+    with pytest.raises(PaymentError):
+        await provider.create(Payment(amount=999), BBC)
