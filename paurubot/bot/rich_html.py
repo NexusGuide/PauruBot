@@ -1,3 +1,4 @@
+from html import unescape
 from html.parser import HTMLParser
 from urllib.parse import urlsplit
 
@@ -5,6 +6,7 @@ from aiogram.types import (
     InputRichBlockBlockQuotation,
     InputRichBlockExpandableBlockQuotation,
     InputRichBlockParagraph,
+    InputRichBlockPreformatted,
     InputRichBlockUnion,
     InputRichMessage,
     RichTextBold,
@@ -115,6 +117,14 @@ def paragraphs(text: str, rtl: bool) -> InputRichMessage:
     blocks: list[InputRichBlockUnion] = []
     try:
         for line in text.split("\n\n"):
+            if line.startswith("<pre>") and line.endswith("</pre>"):
+                raw = line[5:-6]
+                if raw.startswith("<code>") and raw.endswith("</code>"):
+                    raw = raw[6:-7]
+                if not raw or "<" in raw:
+                    raise ValueError
+                blocks.append(InputRichBlockPreformatted(text=unescape(raw)))
+                continue
             quote = line.startswith("<blockquote>") and line.endswith("</blockquote>")
             expandable = line.startswith("<blockquote expandable>") and line.endswith("</blockquote>")
             if quote or expandable:

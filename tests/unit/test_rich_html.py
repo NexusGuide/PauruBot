@@ -90,3 +90,12 @@ def test_quotes() -> None:
     assert msg.blocks and isinstance(msg.blocks[0], InputRichBlockBlockQuotation)
     assert isinstance(msg.blocks[1], InputRichBlockExpandableBlockQuotation)
     assert paragraphs("<blockquote>ناقص", True).html
+
+
+def test_pre() -> None:
+    from aiogram.types import InputRichBlockPreformatted
+
+    data = paragraphs("<pre><code>  one\n  &lt;two&gt;</code></pre>", False)
+    assert data.blocks and isinstance(data.blocks[0], InputRichBlockPreformatted)
+    assert data.blocks[0].text == "  one\n  <two>"
+    assert paragraphs("<pre><b>x</b></pre>", False).html
