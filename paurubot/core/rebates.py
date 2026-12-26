@@ -75,3 +75,23 @@ async def award(db: AsyncSession, order: Order, cfg: dict[str, Any]) -> None:
     await wallet.reward(
         db, order.shop_id, customer.id, amount, key=key, memo=f"Cashback · {order.kind.value} #{order.id}"
     )
+
+
+async def history(db: AsyncSession, customer: Customer, before: int = 0) -> list[tuple[int, int, str]]:
+    from paurubot.db.models import LedgerAccount, LedgerEntry
+
+    stmt = (
+        select(LedgerEntry.id, LedgerEntry.amount, LedgerJournal.idempotency_key)
+        .join(LedgerJournal, LedgerJournal.id == LedgerEntry.journal_id)
+        .join(LedgerAccount, LedgerAccount.id == LedgerEntry.account_id)
+        .where(
+            LedgerAccount.shop_id == customer.shop_id,
+            LedgerAccount.customer_id == customer.id,
+            LedgerJournal.shop_id == customer.shop_id,
+            LedgerJournal.idempotency_key.endswith(":cashback")
+            | LedgerJournal.idempotency_key.endswith(":cashback:reverse"),
+        )
+    )
+    if before:
+        stmt = stmt.where(LedgerEntry.id < before)
+    return [(i, n, k) for i, n, k in await db.execute(stmt.order_by(LedgerEntry.id.desc()).limit(11))]

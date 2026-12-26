@@ -4,6 +4,7 @@ import logging
 from typing import Any
 
 from aiogram import Bot, F, Router
+from aiogram.filters import Command, CommandObject
 from aiogram.fsm.context import FSMContext
 from aiogram.types import CallbackQuery, LabeledPrice, Message, PreCheckoutQuery
 from sqlalchemy import select
@@ -792,3 +793,26 @@ async def account_phone(call: CallbackQuery, t: Texts) -> None:
     await call.answer()
     if isinstance(call.message, Message) and call.message.chat.type == "private":
         await call.message.answer(t("fx_acct_phone_verify"), reply_markup=keyboards.share_phone(t))
+
+
+@router.message(Command("cashback"), F.chat.type == "private")
+async def cashback_history(
+    message: Message, session: AsyncSession, customer: Customer, t: Texts, command: CommandObject
+) -> None:
+    from paurubot.core.rebates import history
+
+    arg = (command.args or "0").strip()
+    if not arg.isdecimal() or len(arg) > 18:
+        await message.answer("/cashback")
+        return
+    rows = await history(session, customer, int(arg))
+    lines = [t("ui_cashback_in_toman")]
+    if not rows:
+        lines.append(t("ui_no_entries"))
+    for _, amount, key in rows[:10]:
+        source, identity, *_ = key.split(":")
+        label = t("ui_order") if source == "order" else t("ui_top_up")
+        lines.append(f"{label} #{identity} · {amount:+,}")
+    if len(rows) > 10:
+        lines.append(f"/cashback {rows[9][0]}")
+    await message.answer("\n".join(lines), parse_mode=None)
