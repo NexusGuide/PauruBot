@@ -8,11 +8,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from paurubot.audit.log import Actor, record
 from paurubot.db.models import AuditLog, Shop, TrustChannel
+from paurubot.i18n import catalog
 
 from . import Post, number
 
 RIGHT = "can_invite_users"
-HELP = ("شناسه پست سپس link یا stats", "Post ID then link or stats")
+HELP = (catalog("fa")["post_members0"], catalog("en")["post_members0"])
 
 
 def digest(url: str) -> str:
@@ -31,7 +32,7 @@ async def run(ctx: Post, args: str) -> str:
                 AuditLog.after["mid"].as_string() == str(mid),
             )
         )
-        return ctx.tr("عضو یکتای جذب‌شده", "Unique members joined") + f" · {count}"
+        return ctx.tr(catalog("fa")["post_members1"], catalog("en")["post_members1"]) + f" · {count}"
     if mode != "link":
         raise ValueError
     invite = await ctx.bot.create_chat_invite_link(ctx.chat, name=f"post-{mid}")
