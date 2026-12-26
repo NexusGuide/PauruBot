@@ -2229,6 +2229,8 @@
   "setting_trial_daily_quota": "Daily trial limit",
   "setting_trial_daily_quota_hint": "0 means no limit.",
   "setting_trial_days": "Trial days",
+  "setting_trial_owner_unlimited": "Unlimited trials for primary owners",
+  "setting_trial_owner_unlimited_hint": "Configured server owners may repeat trials without daily limits. Panel availability and capacity still apply.",
   "setting_trial_enabled": "Free trial on",
   "setting_trial_gb": "Trial data (GB)",
   "setting_trial_generation": "Trial round",
