@@ -9,11 +9,15 @@ from aiogram.types import (
     RichTextMarked,
     RichTextSpoiler,
     RichTextStrikethrough,
+    RichTextSubscript,
+    RichTextSuperscript,
     RichTextUnderline,
     RichTextUnion,
 )
 
 STYLES = {
+    "sub": RichTextSubscript,
+    "sup": RichTextSuperscript,
     "mark": RichTextMarked,
     "tg-spoiler": RichTextSpoiler,
     "s": RichTextStrikethrough,

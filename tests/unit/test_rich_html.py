@@ -50,3 +50,14 @@ def test_highlight() -> None:
     data = paragraphs("<b><mark>سلام</mark></b>", True)
     assert data.blocks and data.is_rtl
     assert data.blocks[0].text[0].text == types.RichTextMarked(text="سلام")
+
+
+def test_indices() -> None:
+    from aiogram import types
+
+    data = paragraphs("<b><sub>سلام</sub></b>", True)
+    assert data.blocks and data.is_rtl
+    assert data.blocks[0].text[0].text == types.RichTextSubscript(text="سلام")
+    data = paragraphs("<b><sup>سلام</sup></b>", True)
+    assert data.blocks and data.is_rtl
+    assert data.blocks[0].text[0].text == types.RichTextSuperscript(text="سلام")
