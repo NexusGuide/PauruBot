@@ -74,12 +74,12 @@ async def evaluate_alerts(
         and previous == ServiceStatus.ACTIVE
         and cfg.get("emergency_enabled")
         and cfg.get("emergency_auto")
-        and not cfg.get("emergency_price")
     ):
         from paurubot.core import emergency
 
         await session.flush()
         await emergency.claim(session, service.shop_id, service.customer_id, service.id, automatic=True)
+        sent.pop("emergency_consent", None)
 
     def once(kind: str, marker: str, payload: dict[str, object]) -> None:
         if sent.get(kind) == marker:

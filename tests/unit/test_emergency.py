@@ -187,3 +187,26 @@ async def test_emergency_additional_panels(session):
     ]:
         s, c = await _pack_service(session, kind, **options)
         assert bool(await emergency.claim(session, c.shop_id, c.id, s.id)) == bool(options)
+
+
+async def test_auto_emergency_consent(session):
+    from paurubot.db.models import PanelKind
+    from paurubot.ledger import wallet
+    from paurubot.ledger.accounts import wallet_balance
+
+    s, c = await _pack_service(session, PanelKind.MARZBAN)
+    await settings.set_many(session, c.shop_id, {"emergency_auto": True, "emergency_price": 50})
+    await wallet.topup(session, c.shop_id, c.id, 100, provider="test", payment_id=901)
+    assert not await emergency.claim(session, c.shop_id, c.id, s.id, automatic=True)
+    s.status = ServiceStatus.ACTIVE
+    await session.flush()
+    assert not await emergency.consent(session, c, s.id, [51, 1, 24])
+    assert await emergency.consent(session, c, s.id, [50, 1, 24])
+    assert await emergency.consent(session, c, s.id, [])
+    assert "emergency_consent" not in s.alerts_sent
+    assert await emergency.consent(session, c, s.id, [50, 1, 24])
+    s.status = ServiceStatus.LIMITED
+    await session.flush()
+    assert await emergency.claim(session, c.shop_id, c.id, s.id, automatic=True)
+    assert await wallet_balance(session, c.shop_id, c.id) == 50
+    assert "emergency_consent" not in s.alerts_sent
