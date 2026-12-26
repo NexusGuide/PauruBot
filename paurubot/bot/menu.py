@@ -265,7 +265,9 @@ def main_menu(
         return ReplyKeyboardRemove()
     if cfg.get("keyboard_restart"):
         rows.append([KeyboardButton(text="/start")])
-    return ReplyKeyboardMarkup(keyboard=rows, resize_keyboard=True, is_persistent=bool(cfg.get("keyboard_persistent")))
+    return ReplyKeyboardMarkup(
+        keyboard=rows, resize_keyboard=True, is_persistent=bool(cfg.get("keyboard_persistent"))
+    )
 
 
 def validate_help(value: Any) -> list[dict[str, str]]:

@@ -453,3 +453,19 @@ def test_restart_is_opt_in() -> None:
         kb = main_menu(FA, {"keyboard_restart": enabled}, is_staff=False)
         assert isinstance(kb, ReplyKeyboardMarkup)
         assert (kb.keyboard[-1][0].text == "/start") == enabled
+
+
+async def test_pick_reaction(session, env) -> None:  # type: ignore[no-untyped-def]
+    from aiogram.methods import EditMessageText
+
+    send = env["send"]
+    await send(message_update(OWNER, "/start"))
+    await send(callback_update(OWNER, Admin(section="look", action="pick_reaction").pack()))
+    buttons = env["fake"].buttons(env["fake"].last(EditMessageText))
+    data = next(d for text, d in buttons if "🔥" in text)
+    assert data
+    await send(callback_update(OWNER, data))
+    assert (await shop_settings.load(session, env["shop"].id, fresh=True))["start_reaction"] == "🔥"
+    for i, expected in [(-1, "🔥"), (0, "")]:
+        await send(callback_update(OWNER, Admin(section="look", action="set_reaction", id=i).pack()))
+        assert (await shop_settings.load(session, env["shop"].id, fresh=True))["start_reaction"] == expected

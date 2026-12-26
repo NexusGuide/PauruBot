@@ -14,6 +14,9 @@ EFFECTS = {
 }
 
 
+REACTIONS = (*EFFECTS, "😍", "👏", "😁", "🤩", "💯", "⚡")
+
+
 def emoji_media(message: Message) -> dict[str, str] | None:
     sticker = message.sticker
     if sticker and sticker.custom_emoji_id and sticker.emoji:

@@ -586,7 +586,21 @@ def _check(key: str, value: Any) -> None:
         return
     if key == "start_effect" and value not in ("", "🔥", "👍", "👎", "❤️", "🎉", "💩"):
         raise SettingError("start_effect_invalid")
-    if key == "start_reaction" and value not in ("", "🔥", "👍", "👎", "❤️", "🎉", "💩", "😍", "👏", "😁", "🤩", "💯", "⚡"):
+    if key == "start_reaction" and value not in (
+        "",
+        "🔥",
+        "👍",
+        "👎",
+        "❤️",
+        "🎉",
+        "💩",
+        "😍",
+        "👏",
+        "😁",
+        "🤩",
+        "💯",
+        "⚡",
+    ):
         raise SettingError("start_reaction_invalid")
     if key == "bulk_buy_tiers" and not all(
         isinstance(tier, dict)

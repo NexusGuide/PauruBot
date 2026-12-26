@@ -2001,6 +2001,10 @@ def _look_kb(t: Texts, cfg: dict[str, Any]) -> InlineKeyboardMarkup:
             kb.button(
                 text=t(f"preview_{target}"), callback_data=Admin(section="look", action=f"{target}_preview")
             )
+    kb.button(
+        text=t("choose_reaction") + " · " + (cfg.get("start_reaction") or t("adm_off")),
+        callback_data=Admin(section="look", action="pick_reaction"),
+    )
     kb.button(text=t("adm_look_menu"), callback_data=Admin(section="look", action="menu"))
     kb.button(text=t("btn_back"), callback_data=Admin(section="home"))
     kb.adjust(1, 2, 2, 2, 1, 1)
@@ -2038,6 +2042,31 @@ async def look(
 ) -> None:
     cfg = await shop_settings.load(session, shop.id, fresh=True)
     action = callback_data.action
+    from paurubot.bot.welcome import REACTIONS
+
+    choices = {"reaction": ("", *REACTIONS)}
+    for kind, options in choices.items():
+        key = "start_" + kind
+        if action == "pick_" + kind:
+            kb = InlineKeyboardBuilder()
+            for index, emoji in enumerate(options):
+                mark = "✓ " if cfg.get(key, "") == emoji else ""
+                kb.button(
+                    text=mark + (emoji or t("adm_off")),
+                    callback_data=Admin(section="look", action="set_" + kind, id=index),
+                )
+            kb.button(text=t("btn_back"), callback_data=Admin(section="look"))
+            kb.adjust(1, *([3] * ((len(options) - 1) // 3)), 1)
+            await call.answer()
+            await show(call, t(f"choose_{kind}"), kb.as_markup())
+            return
+        if action == "set_" + kind:
+            if not 0 <= callback_data.id < len(options):
+                await call.answer(t("preview_stale"), show_alert=True)
+                return
+            await _save_look(session, shop, staff, {key: options[callback_data.id]})
+            cfg = await shop_settings.load(session, shop.id, fresh=True)
+            break
     if action in ("start_preview", "banner_preview") and isinstance(call.message, Message):
         from paurubot.bot.routers.start import send_start_media
 
