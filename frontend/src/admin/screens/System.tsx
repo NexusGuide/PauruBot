@@ -491,11 +491,12 @@ function SettingControl({
     item.key === "catalog_discount_draw_plans" ||
     item.key === "catalog_discount_category_ids" ||
     item.key === "service_import_panel_ids" ||
+    item.key === "staff_self_plans" ||
     item.key === "emergency_plans" ||
     item.key === "pause_plans" ||
     item.key === "trial_panel_ids"
   ) {
-    const source = (item.key === "catalog_discount_draw_plans" || item.key === "emergency_plans" || item.key === "pause_plans") ? "plans" : item.key === "catalog_discount_category_ids" ? "categories" : "panels";
+    const source = (item.key === "staff_self_plans" || item.key === "catalog_discount_draw_plans" || item.key === "emergency_plans" || item.key === "pause_plans") ? "plans" : item.key === "catalog_discount_category_ids" ? "categories" : "panels";
     return <Field label={label} hint={hint}>{() => <IdPicker source={source} value={Array.isArray(value) ? (value as number[]) : []} onChange={onChange} />}</Field>;
   }
   if (item.key === "wallet_topup_presets") {

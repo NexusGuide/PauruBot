@@ -42,6 +42,8 @@ async def issue(db: AsyncSession, shop: Shop, c: Customer, telegram_id: int, pid
     if not staff or not allowed(staff):
         return None
     cfg = await settings.load(db, shop.id)
+    if cfg["staff_self_plans"] and pid not in cfg["staff_self_plans"]:
+        return None
     if not cfg.get("staff_self_enabled"):
         return None
     if not await db.scalar(
@@ -123,7 +125,12 @@ async def request(
     pid = int(args[0])
     if args[1:] != ["confirm"]:
         plan = await catalog.get_plan(session, shop.id, pid, customer)
-        if plan and await settings.get(session, shop.id, "staff_self_enabled"):
+        cfg = await settings.load(session, shop.id)
+        if (
+            plan
+            and cfg["staff_self_enabled"]
+            and (not cfg["staff_self_plans"] or pid in cfg["staff_self_plans"])
+        ):
             await message.answer(t("staff_self_ask", pid=pid, title=esc(plan.title)))
         else:
             await message.answer(t("staff_self_no"))

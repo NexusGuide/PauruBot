@@ -27,6 +27,7 @@ SPECS: dict[str, Spec] = {
     # general
     "admission_enabled": Spec(bool, False, "general"),
     "staff_self_enabled": Spec(bool, False, "general"),
+    "staff_self_plans": Spec(list, [], "general"),
     "bot_enabled": Spec(bool, True, "general"),
     "languages": Spec(list, ["fa", "en"], "general"),
     "require_phone": Spec(bool, False, "general"),
@@ -646,6 +647,8 @@ def _check(key: str, value: Any) -> None:
         raise SettingError("emergency_price_invalid")
     if key == "emergency_ttl" and not 1 <= value <= 168:
         raise SettingError("emergency_ttl_invalid")
+    if key == "staff_self_plans" and not all(type(v) is int and v > 0 for v in value):
+        raise SettingError("staff_self_plans_invalid")
     if key == "delete_warn_days" and not 0 <= value <= 30:
         raise SettingError("delete_warn_days_invalid")
     if key == "warn_time_percent" and not 0 <= value <= 99:

@@ -1925,6 +1925,8 @@
   "setting_admission_enabled_hint": "مدیر با /admissions صف را می‌بیند. شامل مشتریان قبلی نمی‌شود.",
   "setting_staff_self_enabled": "سرویس شخصی رایگان مدیر",
   "setting_staff_self_enabled_hint": "دستور /staffservice برای مالک و مدیر مجاز. پیش‌فرض یک بار در ماه.",
+  "setting_staff_self_plans": "پلن‌های مجاز سرویس شخصی",
+  "setting_staff_self_plans_hint": "خالی یعنی همه پلن‌های مستقیم پنل",
   "setting_bot_enabled": "ربات روشن است",
   "setting_bot_enabled_hint": "خاموش باشد، کاربران فقط پیام «در حال به‌روزرسانی» می‌گیرند و مینی‌اپ هم بسته است. همکاران (از جمله خود شما) ربات را عادی می‌بینند تا بتوانند کار کنند؛ برای امتحان از یک اکانت عادی پیام بدهید. ممکن است تا ۱۵ ثانیه طول بکشد.",
   "setting_branded_sub_links": "لینک اشتراک با دامنه‌ی خودت",

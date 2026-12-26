@@ -370,6 +370,9 @@ async def test_personal_staff_service(session, fakes, monkeypatch):
     await settings.set_many(session, shop.id, {"staff_self_enabled": True})
     assert not await staff_self.issue(session, shop, c, c.telegram_id + 1, plan.id)
     before = await wallet_balance(session, shop.id, c.id)
+    await settings.set_many(session, shop.id, {"staff_self_plans": [plan.id + 1]})
+    assert not await staff_self.issue(*args)
+    await settings.set_many(session, shop.id, {"staff_self_plans": [plan.id]})
     order = await staff_self.issue(*args)
     assert order and order.amount == 0 and order.customer_id == c.id
     assert not await staff_self.issue(*args)
