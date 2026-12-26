@@ -75,3 +75,11 @@ async def test_section_preview(session, env) -> None:  # type: ignore[no-untyped
     i = ux.MEDIA_SECTIONS.index("wallet")
     await send(callback_update(OWNER, Admin(section="decor", action="play", id=i).pack()))
     assert fake.last(SendPhoto).photo == "wallet-photo"
+
+    from aiogram.methods import EditMessageText
+
+    await send(callback_update(OWNER, Admin(section="decor", action="remove", id=i).pack()))
+    confirm = next(d for _, d in fake.buttons(fake.last(EditMessageText)) if d and "confirm" in d)
+    assert await ux.get_section_media(session, env["shop"].id, "wallet")
+    await send(callback_update(OWNER, confirm))
+    assert not await ux.get_section_media(session, env["shop"].id, "wallet")
