@@ -450,7 +450,9 @@ async def restore_cmd(args: argparse.Namespace) -> int:
 
 def _import_args(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("file", help="MySQL dump (.sql) or SQLite database of the old bot")
-    parser.add_argument("--source", choices=["mirza", "faoxima", "wizwiz"], help="detected when omitted")
+    parser.add_argument(
+        "--source", choices=["mirza", "faoxima", "wizwiz", "ddbot"], help="detected when omitted"
+    )
     parser.add_argument(
         "--map",
         action="append",

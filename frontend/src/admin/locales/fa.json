@@ -1296,6 +1296,7 @@
   "migration_skip_panel": "منتقل نشه",
   "migration_source_faoxima": "فائوکسیما",
   "migration_source_mirza": "میرزا یا فائوکسیما",
+  "migration_source_ddbot": "DDBot",
   "migration_source_wizwiz": "ویزویز",
   "migration_started": "انتقال شروع شد",
   "migration_upload": "فایل دیتابیس ربات قبلی",

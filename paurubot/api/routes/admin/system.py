@@ -1818,7 +1818,7 @@ async def migration_upload(ctx: Owner, db: DB, file: UploadFile = File(...)) -> 
 
 class MigrationRunBody(BaseModel):
     token: str = Field(pattern=r"^[a-f0-9]{24}$")
-    source: Literal["mirza", "faoxima", "wizwiz"] | None = None
+    source: Literal["mirza", "faoxima", "wizwiz", "ddbot"] | None = None
     panel_map: dict[str, int] = Field(default_factory=dict)
     dry_run: bool = True
 

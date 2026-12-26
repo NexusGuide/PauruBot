@@ -1296,6 +1296,7 @@
   "migration_skip_panel": "Don't move",
   "migration_source_faoxima": "Faoxima",
   "migration_source_mirza": "MirzaBot or Faoxima",
+  "migration_source_ddbot": "DDBot",
   "migration_source_wizwiz": "WizWiz",
   "migration_started": "Move started",
   "migration_upload": "Old bot's database file",
