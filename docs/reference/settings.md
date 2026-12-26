@@ -71,6 +71,8 @@ Each shop's settings, changed in the admin panel under Settings (appearance ones
 | `referral_enabled` | bool | true | Referrals on |
 | `referral_required` | bool | false | Invitation only (inviter required). A newcomer must come through a customer's invite link or send their invite code. Customers who bought before, and staff, are exempt |
 | `referral_percent` | int | 10 | Reward percent. Of the referred person's first purchase |
+| `referral_separate` | bool | false | Separate referral income. New rewards for regular customers go to a separate account |
+| `referral_min_payout` | int | 0 | Minimum referral payout (Toman). Applies to card withdrawals. Zero disables the floor |
 | `referral_min_order` | int | 0 | Smallest first order that earns a referral reward (Toman) |
 | `referral_daily_max` | int | 0 | Referral rewards per inviter per day. Stops reward farming with fake accounts; 0 means no limit |
 | `referral_monthly_max` | int | 0 | Referral rewards per inviter per 30 days. 0 means no limit |

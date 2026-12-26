@@ -5,6 +5,7 @@ from typing import Any
 
 from aiogram import Bot, F, Router
 from aiogram.filters import Command, CommandObject
+from aiogram.filters import Command
 from aiogram.fsm.context import FSMContext
 from aiogram.types import CallbackQuery, LabeledPrice, Message, PreCheckoutQuery
 from sqlalchemy import select
@@ -41,6 +42,16 @@ async def wallet_text(session: AsyncSession, customer: Customer, t: Texts) -> st
     balance = await wallet_balance(session, customer.shop_id, customer.id)
     text = t("wallet_home", balance=money(balance), id=customer.telegram_id)
     cfg = await shop_settings.load(session, customer.shop_id)
+    from paurubot.ledger.invites import summary
+
+    available, pending, paid = await summary(session, customer)
+    if (cfg.get("referral_separate") and not customer.is_reseller) or available or pending or paid:
+        text += "\n" + t(
+            "invite_balances", available=money(available), pending=money(pending), paid=money(paid)
+        )
+        from paurubot.ledger.invites import minimum
+
+        text += "\n" + t("invite_minimum", amount=money(await minimum(session, customer.shop_id)))
     tiers = cfg.get("loyalty_tiers") or []
     if cfg.get("loyalty_enabled") and tiers and not customer.is_reseller:
         score = customer.club_points if cfg.get("club_tiers") else customer.total_spent
@@ -56,6 +67,52 @@ async def wallet_text(session: AsyncSession, customer: Customer, t: Texts) -> st
                 amount=money(left),
             )
     return text
+
+
+@router.message(Command("invitecard"), F.chat.type == "private")
+async def invite_card(message: Message, session: AsyncSession, customer: Customer, t: Texts) -> None:
+    from paurubot.db.models import VerifiedCard
+    from paurubot.ledger.invites import request_card
+    from paurubot.ledger.posting import LedgerError
+
+    args = (message.text or "").split()
+    if len(args) != 3:
+        cards = await session.scalars(
+            select(VerifiedCard)
+            .where(
+                VerifiedCard.customer_id == customer.id,
+                VerifiedCard.shop_id == customer.shop_id,
+                VerifiedCard.status == "approved",
+            )
+            .order_by(VerifiedCard.id.desc())
+            .limit(30)
+        )
+        await message.answer(
+            t("invite_card_help") + "\n" + "\n".join(f"{i.id} · {esc(i.masked)}" for i in cards)
+        )
+        return
+    try:
+        jid = await request_card(session, customer, int(args[1]), int(args[2]), message.message_id)
+    except (ValueError, LedgerError):
+        await message.answer(t("invite_failed"))
+        return
+    await session.commit()
+    await message.answer(t("invite_recorded", number=jid))
+
+
+@router.message(Command("invitewallet"), F.chat.type == "private")
+async def invite_wallet(message: Message, session: AsyncSession, customer: Customer, t: Texts) -> None:
+    from paurubot.ledger.invites import convert
+    from paurubot.ledger.posting import LedgerError
+
+    try:
+        _, value = (message.text or "").split()
+        await convert(session, customer, int(value), message.message_id)
+    except (ValueError, LedgerError):
+        await message.answer(t("invite_wallet_help"))
+        return
+    await session.commit()
+    await message.answer(await wallet_text(session, customer, t))
 
 
 @router.message(Btn("btn_wallet"))

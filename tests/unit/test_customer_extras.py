@@ -93,3 +93,86 @@ async def test_referral_minimum_and_daily_cap(session, shop) -> None:  # type: i
     inviter.is_banned = True
     await shop_settings.set_many(session, shop.id, {"referral_daily_max": 0})
     assert await reward_referrer(session, await _order(session, shop, second, 100_000)) == 0
+
+
+async def _earned(session, shop):
+    await shop_settings.set_many(
+        session, shop.id, {"referral_percent": 10, "referral_separate": True, "referral_daily_max": 1}
+    )
+    inviter = await factories.customer(session, shop)
+    for expected in (10000, 0):
+        buyer = await factories.customer(session, shop)
+        buyer.referrer_id = inviter.id
+        await session.flush()
+        assert await reward_referrer(session, await _order(session, shop, buyer, 100000)) == expected
+    return inviter
+
+
+async def test_separate_invite_income(session, shop):
+    from paurubot.ledger.invites import income
+
+    c = await _earned(session, shop)
+    assert await wallet_balance(session, shop.id, c.id) == 0
+    assert (await income(session, shop.id, c.id)).balance == 10000
+
+
+async def test_invite_floor(session, shop):
+    from paurubot.ledger.invites import minimum
+
+    await shop_settings.set_many(session, shop.id, {"referral_min_payout": 60000})
+    assert await minimum(session, shop.id) == 60000
+
+
+async def _card(session, c):
+    from paurubot.db.models import VerifiedCard
+
+    card = VerifiedCard(
+        shop_id=c.shop_id, customer_id=c.id, last4="8765", masked="****8765", digest="test", status="approved"
+    )
+    session.add(card)
+    await session.flush()
+    return card.id
+
+
+async def test_invite_request(session, shop):
+    from paurubot.ledger.invites import LedgerError, request_card
+
+    c = await _earned(session, shop)
+    card = await _card(session, c)
+    jid = await request_card(session, c, 7000, card, 18)
+    assert await request_card(session, c, 7000, card, 18) == jid
+    with pytest.raises(LedgerError):
+        await request_card(session, c, 7000, card, 19)
+    with pytest.raises(LedgerError):
+        await request_card(session, await factories.customer(session, shop), 1000, card, 21)
+
+
+async def test_convert_invites(session, shop):
+    from paurubot.ledger.invites import convert
+
+    c = await _earned(session, shop)
+    for _ in range(2):
+        await convert(session, c, 3000, 9)
+    assert await wallet_balance(session, shop.id, c.id) == 3000
+
+
+async def test_invite_summary(session, shop):
+    from paurubot.ledger.invites import request_card, summary
+
+    c = await _earned(session, shop)
+    await request_card(session, c, 6000, await _card(session, c), 11)
+    assert await summary(session, c) == (4000, 6000, 0)
+
+
+@pytest.mark.parametrize("paid", [True, False])
+async def test_invite_settle(session, shop, paid):
+    from paurubot.ledger.invites import LedgerError, request_card, settle, summary
+
+    c = await _earned(session, shop)
+    jid = await request_card(session, c, 6000, await _card(session, c), 12)
+    with pytest.raises(LedgerError):
+        await settle(session, shop.id + 1, jid, 12, paid)
+    await settle(session, shop.id, jid, 12, paid)
+    assert await summary(session, c) == ((4000, 0, 6000) if paid else (10000, 0, 0))
+    with pytest.raises(LedgerError):
+        await settle(session, shop.id, jid, 12, not paid)

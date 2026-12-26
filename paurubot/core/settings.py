@@ -83,6 +83,8 @@ SPECS: dict[str, Spec] = {
     "referral_percent": Spec(int, 10, "growth"),
     "rebate_min_days": Spec(int, 0, "loyalty"),
     "sale_gift_min": Spec(int, 0, "loyalty"),
+    "referral_separate": Spec(bool, False, "growth"),
+    "referral_min_payout": Spec(int, 0, "growth"),
     "referral_min_order": Spec(int, 0, "growth"),
     "rebate_max_days": Spec(int, 0, "loyalty"),
     "sale_gift_renew": Spec(bool, False, "loyalty"),

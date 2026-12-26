@@ -8,6 +8,7 @@ import secrets
 from typing import Any
 
 from aiogram import F, Router
+from aiogram.filters import Command
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
 from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, Message
@@ -608,3 +609,28 @@ async def number_input(
         await message.answer(t("adm_f_invalid_or_not_ready"))
         return
     await preview(message, key, value, cfg, shop, t, state)
+
+
+@router.message(Command("invitepayouts"), F.chat.type == "private", StaffOnly("wallet.adjust"))
+async def invite_payouts(message: Message, session: AsyncSession, shop: ShopRow, t: Texts) -> None:
+    from paurubot.ledger.invites import pending_query, settle
+    from paurubot.ledger.posting import LedgerError
+
+    args = (message.text or "").split()
+    if len(args) == 4 and args[1] in ("paid", "return") and args[3] == "confirm":
+        try:
+            await settle(session, shop.id, int(args[2]), message.chat.id, args[1] == "paid")
+        except (ValueError, LedgerError):
+            await message.answer(t("invite_not_pending"))
+            return
+        await session.commit()
+        await message.answer(t("invite_done"))
+        return
+    rows = (await session.execute(pending_query(shop.id).limit(20))).all()
+    await message.answer(
+        t("invite_payout_help")
+        + "\n"
+        + "\n".join(
+            f"#{j.id} · {h.code.split(':')[1]} · {esc(j.memo or '')} · {money(h.balance)}" for j, h in rows
+        )
+    )
