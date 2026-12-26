@@ -74,3 +74,10 @@ def test_links() -> None:
     assert data.blocks and data.blocks[0].text[0].url == "https://example.org/?a=1&b=2"
     assert data.blocks[0].text[0].text.text == "پیوند"
     assert paragraphs('<a href="tg://user?id=1">user</a>', False).html
+
+
+def test_emoji() -> None:
+    data = paragraphs('<tg-emoji emoji-id="1234">🔥</tg-emoji>', True)
+    assert data.blocks and data.blocks[0].text[0].custom_emoji_id == "1234"
+    assert data.blocks[0].text[0].alternative_text == "🔥"
+    assert paragraphs('<tg-emoji emoji-id="bad">🔥</tg-emoji>', False).html

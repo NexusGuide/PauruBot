@@ -6,6 +6,7 @@ from aiogram.types import (
     InputRichMessage,
     RichTextBold,
     RichTextCode,
+    RichTextCustomEmoji,
     RichTextItalic,
     RichTextMarked,
     RichTextSpoiler,
@@ -41,8 +42,20 @@ class Paragraphs(HTMLParser):
         self.parts: list[RichTextUnion] = []
         self.tags: list[str] = []
         self.url = ""
+        self.emoji_id = ""
+        self.emoji_seen = False
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if "tg-emoji" in self.tags:
+            raise ValueError
+        if tag == "tg-emoji" and len(attrs) == 1 and attrs[0][0] == "emoji-id":
+            value = attrs[0][1] or ""
+            if not value.isascii() or not value.isdecimal() or len(self.tags) >= 8:
+                raise ValueError
+            self.emoji_id = value
+            self.emoji_seen = False
+            self.tags.append(tag)
+            return
         if tag == "a" and len(attrs) == 1 and attrs[0][0] == "href":
             url = attrs[0][1] or ""
             link = urlsplit(url)
@@ -74,12 +87,20 @@ class Paragraphs(HTMLParser):
         self.handle_starttag(tag, attrs)
 
     def handle_endtag(self, tag: str) -> None:
+        if tag == "tg-emoji" and not self.emoji_seen:
+            raise ValueError
         if not self.tags or self.tags.pop() != tag:
             raise ValueError
 
     def handle_data(self, data: str) -> None:
         part: RichTextUnion = data
         for tag in reversed(self.tags):
+            if tag == "tg-emoji":
+                if self.emoji_seen:
+                    raise ValueError
+                self.emoji_seen = True
+                part = RichTextCustomEmoji(custom_emoji_id=self.emoji_id, alternative_text=data)
+                continue
             if tag == "a":
                 part = RichTextUrl(url=self.url, text=part)
                 continue
