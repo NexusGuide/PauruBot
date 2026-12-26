@@ -555,7 +555,8 @@ def _check_guides(value: list[Any]) -> None:
             or not 0 < len(text.strip()) <= 3000
             or (media and not media.startswith("https://"))
             or (link and not link.startswith("https://"))
-            or guide.get("media_type", "photo") not in {"photo", "video", "", None}
+            or guide.get("media_type", "photo")
+            not in {"photo", "video", "animation", "document", "audio", "", None}
         ):
             raise SettingError("connection_guides_invalid")
 

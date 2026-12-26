@@ -140,7 +140,13 @@ async def guide(call: CallbackQuery, callback_data: Svc, t: Texts, cfg: dict[str
         if await render(call.message, False, text, markup, {"payload": payload}):
             return
     if media and len(text) <= 1024:
-        if kind == "video":
+        if kind == "document":
+            await call.message.answer_document(media, caption=text, reply_markup=markup)
+        elif kind == "audio":
+            await call.message.answer_audio(media, caption=text, reply_markup=markup)
+        elif kind == "animation":
+            await call.message.answer_animation(media, caption=text, reply_markup=markup)
+        elif kind == "video":
             await call.message.answer_video(media, caption=text, reply_markup=markup)
         else:
             await call.message.answer_photo(media, caption=text, reply_markup=markup)

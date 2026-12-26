@@ -109,7 +109,7 @@ export interface Guide {
   title: string;
   text: string;
   media_url?: string;
-  media_type?: "photo" | "video";
+  media_type?: "photo" | "video" | "audio" | "document" | "animation";
   link?: string;
 }
 
@@ -124,6 +124,9 @@ export function GuidesEditor({ items, onChange }: { items: Guide[]; onChange: (i
           <div className="flex gap-2">
             <Select aria-label={t("guide_media_type")} value={guide.media_type ?? "photo"} onChange={(e) => update(i, { media_type: e.target.value as Guide["media_type"] })}>
               <option value="photo">{t("guide_media_photo")}</option>
+              <option value="audio">{t("guide_media_audio")}</option>
+              <option value="document">{t("guide_media_document")}</option>
+              <option value="animation">{t("guide_media_animation")}</option>
               <option value="video">{t("guide_media_video")}</option>
             </Select>
             <Button small tone="ghost" icon="close" aria-label={t("remove")} onClick={() => onChange(items.filter((_, j) => j !== i))} />
