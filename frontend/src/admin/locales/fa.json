@@ -2140,6 +2140,8 @@
   "setting_referral_config_source_plan": "یکی از پلن‌ها",
   "setting_referral_daily_max": "حداکثر پاداش دعوت هر معرف در روز",
   "setting_referral_daily_max_hint": "جلوی پاداش‌گرفتن با حساب‌های جعلی را می‌گیرد؛ ۰ یعنی بدون سقف.",
+  "setting_inviter_coupon_percent": "درصد کوپن معرف پس از اولین خرید دوست",
+  "setting_inviter_coupon_percent_hint": "صفر خاموش، ۱ تا ۹۰ درصد. کد شخصی یک‌بارمصرف با اعتبار ۷ روز.",
   "setting_referral_enabled": "زیرمجموعه‌گیری فعال است",
   "setting_referral_every_purchase": "پاداش دعوت برای همهٔ خریدها",
   "setting_referral_every_purchase_hint": "خاموش: فقط اولین خرید دعوت‌شده به معرف پاداش می‌دهد.",

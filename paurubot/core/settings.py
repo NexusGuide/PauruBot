@@ -69,6 +69,7 @@ SPECS: dict[str, Spec] = {
     # Hide the trial button from the customer menu once they used the current round.
     "trial_hide_after_use": Spec(bool, False, "trial"),
     # referral (GRW-01)
+    "inviter_coupon_percent": Spec(int, 0, "growth"),
     "referral_enabled": Spec(bool, True, "growth"),
     # A newcomer must come with an inviter (a link or the inviter's code) before using the shop.
     "referral_required": Spec(bool, False, "growth"),

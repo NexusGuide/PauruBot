@@ -63,6 +63,7 @@ Each shop's settings, changed in the admin panel under Settings (appearance ones
 
 | Key | Type | Default | Meaning |
 |---|---|---|---|
+| `inviter_coupon_percent` | int | 0 | Inviter coupon after first purchase. 0 disables issuance. 1–90% off, one use per private code, valid for 7 days |
 | `referral_enabled` | bool | true | Referrals on |
 | `referral_required` | bool | false | Invitation only (inviter required). A newcomer must come through a customer's invite link or send their invite code. Customers who bought before, and staff, are exempt |
 | `referral_percent` | int | 10 | Reward percent. Of the referred person's first purchase |
