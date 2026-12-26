@@ -51,14 +51,14 @@ GATEWAYS = (
     "cubepay",
     "blupal",
     "variza",
-    "bbc",
-    "cardpay",
     "abangateway",
     "atlaspay",
     "zarinpal",
     "crypto",
     "stars",
     "aqayepardakht",
+    "bbc",
+    "cardpay",
 )
 FLAGS = tuple(f"{name}_enabled" for name in GATEWAYS)
 BOOLEANS = (
@@ -85,7 +85,8 @@ BOUNDS = {
     "trx_rate": (0, 10**12),
     "ton_rate": (0, 10**12),
 }
-KEYS = (*FLAGS, *BOOLEANS, *BOUNDS, "card_pick", "card_accounts")
+# Telegram messages already in circulation store numeric callback indices.
+KEYS = (*FLAGS[:14], *BOOLEANS, *BOUNDS, "card_pick", "card_accounts", *FLAGS[14:])
 CARD_KEYS = (
     "card_random_tail",
     "card_verify_enabled",
