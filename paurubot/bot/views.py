@@ -52,7 +52,7 @@ def service_card(t: Texts, service: Service, link: str | None = None, *, rich: b
     username = service.panel_username
     label = service.label or service.panel_username
     location = (
-        service.panel.location.title
+        t.location_name(service.panel.location.title)
         if service.panel and service.panel.location
         else (service.panel.name if service.panel else "-")
     )

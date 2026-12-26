@@ -43,6 +43,7 @@ from paurubot.core import (
     tickets,
     trials,
 )
+from paurubot.core.location_names import display as location_name
 from paurubot.db.base import utcnow
 from paurubot.db.models import (
     AccountPlan,
@@ -166,7 +167,9 @@ def _service_base(service: Service, cfg: dict[str, Any] | None = None) -> dict[s
         # When the data ran out (SEC-F15); the Mini App keys its "data used up" alert by it.
         "limited_at": _iso(service.limited_at),
         "subscription_url": customer_link(service, cfg) if cfg is not None else service.subscription_url,
-        "location": service.panel.location.title if service.panel and service.panel.location else None,
+        "location": location_name(service.panel.location.title, cfg)
+        if service.panel and service.panel.location
+        else None,
         "location_id": service.panel.location_id if service.panel else None,
         "plan_id": service.plan_id,
         "panel_id": service.panel_id,
@@ -373,7 +376,7 @@ async def me(ctx: WebApp) -> dict[str, Any]:
                 {
                     "id": p.id,
                     "name": p.name,
-                    "location": p.location.title if p.location else None,
+                    "location": location_name(p.location.title, cfg) if p.location else None,
                     "flag": p.location.flag if p.location else None,
                     **trials.panel_trial_limits(trial_rules, p),
                 }
@@ -516,7 +519,9 @@ async def catalog_view(ctx: WebApp) -> dict[str, Any]:
         )
     )
     return {
-        "locations": [{"id": loc.id, "title": loc.title, "flag": loc.flag} for loc in locations],
+        "locations": [
+            {"id": loc.id, "title": location_name(loc.title, ctx.cfg), "flag": loc.flag} for loc in locations
+        ],
         "categories": await _category_views(ctx, categories),
         "plans": [await _priced_view(ctx, p) for p in plans],
         "custom": _custom_offer(ctx),
@@ -1142,7 +1147,11 @@ async def service_groups(ctx: WebApp) -> dict[str, Any]:
     """How many services the customer has in each location (F-19); the list filters by `group`."""
     from paurubot.api import service_pages
 
-    return {"groups": await service_pages.groups(ctx.session, ctx.shop.id, ctx.customer.id)}
+    groups = await service_pages.groups(ctx.session, ctx.shop.id, ctx.customer.id)
+    for group in groups:
+        if isinstance(group["title"], str):
+            group["title"] = location_name(group["title"], ctx.cfg)
+    return {"groups": groups}
 
 
 @router.get("/services/{service_id}")
@@ -1306,7 +1315,10 @@ async def move_options(service_id: int, ctx: WebApp) -> dict[str, Any]:
     targets = await orders.move_targets(ctx.session, service)
     return {
         "price": int(ctx.cfg.get("move_price") or 0),
-        "targets": [{"location_id": loc.id, "title": loc.title, "flag": loc.flag} for loc, _panel in targets],
+        "targets": [
+            {"location_id": loc.id, "title": location_name(loc.title, ctx.cfg), "flag": loc.flag}
+            for loc, _panel in targets
+        ],
     }
 
 

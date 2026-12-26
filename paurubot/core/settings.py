@@ -309,6 +309,8 @@ SPECS: dict[str, Spec] = {
     "branded_sub_links": Spec(bool, True, "services"),
     "app_links": Spec(list, [], "services"),
     "move_enabled": Spec(bool, True, "services"),
+    "location_prefixes": Spec(str, "", "services"),
+    "location_show_prefix": Spec(bool, True, "services"),
     "move_price": Spec(int, 0, "services"),
     "self_delete_enabled": Spec(bool, False, "services"),
     "self_delete_refund_percent": Spec(int, 80, "services"),

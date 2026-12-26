@@ -98,7 +98,7 @@ def trial_panels_kb(t: Texts, panels: Sequence[Panel]) -> InlineKeyboardMarkup:
     for panel in panels:
         loc = panel.location if "location" in panel.__dict__ and panel.location is not None else None
         if loc is not None:
-            prefix = f"{loc.flag} {loc.title}" if loc.flag else loc.title
+            prefix = f"{loc.flag} {t.location_name(loc.title)}" if loc.flag else t.location_name(loc.title)
             label = f"{prefix} · {panel.name}" if panel.name != loc.title else prefix
         else:
             label = panel.name
@@ -111,7 +111,7 @@ def trial_panels_kb(t: Texts, panels: Sequence[Panel]) -> InlineKeyboardMarkup:
 def locations_kb(t: Texts, items: Sequence[Location]) -> InlineKeyboardMarkup:
     kb = InlineKeyboardBuilder()
     for loc in items:
-        label = f"{loc.flag} {loc.title}" if loc.flag else loc.title
+        label = f"{loc.flag} {t.location_name(loc.title)}" if loc.flag else t.location_name(loc.title)
         kb.button(text=label, callback_data=Shop(step="loc", loc=loc.id))
     kb.adjust(2)
     kb.row(InlineKeyboardButton(text=t("btn_back"), callback_data=Shop(step="exit").pack()))
@@ -487,7 +487,11 @@ def extra_kb(
 def move_kb(t: Texts, service_id: int, targets: Sequence[Any]) -> InlineKeyboardMarkup:
     kb = InlineKeyboardBuilder()
     for location in targets:
-        title = f"{location.flag} {location.title}" if location.flag else location.title
+        title = (
+            f"{location.flag} {t.location_name(location.title)}"
+            if location.flag
+            else t.location_name(location.title)
+        )
         kb.button(text=title, callback_data=Svc(action="move_to", id=service_id, value=location.id))
     kb.adjust(2)
     kb.row(InlineKeyboardButton(text=t("btn_back"), callback_data=Svc(action="view", id=service_id).pack()))

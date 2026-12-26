@@ -326,6 +326,8 @@ Each shop's settings, changed in the admin panel under Settings (appearance ones
 | `branded_sub_links` | bool | true | Subscription links on your domain. Customers see a /s/... link on the bot's domain and the panel address stays hidden |
 | `app_links` | list | [] | App buttons on the subscription page. {url} becomes the subscription link and {title} the shop name |
 | `move_enabled` | bool | true | Customers can change location. A button on each active service moves it to another location with its remaining data and end date |
+| `location_prefixes` | str | "" | Location prefixes. Comma-separated. The longest matching prefix is removed |
+| `location_show_prefix` | bool | true | Show location prefixes. Turn off to hide prefixes in the bot and Mini App |
 | `move_price` | int | 0 | Location change price. 0 means free |
 | `self_delete_enabled` | bool | false | Customers can delete their own services |
 | `self_delete_refund_percent` | int | 80 | Refund of the unused value (%). What share of the unused part (time or data, whichever is less) of the last payment goes back to the wallet. 0 means no refund |
