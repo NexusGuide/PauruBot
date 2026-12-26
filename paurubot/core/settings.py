@@ -92,6 +92,7 @@ SPECS: dict[str, Spec] = {
     "referral_config_gb": Spec(int, 5, "growth"),
     "referral_config_days": Spec(int, 30, "growth"),
     "referral_config_panel_id": Spec(int, None, "growth"),
+    "welcome_coupon_percent": Spec(int, 0, "growth"),
     "start_gift_amount": Spec(int, 0, "growth"),
     "start_gift_referred_only": Spec(bool, True, "growth"),
     # A time-limited discount for customers on the whole catalog, or only some categories

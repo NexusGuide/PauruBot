@@ -2210,6 +2210,8 @@
   "setting_service_import_panel_ids": "Panels a previous service may come from",
   "setting_stars_enabled": "Telegram Stars",
   "setting_stars_rate": "Toman per Star",
+  "setting_welcome_coupon_percent": "Referred customer welcome coupon",
+  "setting_welcome_coupon_percent_hint": "0 disables issuance. 1–90% off, one use per private code, valid for 7 days.",
   "setting_start_gift_amount": "Welcome gift for new customers (Toman)",
   "setting_start_gift_amount_hint": "Added to the wallet once, on first /start. 0 turns it off; keep it small.",
   "setting_start_gift_referred_only": "Welcome gift only for invited customers",

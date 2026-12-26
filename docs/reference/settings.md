@@ -81,6 +81,7 @@ Each shop's settings, changed in the admin panel under Settings (appearance ones
 | `referral_config_gb` | int | 5 | Free config size (GB). Used when the source is “Custom size and days” |
 | `referral_config_days` | int | 30 | Free config duration (days). Used when the source is “Custom size and days” |
 | `referral_config_panel_id` | int | — | Free config panel. Used when the source is “Custom size and days”: the config is made on this panel |
+| `welcome_coupon_percent` | int | 0 | Referred customer welcome coupon. 0 disables issuance. 1–90% off, one use per private code, valid for 7 days |
 | `start_gift_amount` | int | 0 | Welcome gift for new customers (Toman). Added to the wallet once, on first /start. 0 turns it off; keep it small |
 | `start_gift_referred_only` | bool | true | Welcome gift only for invited customers |
 | `catalog_discount_percent` | int | 0 | Time-limited shop discount (%). On plan prices for customers; resellers keep their own prices. 0 is off |
