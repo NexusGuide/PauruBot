@@ -45,6 +45,15 @@ def mount_frontends(app: FastAPI) -> None:
             if path and "/" not in path and path in PUBLIC_FILES:
                 candidate = (base / path).resolve()
                 if candidate.parent == base and candidate.is_file():
+                    from paurubot.api.install_brand import asset
+
+                    try:
+                        custom = await asset(name, path, candidate)
+                    except Exception:
+                        # Keep the built-in installation files available during setup or an outage.
+                        custom = None
+                    if custom is not None:
+                        return custom
                     return FileResponse(
                         candidate, media_type=PUBLIC_FILES[path], headers={"Cache-Control": "no-cache"}
                     )

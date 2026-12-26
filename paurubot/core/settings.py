@@ -796,7 +796,9 @@ async def load(session: AsyncSession, shop_id: int, *, fresh: bool = False) -> d
     data = defaults()
     # Plain columns, not ORM rows: set_many writes with an upsert the identity map never sees.
     rows = await session.execute(
-        select(ShopSetting.key, ShopSetting.value).where(ShopSetting.shop_id == shop_id)
+        select(ShopSetting.key, ShopSetting.value).where(
+            ShopSetting.shop_id == shop_id, ShopSetting.key.not_in(("install_app", "install_admin"))
+        )
     )
     for key, value in rows.all():
         spec = SPECS.get(key)

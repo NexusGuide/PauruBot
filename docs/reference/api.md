@@ -162,6 +162,8 @@ Every route the server answers, with who may call it. Staff routes accept the ad
 | POST | `/api/admin/inbox/dismiss` | `dashboard.view` | Dismiss |
 | POST | `/api/admin/inbox/reset` | `dashboard.view` | Bring back every inbox item this staff member dismissed. |
 | GET | `/api/admin/inbox` | `dashboard.view` | Inbox |
+| GET | `/api/admin/install-brand/{target}` | `settings.write` | Current |
+| POST | `/api/admin/install-brand/{target}` | `settings.write` | Update |
 | POST | `/api/admin/jobs/clear-dead` | `settings.write` | Clear dead jobs |
 | POST | `/api/admin/jobs/retry-dead` | `settings.write` | Put every dead job of this shop (optionally one queue) back in line (JOB-05). |
 | POST | `/api/admin/jobs/{job_id}/cancel` | `settings.write` | Cancel job |

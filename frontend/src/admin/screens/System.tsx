@@ -1,4 +1,5 @@
 import { PasswordRecovery } from "../password-recovery/PasswordRecovery";
+import { InstallBrand } from "./InstallBrand";
 import { useEffect, useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { digits, money } from "@shared/format";
@@ -979,6 +980,7 @@ export function MiniAppLook() {
                 </Section>
               </div>
               <div className="min-w-0 flex-[1_1_280px]">
+                {writable && <><InstallBrand target="app" /><InstallBrand target="admin" /></>}
                 <Section title={t("appearance_preview")}>
                   <div
                     aria-label={t("appearance_preview")}
