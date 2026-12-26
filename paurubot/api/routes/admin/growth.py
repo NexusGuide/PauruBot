@@ -153,12 +153,13 @@ async def list_codes(
     )
     result: dict[str, Any] = {"items": [await _code_out(db, c) for c in rows], "total": total}
     if ctx.can("orders.read") and not ctx.scoped:
-        used, completed, buyers, sales = (
+        used, completed, buyers, savings, sales = (
             await db.execute(
                 select(
                     func.count(func.distinct(DiscountRedemption.code_id)),
                     func.count(Order.id),
                     func.count(func.distinct(Order.customer_id)),
+                    func.coalesce(func.sum(DiscountRedemption.amount), 0),
                     func.coalesce(func.sum(Order.amount), 0),
                 )
                 .select_from(DiscountRedemption)
@@ -192,6 +193,7 @@ async def list_codes(
             "used": used,
             "completed": completed,
             "sales": int(sales),
+            "savings": int(savings),
             "buyers": int(buyers),
             "unused": total - used,
         }
