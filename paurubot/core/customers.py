@@ -112,7 +112,9 @@ async def sync_services_with_ban(session: AsyncSession, customer: Customer, bann
             Service.status.in_([ServiceStatus.ACTIVE, ServiceStatus.ON_HOLD, ServiceStatus.LIMITED])
         )
     else:
-        stmt = stmt.where(Service.status == ServiceStatus.DISABLED, Service.disabled_reason == "ban")
+        stmt = stmt.where(
+            Service.status == ServiceStatus.DISABLED, Service.disabled_reason.in_(["ban", "shop_hold"])
+        )
     ids = list(await session.scalars(stmt))
     from uuid import uuid4
 
@@ -177,4 +179,4 @@ async def reconcile_ban(session: AsyncSession, service: Service, owner: int | No
             ServiceStatus.LIMITED,
             ServiceStatus.ON_HOLD,
         }
-    return service.disabled_reason == "ban"
+    return service.disabled_reason in {"ban", "shop_hold"}

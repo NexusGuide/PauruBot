@@ -73,3 +73,51 @@ async def held(session: AsyncSession, shop_id: int) -> bool:
             select(ShopSetting.shop_id).where(ShopSetting.shop_id == shop_id, ShopSetting.key == KEY)
         )
     )
+
+
+async def transition(session: AsyncSession, service: Service, disable: bool, reason: str) -> bool:
+    from paurubot.core import settings
+    from paurubot.db.models import Customer
+    from paurubot.provisioning import lifecycle
+
+    identity = [service.customer_id, service.panel_id, service.panel_username]
+    if disable:
+        if service.disabled_reason or service.status not in {
+            ServiceStatus.ACTIVE,
+            ServiceStatus.LIMITED,
+            ServiceStatus.ON_HOLD,
+        }:
+            return False
+        service.group_hold = {"identity": identity, "before": service.status.value}
+        await lifecycle.set_enabled(session, service, False, reason)
+        return True
+    if service.disabled_reason not in {"ban", "shop_hold"}:
+        return False
+    state = service.group_hold
+    if state and (
+        state.get("identity") != identity or state.get("before") not in {"active", "on_hold", "limited"}
+    ):
+        return False
+    if await held(session, service.shop_id):
+        service.disabled_reason = "shop_hold"
+        return False
+    banned = await session.scalar(
+        select(Customer.is_banned).where(
+            Customer.id == service.customer_id, Customer.shop_id == service.shop_id
+        )
+    )
+    if banned is None:
+        return False
+    if banned and await settings.get(session, service.shop_id, "ban_disables_services"):
+        service.disabled_reason = "ban"
+        return False
+    await lifecycle.set_enabled(session, service, True)
+    if (
+        state
+        and service.status == ServiceStatus.ACTIVE
+        and state["before"] == "on_hold"
+        and service.expire_at is None
+    ):
+        service.status = ServiceStatus.ON_HOLD
+    service.group_hold = None
+    return True

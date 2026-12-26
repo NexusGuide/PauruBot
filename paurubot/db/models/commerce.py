@@ -66,6 +66,7 @@ class Service(Base, UpdatedMixin):
     deleted_at: Mapped[datetime | None] = mapped_column()
     delete_reason: Mapped[str | None] = mapped_column(String(255))
     # Why the bot disabled it ("ban", "reseller"), so the matching unban re-enables only those (SVC-06).
+    group_hold: Mapped[dict[str, Any] | None] = mapped_column(JSON(none_as_null=True))
     disabled_reason: Mapped[str | None] = mapped_column(String(32))
     staff_note: Mapped[str | None] = mapped_column(String(255))  # seen by staff only
     # Opaque token of the shop-branded subscription link /s/<token> (SVC-08).

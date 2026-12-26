@@ -194,11 +194,21 @@ async def bulk_service(session: AsyncSession, job: queue.Claimed) -> None:
 
                     if not await reconcile_ban(session, service, data.get("owner"), action == "disable"):
                         return
-                if action == "enable" and data.get("reason") and service.disabled_reason != data["reason"]:
-                    return  # someone else disabled it since, for another reason
-                await lifecycle.set_enabled(
-                    session, service, action == "enable", data.get("reason") or "staff"
-                )
+                if data.get("reason") in {"shop_hold", "ban"}:
+                    from paurubot.core.shop_hold import transition
+
+                    if not await transition(session, service, action == "disable", data["reason"]):
+                        return
+                else:
+                    if (
+                        action == "enable"
+                        and data.get("reason")
+                        and service.disabled_reason != data["reason"]
+                    ):
+                        return  # someone else disabled it since, for another reason
+                    await lifecycle.set_enabled(
+                        session, service, action == "enable", data.get("reason") or "staff"
+                    )
             elif action == "extend":
                 if data.get("gift_target"):
                     from paurubot.core.service_gifts import apply_fixed

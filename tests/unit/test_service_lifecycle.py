@@ -283,3 +283,22 @@ async def test_shop_hold_scope(session, env):
     assert await shop_hold.held(session, child.id)
     assert await shop_hold.change(session, parent, child.id, False, "ok", Actor.system()) == 0
     assert not await shop_hold.held(session, child.id)
+
+
+async def test_nested_group_holds(session, env):
+    from paurubot.core import shop_hold
+    from paurubot.db.models import ShopSetting
+
+    c = env["cust"]
+    s = await _service(session, await _buy(session, c, OrderKind.PURCHASE, plan=env["plan"]))
+    assert await shop_hold.transition(session, s, True, "ban")
+    assert s.group_hold["before"] == "active"
+    marker = ShopSetting(shop_id=s.shop_id, key=shop_hold.KEY, value={})
+    session.add(marker)
+    await session.flush()
+    assert not await shop_hold.transition(session, s, False, "ban")
+    assert s.disabled_reason == "shop_hold"
+    await session.delete(marker)
+    await session.flush()
+    assert await shop_hold.transition(session, s, False, "shop_hold")
+    assert s.status == ServiceStatus.ACTIVE and s.group_hold is None
