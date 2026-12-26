@@ -78,3 +78,15 @@ async def reopen(db: AsyncSession, shop_id: int, cid: int) -> bool:
     gate(c, True, True)
     await db.flush()
     return True
+
+
+async def counts(db: AsyncSession, shop_id: int) -> dict[str, int]:
+    from sqlalchemy import func
+
+    status = Customer.admission["status"].as_string().label("review_state")
+    rows = await db.execute(
+        select(status, func.count(Customer.id))
+        .where(Customer.shop_id == shop_id, Customer.is_banned.is_(False), Customer.admission.is_not(None))
+        .group_by("review_state")
+    )
+    return {state: count for state, count in rows}

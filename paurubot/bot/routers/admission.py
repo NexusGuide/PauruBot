@@ -161,3 +161,18 @@ async def lookup(
                 status=t("admit_done" if data["status"] == "approved" else "admit_denied"),
             )
         )
+
+
+@router.message(Command("admitstats"))
+async def stats(message: Message, session: AsyncSession, staff: StaffIdentity, shop: Shop, t: Texts) -> None:
+    if not manager(staff) or not staff.can("reports.read"):
+        return
+    data = await admission.counts(session, shop.id)
+    await message.answer(
+        t(
+            "admit_counts",
+            pending=data.get("pending", 0),
+            approved=data.get("approved", 0),
+            declined=data.get("declined", 0),
+        )
+    )

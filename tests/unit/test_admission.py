@@ -15,6 +15,8 @@ async def test_first_entry(session):
     assert not await admission.decide(session, shop.id + 1, c.id, token, 1)
     assert not await admission.decide(session, shop.id, c.id, "bad", 1)
     assert await admission.decide(session, shop.id, c.id, token, 1)
+    assert await admission.counts(session, shop.id) == {"approved": 1}
+    assert not await admission.counts(session, shop.id + 1)
     assert not await admission.decide(session, shop.id, c.id, token, 1)
     assert not admission.gate(c, False, True)
 
