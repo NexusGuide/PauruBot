@@ -439,6 +439,13 @@ async def _modify_service(session: AsyncSession, order: Order) -> Service:
     )
     if service is None or service.status == ServiceStatus.DELETED:
         raise ProvisionError("service_not_found")
+    if order.source == "wheel" and (
+        service.shop_id != order.shop_id
+        or service.customer_id != order.customer_id
+        or service.disabled_reason
+        or (service.pause_state or {}).get("until")
+    ):
+        raise ProvisionError("service_not_found")
     panel = await session.get(Panel, service.panel_id)
     assert panel is not None
     plan = await session.get(Plan, order.plan_id) if order.plan_id else None

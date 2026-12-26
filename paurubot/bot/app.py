@@ -46,6 +46,7 @@ from paurubot.bot.routers import (
     shop,
     start,
     wallet,
+    wheel_claim,
 )
 from paurubot.i18n import Texts
 
@@ -157,6 +158,7 @@ def build_dispatcher(storage: BaseStorage | None = None, shop_id: int | None = N
         resale_reports.router,
         accounts.router,
         account.router,
+        wheel_claim.router,
         growth.router,
         foxima.router,
         fallback,

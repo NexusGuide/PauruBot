@@ -146,7 +146,7 @@ function LoyaltyTiers({ value, onChange }: { value: Tier[]; onChange: (value: Ti
 
 interface Prize {
   label: string;
-  kind: "wallet" | "discount" | "nothing";
+  kind: "wallet" | "discount" | "volume" | "nothing";
   value: number;
   weight: number;
 }
@@ -164,9 +164,10 @@ function WheelPrizes({ value, onChange }: { value: Prize[]; onChange: (value: Pr
           <Select aria-label={t("prize_kind")} value={prize.kind} onChange={(e) => update(index, { kind: e.target.value as Prize["kind"] })}>
             <option value="wallet">{t("prize_kind_wallet")}</option>
             <option value="discount">{t("prize_kind_discount")}</option>
+            <option value="volume">{t("prize_kind_volume")}</option>
             <option value="nothing">{t("prize_kind_nothing")}</option>
           </Select>
-          <NumberInput aria-label={t("prize_value")} placeholder={t(prize.kind === "discount" ? "percent" : "amount_toman")}
+          <NumberInput aria-label={t("prize_value")} placeholder={t(prize.kind === "volume" ? "prize_kind_volume" : prize.kind === "discount" ? "percent" : "amount_toman")}
             value={prize.value} disabled={prize.kind === "nothing"} onChange={(v) => update(index, { value: v ?? 0 })} />
           <NumberInput aria-label={t("prize_weight")} placeholder={t("prize_weight")} value={prize.weight}
             onChange={(v) => update(index, { weight: v ?? 0 })} />

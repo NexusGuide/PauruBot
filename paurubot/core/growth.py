@@ -100,7 +100,7 @@ async def refresh_tier(session: AsyncSession, customer: Customer, cfg: dict[str,
 
 # --- lucky wheel (GRW-03) ---------------------------------------------------------------
 
-WHEEL_KINDS = {"wallet", "discount", "nothing"}
+WHEEL_KINDS = {"volume", "wallet", "discount", "nothing"}
 
 
 def validate_prizes(value: Any) -> list[dict[str, Any]]:
@@ -119,6 +119,8 @@ def validate_prizes(value: Any) -> list[dict[str, Any]]:
         if not label or weight < 0 or weight > 1000 or amount < 0:
             raise GrowthError("wheel_prizes_invalid")
         if item["kind"] == "discount" and not 1 <= amount <= 100:
+            raise GrowthError("wheel_prizes_invalid")
+        if item["kind"] == "volume" and not 1 <= amount <= 10000:
             raise GrowthError("wheel_prizes_invalid")
         clean.append({"label": label, "kind": item["kind"], "value": amount, "weight": weight})
     if sum(p["weight"] for p in clean) <= 0:
@@ -144,6 +146,7 @@ class Spin:
     index: int
     prize: dict[str, Any]
     code: str | None
+    spin_id: int = 0
 
 
 # Telegram's own dice (Foxima parity): the values that win. A slot machine shows 1-64; these four
@@ -267,7 +270,7 @@ async def spin(session: AsyncSession, customer: Customer, cfg: dict[str, Any]) -
         )
         row.code = code
     await session.flush()
-    return Spin(index, prize, code)
+    return Spin(index, prize, code, row.id)
 
 
 # --- lotteries (GRW-04) -----------------------------------------------------------------

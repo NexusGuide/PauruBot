@@ -1693,6 +1693,7 @@
   "prize_chance": "Chance: {percent}%",
   "prize_kind": "Prize",
   "prize_kind_discount": "Discount code",
+  "prize_kind_volume": "Volume (GB)",
   "prize_kind_nothing": "Nothing",
   "prize_kind_wallet": "Wallet credit",
   "prize_label": "Label on the wheel",

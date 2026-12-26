@@ -1693,6 +1693,7 @@
   "prize_chance": "شانس: {percent}٪",
   "prize_kind": "جایزه",
   "prize_kind_discount": "کد تخفیف",
+  "prize_kind_volume": "حجم (گیگابایت)",
   "prize_kind_nothing": "پوچ",
   "prize_kind_wallet": "شارژ کیف پول",
   "prize_label": "نوشته روی گردونه",
