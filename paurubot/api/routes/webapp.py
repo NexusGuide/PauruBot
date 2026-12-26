@@ -1419,7 +1419,7 @@ async def my_tickets(
     )
     return {
         "intake": ctx.cfg.get("ticket_intake", True),
-        "body_max": ctx.cfg.get("ticket_body_max", 4000),
+        "body_max": ctx.cfg.get("ticket_body_max", 3500),
         "items": [_ticket_view(row) for row in page],
         "next_before": page[-1].id if len(rows) > 20 else None,
         # New-ticket choices stay active-only. History can include a closed desk,
@@ -1506,7 +1506,7 @@ async def ticket_thread(
         "can_reopen": tickets.can_reopen(ticket, ctx.cfg),
         "files_enabled": ctx.cfg.get("ticket_files_enabled", True),
         "file_mb": min(4, int(ctx.cfg.get("ticket_file_mb", 4))),
-        "body_max": ctx.cfg.get("ticket_body_max", 4000),
+        "body_max": ctx.cfg.get("ticket_body_max", 3500),
         "messages": [
             {
                 "id": row.id,

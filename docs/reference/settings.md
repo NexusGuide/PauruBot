@@ -152,7 +152,7 @@ Each shop's settings, changed in the admin panel under Settings (appearance ones
 |---|---|---|---|
 | `ticket_intake` | bool | true | Accept new tickets |
 | `ticket_open_limit` | int | 3 | Open tickets per customer (1–50) |
-| `ticket_body_max` | int | 4000 | Ticket message length (100–4000) |
+| `ticket_body_max` | int | 3500 | Ticket message length (100–3500) |
 | `ticket_message_limit` | int | 0 | Messages per customer per window (0 off, up to 100) |
 | `ticket_reopen_days` | int | 0 | Reopen on customer reply within days (0 off, maximum 90) |
 | `ticket_window_minutes` | int | 10 | Message window in minutes (1–1440) |

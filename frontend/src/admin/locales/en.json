@@ -2,7 +2,7 @@
   "setting_ticket_intake": "Accept new tickets",
   "setting_ticket_reopen_days": "Reopen on customer reply within days (0 off, maximum 90)",
   "setting_ticket_open_limit": "Open tickets per customer (1–50)",
-  "setting_ticket_body_max": "Ticket message length (100–4000)",
+  "setting_ticket_body_max": "Ticket message length (100–3500)",
   "setting_ticket_message_limit": "Messages per customer per window (0 off, up to 100)",
   "setting_ticket_window_minutes": "Message window in minutes (1–1440)",
   "setting_ticket_files_enabled": "Allow customer attachments",

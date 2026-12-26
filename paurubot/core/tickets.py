@@ -63,7 +63,7 @@ async def check_submission(
     """Apply shop rules after replay checks and before creating a ticket or a message."""
     if opening and not cfg.get("ticket_intake", True):
         raise TicketError("ticket_intake_paused")
-    if len(text or "") > int(cfg.get("ticket_body_max", 4000)):
+    if len(text or "") > int(cfg.get("ticket_body_max", 3500)):
         raise TicketError("ticket_body_long")
     if size is not None:
         if not cfg.get("ticket_files_enabled", True):

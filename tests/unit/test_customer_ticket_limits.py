@@ -55,3 +55,11 @@ async def test_reopen_window(session: Any) -> None:
     second.closed_at -= timedelta(days=2)
     await tickets.close(session, second)
     assert not tickets.can_reopen(second, cfg)
+
+
+def test_ticket_length_boundaries() -> None:
+    for n in (100, 3500):
+        settings._check("ticket_body_max", n)
+    for n in (99, 3501):
+        with pytest.raises(settings.SettingError):
+            settings._check("ticket_body_max", n)

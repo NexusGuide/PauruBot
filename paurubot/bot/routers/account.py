@@ -445,7 +445,7 @@ async def ticket_department(
 
 
 def _ticket_prompt(t: Texts, cfg: dict[str, Any]) -> str:
-    limit = cfg.get("ticket_body_max", 4000)
+    limit = cfg.get("ticket_body_max", 3500)
     if not cfg.get("ticket_files_enabled", True):
         return t("ticket_prompt_text", limit=limit)
     return t("ticket_prompt_media", limit=limit, size=cfg.get("ticket_file_mb", 4))
