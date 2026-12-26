@@ -1335,7 +1335,10 @@ async def quick_renew(
 
 @router.get("/customers/{customer_id}/photo")
 async def customer_photo(
-    customer_id: int, ctx: Annotated[StaffContext, Depends(require("customers.read"))], db: DB
+    customer_id: int,
+    ctx: Annotated[StaffContext, Depends(require("customers.read"))],
+    db: DB,
+    refresh: bool = False,
 ) -> Any:
     """The customer's Telegram profile picture, through the shop's bot (ClockBot parity)."""
     from fastapi.responses import Response
@@ -1348,7 +1351,7 @@ async def customer_photo(
     if bot is None or customer.telegram_id <= 0:
         raise HTTPException(status_code=404, detail="not_found")
     try:
-        image = await profile_photo.get(bot, customer.shop_id, customer.telegram_id)
+        image = await profile_photo.get(bot, customer.shop_id, customer.telegram_id, refresh=refresh)
         if not image:
             raise HTTPException(status_code=404, detail="not_found")
     except HTTPException:

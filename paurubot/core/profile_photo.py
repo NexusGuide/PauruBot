@@ -13,14 +13,16 @@ _cache: OrderedDict[Key, tuple[float, bytes | None]] = OrderedDict()
 _locks = [asyncio.Lock() for _ in range(32)]
 
 
-async def get(bot: Any, shop_id: int, user_id: int) -> bytes | None:
+async def get(bot: Any, shop_id: int, user_id: int, *, refresh: bool = False) -> bytes | None:
     async with _locks[hash((shop_id, user_id)) % len(_locks)]:
-        return await _fetch(bot, shop_id, user_id)
+        return await _fetch(bot, shop_id, user_id, refresh=refresh)
 
 
-async def _fetch(bot: Any, shop_id: int, user_id: int) -> bytes | None:
+async def _fetch(bot: Any, shop_id: int, user_id: int, *, refresh: bool = False) -> bytes | None:
     bot_id = int(getattr(bot, "id", 0) or 0)
     key = (shop_id, bot_id, user_id)
+    if refresh:
+        _cache.pop(key, None)
     if bot_id and key in _cache:
         until, data = _cache[key]
         if until > time.monotonic():

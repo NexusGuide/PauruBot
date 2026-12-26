@@ -37,3 +37,11 @@ async def test_missing():
     bot.get_user_profile_photos.return_value.photos = []
     assert await asyncio.gather(*(photos.get(bot, 1, 8) for _ in range(10))) == [None] * 10
     assert bot.get_user_profile_photos.await_count == 1
+
+
+async def test_refresh():
+    bot = fake(108)
+    assert await photos.get(bot, 1, 1)
+    bot.get_user_profile_photos.return_value.photos = []
+    assert await photos.get(bot, 1, 1, refresh=True) is None
+    assert await photos.get(bot, 1, 1) is None

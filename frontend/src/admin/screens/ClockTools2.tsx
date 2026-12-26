@@ -346,15 +346,23 @@ export function StuckOrders() {
 }
 
 export function CustomerPhoto({ customerId, name }: { customerId: number; name: string }) {
-  const [failed, setFailed] = useState(false);
-  if (failed) {
-    return (
-      <span className="flex size-12 items-center justify-center rounded-full bg-firouzeh-100 text-lg font-extrabold text-firouzeh-700">
-        {name.slice(0, 1).toUpperCase()}
-      </span>
-    );
-  }
-  return <img src={`/api/admin/customers/${customerId}/photo`} alt="" onError={() => setFailed(true)} className="size-12 rounded-full object-cover" />;
+  const { t } = useSession();
+  const [retry, setRetry] = useState({ id: customerId, count: 0 });
+  const [failed, setFailed] = useState("");
+  const count = retry.id === customerId ? retry.count : 0;
+  const url = `/api/admin/customers/${customerId}/photo${count ? `?refresh=true&attempt=${count}` : ""}`;
+  return (
+    <button type="button" className="shrink-0 rounded-full" title={t("refresh_photo")} aria-label={t("refresh_photo")}
+      onClick={() => setRetry({ id: customerId, count: count + 1 })}>
+      {failed === url ? (
+        <span className="flex size-12 items-center justify-center rounded-full bg-firouzeh-100 text-lg font-extrabold text-firouzeh-700">
+          {name.slice(0, 1).toUpperCase()}
+        </span>
+      ) : (
+        <img key={url} src={url} alt="" onError={() => setFailed(url)} className="size-12 rounded-full object-cover" />
+      )}
+    </button>
+  );
 }
 
 export function QuickRenewButton({ customerId, onDone }: { customerId: number; onDone: () => void }) {
