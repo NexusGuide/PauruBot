@@ -67,6 +67,7 @@ async def evaluate_alerts(
         # A renewal was already paid for; it runs now instead of at the planned end date (SVC-02).
         return []
     if await orders.has_queued(session, service.id):
+        await orders.refresh_expiry_jobs(session, service)
         return []
 
     if (
