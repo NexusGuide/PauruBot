@@ -163,6 +163,7 @@
         "stars_enabled": false,
         "nowpayments_enabled": false,
         "plisio_enabled": false,
+        "zibal_enabled": false,
         "aqayepardakht_enabled": false,
         "tetra98_enabled": false,
         "variza_enabled": false,

@@ -33,6 +33,7 @@ ONLINE_GATEWAY_SETTINGS: tuple[str, ...] = (
     "stars_enabled",
     "nowpayments_enabled",
     "plisio_enabled",
+    "zibal_enabled",
     "aqayepardakht_enabled",
     "tetra98_enabled",
     "variza_enabled",

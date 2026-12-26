@@ -39,6 +39,19 @@ class FakeGateways:
         path, host = request.url.path, request.url.host
         self.seen.append((request.method, f"{host}{path}", body))
         ok = self.verify_ok
+        if host == "gateway.zibal.ir":
+            if path.endswith("/request"):
+                self.zibal_order = body["orderId"]
+                return httpx.Response(200, json={"result": 100, "trackId": 871})
+            return httpx.Response(
+                200,
+                json={
+                    "result": 100,
+                    "status": 1,
+                    "amount": 1000000 if ok else 999999,
+                    "orderId": self.zibal_order,
+                },
+            )
         if host == "panel.aqayepardakht.ir":
             if path.endswith("/create"):
                 self.asked["aqayepardakht"] = body["amount"]
@@ -120,6 +133,7 @@ def fake(monkeypatch):  # type: ignore[no-untyped-def]
     server = FakeGateways()
     transport = httpx.MockTransport(server)
     for name, cls in (
+        ("zibal", gw.ZibalProvider),
         ("aqayepardakht", gw.AqayepardakhtProvider),
         ("tetra98", gw.Tetra98Provider),
         ("variza", gw.VarizaProvider),
@@ -137,6 +151,7 @@ def fake(monkeypatch):  # type: ignore[no-untyped-def]
 
 
 CONFIG: dict[str, dict[str, Any]] = {
+    "zibal": {"zibal_merchant": "live"},
     "aqayepardakht": {"aqayepardakht_pin": "pin-1"},
     "tetra98": {"tetra98_api_key": "k"},
     "variza": {"variza_api_token": "tok", "variza_webhook_secret": "whsec"},
@@ -490,3 +505,15 @@ def test_parse_body_handles_json_form_and_junk() -> None:
     assert gw.parse_body(b"a=1&b=2", "application/x-www-form-urlencoded") == (None, {"a": "1", "b": "2"})
     assert gw.parse_body(b"{broken", "application/json") == (None, {})
     assert gw.parse_body(b"", "") == (None, {})
+
+
+async def test_zibal_amount(session, fake):
+    shop, cust, started = await _start(session, "zibal")
+    assert fake.seen[0][2]["amount"] == 1000000
+    pid = started.payment.id
+    assert not await engine.verify(session, pid, _request(trackId=87))
+    fake.verify_ok = False
+    assert not await engine.verify(session, pid, _request(trackId=871))
+    fake.verify_ok = True
+    assert await engine.verify(session, pid, _request(trackId=871))
+    assert await _credited(session, shop, cust, pid) == 100000

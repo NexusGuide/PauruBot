@@ -156,6 +156,63 @@ class Gateway(PaymentProvider):
 # --- Aqayepardakht -------------------------------------------------------------------
 
 
+class ZibalProvider(Gateway):
+    name = "zibal"
+    required = ("zibal_merchant",)
+    host = "https://gateway.zibal.ir"
+
+    def merchant(self, cfg: dict[str, Any]) -> str:
+        value = str(cfg.get("zibal_merchant") or "").strip()
+        return value if value.lower() != "zibal" else ""
+
+    async def enabled(self, cfg: dict[str, Any]) -> bool:
+        return bool(self.merchant(cfg) and cfg.get("zibal_enabled") and self.public_url())
+
+    async def create(self, payment: Payment, cfg: dict[str, Any]) -> Checkout:
+        merchant = self.merchant(cfg)
+        if not merchant:
+            raise self._rejected(self.name)
+        amount = payment.amount * 10
+        code, data = await self.call(
+            "POST",
+            self.host + "/v1/request",
+            json={
+                "merchant": merchant,
+                "amount": amount,
+                "orderId": str(payment.id),
+                "callbackUrl": self.callback_url(payment),
+            },
+        )
+        track = str(data.get("trackId") or "")
+        if code != 200 or str(data.get("result")) != "100" or not re.fullmatch("[1-9][0-9]{0,19}", track):
+            raise self._rejected(self.name)
+        return Checkout(
+            redirect_url=f"{self.host}/start/{track}",
+            provider_ref=track,
+            provider_amount=amount,
+            provider_currency="IRR",
+        )
+
+    async def verify(self, payment: Payment, cfg: dict[str, Any], params: dict[str, Any]) -> Verification:
+        merchant = self.merchant(cfg)
+        track = field(params, "trackId")
+        if not merchant or not track or track != payment.provider_ref or not track.isdigit():
+            return Verification(False, detail="reference mismatch")
+        code, data = await self.call(
+            "POST", self.host + "/v1/verify", json={"merchant": merchant, "trackId": int(track)}
+        )
+        if (
+            code != 200
+            or str(data.get("result")) not in ("100", "201")
+            or str(data.get("status")) != "1"
+            or str(data.get("orderId")) != str(payment.id)
+            or str(data.get("amount")) != str(payment.amount * 10)
+            or str(data.get("trackId", track)) != track
+        ):
+            return Verification(False, detail="Zibal payment not confirmed")
+        return Verification(True, provider_tx_id=f"zibal:{track}", amount=payment.amount)
+
+
 class AqayepardakhtProvider(Gateway):
     name = "aqayepardakht"
     required = ("aqayepardakht_pin",)
@@ -825,6 +882,7 @@ class TonpayProvider(Gateway):
 GATEWAYS: dict[str, Gateway] = {
     gateway.name: gateway
     for gateway in (
+        ZibalProvider(),
         AqayepardakhtProvider(),
         Tetra98Provider(),
         VarizaProvider(),

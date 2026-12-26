@@ -206,7 +206,9 @@ SPECS: dict[str, Spec] = {
     # Admin account plans on the web purchase page too (when admin accounts are sold to everyone).
     "guest_accounts_enabled": Spec(bool, True, "guest"),
     # more Iranian gateways (PAY-08, PAY-09)
+    "zibal_enabled": Spec(bool, False, "gateways"),
     "aqayepardakht_enabled": Spec(bool, False, "gateways"),
+    "zibal_merchant": Spec(str, "", "gateways", secret=True),
     "aqayepardakht_pin": Spec(str, "", "gateways", secret=True),
     "tetra98_enabled": Spec(bool, False, "gateways"),
     "tetra98_api_key": Spec(str, "", "gateways", secret=True),

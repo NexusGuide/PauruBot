@@ -69,6 +69,7 @@ SERVICE_KEYBOARD_SCREENS: dict[str, list[str]] = {
     "gateways": [
         "card",
         "zarinpal",
+        "zibal",
         "aqayepardakht",
         "tetra98",
         "variza",
