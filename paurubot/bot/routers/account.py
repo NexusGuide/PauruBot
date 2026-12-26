@@ -523,6 +523,9 @@ async def ticket_message(
             attachment_kind=kind,
         )
     except tickets.TicketError as exc:
+        if exc.key in {"ticket_body_long", "ticket_file_too_large", "ticket_files_disabled"}:
+            await message.answer(t(exc.key), reply_markup=keyboards.cancel(t))
+            return
         await state.clear()
         await message.answer(t(exc.key), reply_markup=menu(t, cfg, staff))
         return

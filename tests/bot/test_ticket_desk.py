@@ -61,6 +61,13 @@ async def test_ticket_desk_flow(session, env) -> None:  # type: ignore[no-untype
     await send(message_update(CUSTOMER, "Billing"))
     await send(message_update(CUSTOMER, "   "))
     assert await session.scalar(select(Ticket).where(Ticket.customer_id == customer.id)) is None
+    from paurubot.core import settings
+
+    await settings.set_many(session, customer.shop_id, {"ticket_body_max": 100})
+    await session.commit()
+    await send(message_update(CUSTOMER, "آ" * 101))
+    assert FA("ticket_body_long") in _texts(fake)
+    assert await session.scalar(select(Ticket).where(Ticket.customer_id == customer.id)) is None
     await send(message_update(CUSTOMER, "Please help"))
     ticket = await session.scalar(select(Ticket).where(Ticket.customer_id == customer.id))
     assert ticket is not None
