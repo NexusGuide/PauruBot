@@ -100,3 +100,28 @@ async def restrictions(session: AsyncSession, profile: ResellerProfile, now: dat
 async def blocked(session: AsyncSession, profile: ResellerProfile, kind: str, now: datetime) -> bool:
     level, _ = await restrictions(session, profile, now)
     return level >= 3 or (level >= 2 and kind in {"purchase", "trial", "account_purchase"})
+
+
+async def notify(session: AsyncSession, profile: ResellerProfile, now: datetime) -> None:
+    from paurubot.worker import queue
+
+    if (
+        not profile.billing_debt
+        or not profile.is_metered
+        or not await settings.get(session, profile.shop_id, "credit_monthly")
+    ):
+        return
+    for row in await outstanding(session, profile, lock=True):
+        level = step(row, now)
+        if row.noticed >= level:
+            continue
+        await queue.enqueue(
+            session,
+            "notify",
+            "reseller_notice",
+            {"profile_id": profile.id, "notice": "credit", "statement": row.id, "level": level},
+            shop_id=profile.shop_id,
+            dedupe_key=f"credit:{row.id}:{level}",
+        )
+        row.noticed = level
+    await session.flush()

@@ -276,3 +276,14 @@ async def test_credit_stages(session, env):
     assert not await credit_month.blocked(session, p, "renew", due + timedelta(days=3))
     assert await credit_month.blocked(session, p, "renew", due + timedelta(days=7))
     assert await credit_month.restrictions(session, p, due + timedelta(days=14)) == (4, 0)
+
+
+async def test_credit_notice_once(session, env):
+    from paurubot.core import credit_month
+
+    _, p, now = await _credit_fixture(session, env)
+    await credit_month.close(session, p, now)
+    for days in (0, 0, 7, 7, 10, 10):
+        await credit_month.notify(session, p, now + timedelta(days=days))
+    jobs = await session.scalars(select(Job).where(Job.dedupe_key.like("credit:%")).order_by(Job.id))
+    assert [j.payload["level"] for j in jobs] == [0, 1, 2]

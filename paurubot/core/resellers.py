@@ -436,6 +436,7 @@ async def bill(session: AsyncSession, profile: ResellerProfile, now: datetime | 
 async def _apply_suspension(
     session: AsyncSession, profile: ResellerProfile, now: datetime
 ) -> tuple[bool, bool]:
+    await credit_month.notify(session, profile, now)
     _, ceiling = await credit_month.restrictions(session, profile, now)
     over = profile.billing_debt > max(0, ceiling)
     if over and profile.suspended_at is None:

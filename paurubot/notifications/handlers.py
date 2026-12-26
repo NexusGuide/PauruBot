@@ -1637,6 +1637,21 @@ async def reseller_notice(session: AsyncSession, job: queue.Claimed) -> None:
         return
     t = await _texts(session, customer)
     notice = str(job.payload["notice"])
+    if notice == "credit":
+        from paurubot.db.models.tenancy import CreditMonth
+
+        row = await session.get(CreditMonth, int(job.payload["statement"]))
+        if row and row.profile_id == profile.id and row.remaining and row.noticed == job.payload["level"]:
+            await _to_customer(
+                session,
+                customer,
+                t(
+                    f"credit_step_{row.noticed}",
+                    amount=money(row.remaining),
+                    due=row.due.strftime("%Y-%m-%d"),
+                ),
+            )
+        return
     balance = await wallet_balance(session, profile.shop_id, profile.customer_id)
     values = {"balance": money(balance), "debt": money(profile.billing_debt)}
     if notice not in {"suspended", "resumed", "low_balance", "expired"}:
