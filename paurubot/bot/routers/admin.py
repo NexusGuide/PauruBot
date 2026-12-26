@@ -446,6 +446,11 @@ async def _ticket_view(
         text=t("btn_ticket_unassign" if mine else "btn_ticket_take"),
         callback_data=Admin(section="ticket", action="take", id=tid),
     )
+    if ticket.status != TicketStatus.CLOSED:
+        kb.button(
+            text=t("ticket_duplicate"), callback_data=Admin(section="ticket", action="duplicate", id=tid)
+        )
+        kb.button(text=t("ticket_reject"), callback_data=Admin(section="ticket", action="reject", id=tid))
     kb.button(text=t("btn_ticket_close"), callback_data=Admin(section="ticket", action="close", id=tid))
     kb.adjust(2)
     kb.row(InlineKeyboardButton(text=t("btn_back"), callback_data=Admin(section="tickets").pack()))
@@ -465,6 +470,19 @@ async def ticket_detail(
     ticket = await session.get(Ticket, callback_data.id)
     if ticket is None or ticket.shop_id != shop.id:
         await call.answer(t("ticket_not_found"), show_alert=True)
+        return
+    if callback_data.action in {"duplicate", "reject"}:
+        await call.answer()
+        if isinstance(call.message, Message):
+            await state.set_state(AdminStates.ticket_decision)
+            await state.update_data(ticket_id=ticket.id, decision=callback_data.action)
+            await call.message.answer(
+                t(
+                    "ticket_ask_original" if callback_data.action == "duplicate" else "ticket_ask_reason",
+                    id=ticket.id,
+                ),
+                reply_markup=keyboards.cancel(t),
+            )
         return
     if callback_data.action == "close":
         await tickets.close(session, ticket)
@@ -553,6 +571,42 @@ async def ticket_canned(
     await call.answer(t("adm_ticket_replied"))
     text, kb = await _ticket_view(session, t, ticket, staff)
     await show(call, text, kb)
+
+
+@router.message(AdminStates.ticket_decision, StaffOnly("tickets.reply"))
+async def ticket_decision(
+    message: Message,
+    session: AsyncSession,
+    shop: ShopRow,
+    t: Texts,
+    staff: StaffIdentity,
+    cfg: dict[str, Any],
+    state: FSMContext,
+) -> None:
+    from paurubot.core.ticket_decisions import resolve
+
+    data = await state.get_data()
+    value = (message.text or "").strip()
+    duplicate = data.get("decision") == "duplicate"
+    number = value.lstrip("#")
+    if duplicate and not (number.isdecimal() and len(number) <= 19):
+        await message.answer(t("ticket_duplicate_invalid"))
+        return
+    try:
+        await resolve(
+            session,
+            shop.id,
+            int(data["ticket_id"]),
+            actor(staff),
+            duplicate_of=int(number) if duplicate else None,
+            reason=None if duplicate else value,
+        )
+    except tickets.TicketError as exc:
+        await message.answer(t(exc.key))
+        return
+    await session.commit()
+    await state.clear()
+    await message.answer(t("ticket_closed_ok"), reply_markup=menu(t, cfg, staff))
 
 
 @router.message(AdminStates.ticket_reply)

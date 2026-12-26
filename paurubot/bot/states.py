@@ -72,6 +72,7 @@ class AdminStates(StatesGroup):
     adjust = State()
     broadcast = State()
     reject_reason = State()
+    ticket_decision = State()
     ticket_reply = State()
     ticket_note = State()
     message = State()

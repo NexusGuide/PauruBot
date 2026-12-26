@@ -934,6 +934,8 @@
   "err_terms_required": "این مشتری هنوز قوانین را نپذیرفته است.",
   "err_text_required": "متن پیام را بنویسید.",
   "err_ticket_auto_close_days_invalid": "روزهای بستن خودکار تیکت باید بین ۰ و ۳۶۵ باشد.",
+  "err_ticket_duplicate_invalid": "شمارهٔ یک تیکت باز دیگر از همین مشتری را وارد کنید.",
+  "err_ticket_decision_invalid": "علت رد باید بین ۱ تا ۱۰۰۰ نویسه باشد.",
   "err_ticket_closed": "این تیکت بسته شده است.",
   "err_ticket_department_unknown": "این بخش وجود ندارد.",
   "err_ticket_limit": "تیکت‌های باز زیاد است؛ اول یکی را ببندید.",

@@ -1120,6 +1120,15 @@ async def simple_customer(session: AsyncSession, job: queue.Claimed) -> None:
             id=int(job.payload["ticket_id"]),
             subject=esc(str(job.payload.get("subject", ""))),
         )
+        if job.payload.get("decision_message_id"):
+            final = await session.get(TicketMessage, int(job.payload["decision_message_id"]))
+            if (
+                final
+                and final.ticket_id == int(job.payload["ticket_id"])
+                and not final.is_internal
+                and final.author_type == "staff"
+            ):
+                text += "\n\n" + esc(final.text or "")
     elif job.kind == "card_verify_result":
         text = t(
             "card_verify_approved" if job.payload.get("approved") else "card_verify_rejected",

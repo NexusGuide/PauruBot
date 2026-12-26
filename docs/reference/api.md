@@ -343,6 +343,7 @@ Every route the server answers, with who may call it. Staff routes accept the ad
 | POST | `/api/admin/tickets/{ticket_id}/note` | `tickets.reply` | Add ticket note |
 | POST | `/api/admin/tickets/{ticket_id}/reopen` | `tickets.reply` | Reopen ticket |
 | POST | `/api/admin/tickets/{ticket_id}/reply` | `tickets.reply` | Reply |
+| POST | `/api/admin/tickets/{ticket_id}/resolve` | `tickets.reply` | Resolve ticket |
 | GET | `/api/admin/tickets/{ticket_id}` | `tickets.read` | Ticket detail |
 | PATCH | `/api/admin/tickets/{ticket_id}` | `tickets.reply` | Update ticket |
 | GET | `/api/admin/tickets` | `tickets.read` | List tickets |
