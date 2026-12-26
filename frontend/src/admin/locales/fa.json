@@ -2061,6 +2061,8 @@
   "setting_miniapp_accent_hint": "یک رنگ آماده یا هر کد #RRGGBB؛ رنگ متن خودکار انتخاب می‌شود. هر ربات نماینده رنگ خودش را دارد.",
   "setting_miniapp_enabled": "مینی‌اپ روشن است",
   "setting_miniapp_enabled_hint": "دکمهٔ باز کردن مینی‌اپ در ربات نشان داده می‌شود.",
+  "setting_miniapp_allow_mode": "اجازهٔ انتخاب حالت روشن و تاریک به مشتری",
+  "setting_miniapp_allow_palette": "اجازهٔ انتخاب پالت رنگی به مشتری",
   "setting_miniapp_logo": "لوگوی مینی‌اپ از عکس پروفایل ربات",
   "setting_miniapp_logo_hint": "عکس پروفایل ربات در تلگرام کنار نام فروشگاه در صفحهٔ اصلی مینی‌اپ نشان داده می‌شود (تا چند ساعت کش می‌شود).",
   "setting_miniapp_notice": "اطلاعیهٔ صفحهٔ اصلی مینی‌اپ",

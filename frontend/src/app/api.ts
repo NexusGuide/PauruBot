@@ -30,6 +30,8 @@ export interface Me {
     support: string | null;
     languages: string[];
     /** The shop's own look (REF-08); missing from older servers. */
+    allow_mode?: boolean;
+    allow_palette?: boolean;
     brand?: { accent: string | null; hex?: string | null; logo: boolean; notice: string | null };
   };
   /** True on the main shop: this customer may apply to become a partner (0.1.3). */

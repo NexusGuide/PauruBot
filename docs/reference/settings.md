@@ -186,6 +186,8 @@ Each shop's settings, changed in the admin panel under Settings (appearance ones
 |---|---|---|---|
 | `miniapp_enabled` | bool | true | Mini App is on. The bot shows the button that opens the Mini App |
 | `miniapp_accent` | str | "" | Mini App accent colour. A preset, or any #RRGGBB colour; the readable ink is chosen automatically. Each reseller bot has its own |
+| `miniapp_allow_mode` | bool | true | Let customers select light or dark mode |
+| `miniapp_allow_palette` | bool | false | Let customers choose a color palette |
 | `miniapp_logo` | bool | false | Mini App logo from the bot's profile photo. The bot's Telegram profile photo shows beside the shop name on the Mini App home screen (cached for a few hours) |
 | `miniapp_notice` | str | "" | Mini App home notice. One short paragraph (300 characters at most) above the wallet. Empty means none |
 | `miniapp_notice_expires_at` | str | "" | Mini App notice expiry (UTC ISO). Optional ISO timestamp (e.g. 2026-12-01T20:00:00Z) to automatically clear the Mini App notice banner |
