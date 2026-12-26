@@ -48,3 +48,21 @@ async def request_card(session: AsyncSession, c: Customer, amount: int, card_id:
         memo=card.masked,
     )
     return result.journal.id
+
+
+async def convert(session: AsyncSession, c: Customer, amount: int, message_id: int) -> None:
+    from paurubot.ledger.accounts import wallet_account
+
+    if c.is_banned or not 0 < amount < 2**63:
+        raise LedgerError("invalid amount")
+    src = await income(session, c.shop_id, c.id)
+    dest = await wallet_account(session, c.shop_id, c.id)
+    await transfer(
+        session,
+        shop_id=c.shop_id,
+        source_id=src.id,
+        target_id=dest.id,
+        amount=amount,
+        kind="invite_convert",
+        idempotency_key=f"invite-convert:{c.id}:{message_id}",
+    )

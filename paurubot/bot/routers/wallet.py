@@ -87,6 +87,21 @@ async def invite_card(message: Message, session: AsyncSession, customer: Custome
     await message.answer(t("invite_recorded", number=jid))
 
 
+@router.message(Command("invitewallet"), F.chat.type == "private")
+async def invite_wallet(message: Message, session: AsyncSession, customer: Customer, t: Texts) -> None:
+    from paurubot.ledger.invites import convert
+    from paurubot.ledger.posting import LedgerError
+
+    try:
+        _, value = (message.text or "").split()
+        await convert(session, customer, int(value), message.message_id)
+    except (ValueError, LedgerError):
+        await message.answer(t("invite_wallet_help"))
+        return
+    await session.commit()
+    await message.answer(await wallet_text(session, customer, t))
+
+
 @router.message(Btn("btn_wallet"))
 async def wallet_entry(
     message: Message,

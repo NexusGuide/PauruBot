@@ -145,3 +145,12 @@ async def test_invite_request(session, shop):
         await request_card(session, c, 7000, card, 19)
     with pytest.raises(LedgerError):
         await request_card(session, await factories.customer(session, shop), 1000, card, 21)
+
+
+async def test_convert_invites(session, shop):
+    from paurubot.ledger.invites import convert
+
+    c = await _earned(session, shop)
+    for _ in range(2):
+        await convert(session, c, 3000, 9)
+    assert await wallet_balance(session, shop.id, c.id) == 3000
