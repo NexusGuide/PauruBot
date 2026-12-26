@@ -35,11 +35,26 @@ async def render(
     if not message.bot or not await enabled(message):
         return False
     payload = options.get("payload") or content(text, options)
-    if edit and (message.rich_message is not None or message.text is not None):
+    target = message.message_id
+    if edit and isinstance(target, int):
+        seen = {target}
+        try:
+            for _ in range(12):
+                key = f"replacement:{message.bot.id}:{message.chat.id}:{target}"
+                raw = (await kv.marked([key])).get(key)
+                if not raw or not raw.isdecimal() or len(raw) > 12 or int(raw) <= 0 or int(raw) in seen:
+                    break
+                target = int(raw)
+                seen.add(target)
+        except (RedisError, RuntimeError):
+            pass
+    if edit and (
+        target != message.message_id or message.rich_message is not None or message.text is not None
+    ):
         try:
             await message.bot.edit_message_text(
                 chat_id=message.chat.id,
-                message_id=message.message_id,
+                message_id=target,
                 rich_message=payload,
                 reply_markup=markup,
                 parse_mode=None,
@@ -54,4 +69,20 @@ async def render(
         )
     except TelegramBadRequest:
         return False
+    if edit and sent.message_id != target:
+        from contextlib import suppress
+
+        from aiogram.exceptions import TelegramAPIError
+
+        with suppress(RedisError, RuntimeError):
+            await kv.mark(
+                f"replacement:{message.bot.id}:{message.chat.id}:{target}",
+                ttl=30 * 86400,
+                value=str(sent.message_id),
+            )
+        if message.reply_markup:
+            with suppress(TelegramAPIError):
+                await message.bot.edit_message_reply_markup(
+                    chat_id=message.chat.id, message_id=target, reply_markup=None
+                )
     return bool(sent)
