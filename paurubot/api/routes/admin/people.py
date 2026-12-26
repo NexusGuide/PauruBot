@@ -1114,8 +1114,16 @@ async def reply(
                 shop_id=ctx.shop_id,
             )
         else:
-            await tickets.add_message(db, ticket, author_type="staff", author_id=ctx.staff.id, text=body.text)
-            await queue.enqueue(db, "notify", "ticket_reply", {"ticket_id": ticket.id}, shop_id=ctx.shop_id)
+            message = await tickets.add_message(
+                db, ticket, author_type="staff", author_id=ctx.staff.id, text=body.text
+            )
+            await queue.enqueue(
+                db,
+                "notify",
+                "ticket_reply",
+                {"ticket_id": ticket.id, "message_id": message.id},
+                shop_id=ctx.shop_id,
+            )
     except tickets.TicketError as exc:
         raise HTTPException(status_code=409, detail=exc.key) from exc
     return {"ok": True}

@@ -32,6 +32,12 @@ class Fun(CallbackData, prefix="g"):
 def _prize_text(t: Texts, prize: dict[str, Any]) -> str:
     if prize["kind"] == "points":
         return t("wheel_prize_points", amount=prize["value"])
+    if prize["kind"] == "service":
+        return t("wheel_service", value=prize["value"])
+    if prize["kind"] == "days":
+        return t("wheel_days", value=prize["value"])
+    if prize["kind"] == "volume":
+        return t("wheel_volume", value=prize["value"])
     if prize["kind"] == "wallet":
         return t("wheel_prize_wallet", amount=money(int(prize["value"])))
     if prize["kind"] == "discount":
@@ -109,6 +115,11 @@ async def do_spin(
 
         await asyncio.sleep(DICE_ANIMATION)  # the result after Telegram's animation stops
     text = t("wheel_result", label=esc(result.prize["label"])) + "\n" + _prize_text(t, result.prize)
+    if result.prize["kind"] in {"volume", "days"}:
+        text += "\n" + t("wheel_how", wid=result.spin_id)
+        text += f"\n/wheeltargets {result.spin_id}"
+        if cfg.get("wheel_claim_hours"):
+            text += "\n" + t("wheel_deadline", hours=cfg["wheel_claim_hours"])
     if result.code:
         text += "\n" + t("wheel_code", code=esc(result.code))
     await show(call, text)

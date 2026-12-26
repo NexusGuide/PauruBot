@@ -1528,13 +1528,21 @@ async def ticket_new_message(session: AsyncSession, job: queue.Claimed) -> None:
             skip_dm = alert_key in await kv.marked([alert_key])
         except Exception:
             skip_dm = False
-    if not skip_dm:
+    live = bool(cfg.get("ticket_live_seconds"))
+    if live or not skip_dm:
         for chat_id in await _ticket_staff_chats(session, ticket):
+            if live:
+                from paurubot.bot.ticket_live import refresh_staff
+
+                if await refresh_staff(session, ticket, chat_id, t):
+                    continue
+            if skip_dm:
+                continue
             try:
                 await telegram.send_text(chat_id, text, reply_markup=markup, shop_id=shop_id)
             except telegram.Undeliverable:
                 continue
-        if single_alert:
+        if single_alert and not skip_dm:
             try:
                 await kv.mark(alert_key, 7 * 86400, "1")
             except Exception:
@@ -1591,7 +1599,7 @@ async def ticket_reply(session: AsyncSession, job: queue.Claimed) -> None:
     except Exception:
         pass
     customer = await session.get(Customer, ticket.customer_id)
-    if customer is None:
+    if customer is None or customer.shop_id != ticket.shop_id:
         return
     t = await _texts(session, customer)
     markup = InlineKeyboardMarkup(
@@ -1606,11 +1614,51 @@ async def ticket_reply(session: AsyncSession, job: queue.Claimed) -> None:
     caption = t("ticket_answered", id=ticket.id, subject=esc(ticket.subject))
     message_id = job.payload.get("message_id")
     msg = await session.get(TicketMessage, int(message_id)) if message_id else None
+    if msg is not None and (msg.ticket_id != ticket.id or msg.is_internal or msg.author_type != "staff"):
+        return
     raw_data = (
         await session.scalar(select(TicketMessage.attachment_data).where(TicketMessage.id == msg.id))
         if msg is not None and not msg.attachment_expired
         else None
     )
+    from paurubot.bot import ticket_live
+
+    cfg = await shop_settings.load(session, ticket.shop_id)
+    live = bool(
+        cfg.get("ticket_live_seconds")
+        and msg
+        and not customer.is_banned
+        and await ticket_live.customer_active(ticket, customer.telegram_id)
+    )
+    options = {"disable_notification": bool(cfg.get("ticket_live_silent"))} if live else {}
+    if live and msg and msg.text:
+        caption = ticket_live.preview(caption, msg.text, 980 if raw_data or msg.attachment_file_id else 3900)
+    if live and msg and msg.attachment_file_id and not raw_data and not msg.attachment_expired:
+        try:
+            if msg.attachment_kind == "photo":
+                await telegram.send_photo(
+                    customer.telegram_id,
+                    msg.attachment_file_id,
+                    caption=caption,
+                    reply_markup=markup,
+                    shop_id=customer.shop_id,
+                    **options,
+                )
+            else:
+                await telegram.send_document(
+                    customer.telegram_id,
+                    msg.attachment_file_id,
+                    caption=caption,
+                    reply_markup=markup,
+                    shop_id=customer.shop_id,
+                    **options,
+                )
+            return
+        except telegram.Undeliverable:
+            customer.blocked_bot_at = utcnow()
+            return
+        except Exception:
+            log.warning("could not forward staff attachment %s", msg.id)
     if msg is not None and raw_data:
         mime = (msg.attachment_mime or "").lower()
         filename = msg.attachment_name or ("attachment.jpg" if mime.startswith("image/") else "attachment")
@@ -1623,6 +1671,7 @@ async def ticket_reply(session: AsyncSession, job: queue.Claimed) -> None:
                     caption=caption,
                     reply_markup=await notice_markup(session, customer, markup),
                     shop_id=customer.shop_id,
+                    **options,
                 )
             else:
                 await telegram.send_document(
@@ -1631,6 +1680,7 @@ async def ticket_reply(session: AsyncSession, job: queue.Claimed) -> None:
                     caption=caption,
                     reply_markup=await notice_markup(session, customer, markup),
                     shop_id=customer.shop_id,
+                    **options,
                 )
             return
         except telegram.Undeliverable:
@@ -1638,7 +1688,7 @@ async def ticket_reply(session: AsyncSession, job: queue.Claimed) -> None:
             return
         except Exception:
             log.warning("could not send ticket attachment for message %s", msg.id)
-    await _to_customer(session, customer, caption, reply_markup=markup)
+    await _to_customer(session, customer, caption, reply_markup=markup, **options)
 
 
 async def report_job(session: AsyncSession, job: queue.Claimed) -> None:

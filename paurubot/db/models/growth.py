@@ -23,6 +23,7 @@ class WheelSpin(Base, TimestampMixin):
     kind: Mapped[str] = mapped_column(String(16))
     value: Mapped[int] = mapped_column(default=0)
     code: Mapped[str | None] = mapped_column(String(32))
+    delivery: Mapped[dict[str, Any] | None] = mapped_column(JSON(none_as_null=True))
 
 
 class Lottery(Base, TimestampMixin):

@@ -25,6 +25,10 @@ class Spec:
 
 SPECS: dict[str, Spec] = {
     # general
+    "admission_enabled": Spec(bool, False, "general"),
+    "staff_self_enabled": Spec(bool, False, "general"),
+    "staff_self_plans": Spec(list, [], "general"),
+    "staff_self_quota": Spec(int, 1, "general"),
     "bot_enabled": Spec(bool, True, "general"),
     "languages": Spec(list, ["fa", "en"], "general"),
     "require_phone": Spec(bool, False, "general"),
@@ -107,6 +111,16 @@ SPECS: dict[str, Spec] = {
     "club_unit": Spec(int, 0, "growth"),
     # A time-limited discount for customers on the whole catalog, or only some categories
     # (ClockBot parity). 0 is off; an empty end means until turned off.
+    "catalog_discount_draw_low": Spec(int, 0, "growth"),
+    "catalog_discount_draw_high": Spec(int, 0, "growth"),
+    "catalog_discount_draw_min_pct": Spec(int, 0, "growth"),
+    "catalog_discount_draw_max_pct": Spec(int, 0, "growth"),
+    "catalog_discount_draw_fixed_budget": Spec(int, 0, "growth"),
+    "catalog_discount_draw_percent_budget": Spec(int, 0, "growth"),
+    "catalog_discount_draw_minimum": Spec(int, 0, "growth"),
+    "catalog_discount_draw_plans": Spec(list, [], "growth"),
+    "catalog_discount_draw_quota": Spec(int, 0, "growth"),
+    "catalog_discount_draw_renew": Spec(bool, False, "growth"),
     "catalog_discount_percent": Spec(int, 0, "growth"),
     "catalog_discount_until": Spec(str, "", "growth"),
     "catalog_discount_category_ids": Spec(list, [], "growth"),
@@ -123,6 +137,9 @@ SPECS: dict[str, Spec] = {
     "sale_gift_days_first": Spec(bool, False, "loyalty"),
     "wheel_enabled": Spec(bool, False, "growth"),
     "wheel_min_balance": Spec(int, 0, "growth"),
+    "wheel_service_panel": Spec(int, 0, "growth"),
+    "wheel_service_days": Spec(int, 30, "growth"),
+    "wheel_claim_hours": Spec(int, 0, "growth"),
     "wheel_every_hours": Spec(int, 24, "growth"),
     "wheel_buyers_only": Spec(bool, True, "growth"),
     # Foxima parity: the wheel can instead be Telegram's own dice ("dice": a six wins) or slot
@@ -198,6 +215,8 @@ SPECS: dict[str, Spec] = {
     # Remind staff about open tickets waiting for a reply after this many minutes (0: off).
     "ticket_reminder_minutes": Spec(int, 0, "tickets"),
     # Alert staff once per open ticket until staff replies (anti-spam).
+    "ticket_live_seconds": Spec(int, 0, "tickets"),
+    "ticket_live_silent": Spec(bool, False, "tickets"),
     "ticket_single_alert": Spec(bool, False, "tickets"),
     # Open support tickets only inside the Mini App instead of Telegram text prompts.
     "ticket_miniapp_only": Spec(bool, False, "tickets"),
@@ -327,6 +346,24 @@ SPECS: dict[str, Spec] = {
     "upgrade_enabled": Spec(bool, True, "services"),
     "short_first_hours": Spec(int, 0, "services"),
     "short_last_hours": Spec(int, 0, "services"),
+    "pause_enabled": Spec(bool, False, "services"),
+    "pause_days": Spec(int, 1, "services"),
+    "pause_count": Spec(int, 1, "services"),
+    "pause_min_days": Spec(int, 0, "services"),
+    "pause_plans": Spec(list, [], "services"),
+    "emergency_enabled": Spec(bool, False, "services"),
+    "emergency_gb": Spec(int, 1, "services"),
+    "emergency_hours": Spec(int, 24, "services"),
+    "emergency_cooldown": Spec(int, 30, "services"),
+    "emergency_minimum": Spec(int, 0, "services"),
+    "emergency_daily": Spec(int, 0, "services"),
+    "emergency_plans": Spec(list, [], "services"),
+    "emergency_price": Spec(int, 0, "services"),
+    "emergency_auto": Spec(bool, False, "services"),
+    "emergency_review": Spec(bool, False, "services"),
+    "emergency_ttl": Spec(int, 24, "services"),
+    "emergency_on_limit": Spec(bool, True, "services"),
+    "emergency_on_expiry": Spec(bool, True, "services"),
     "renew_queue_when_active": Spec(bool, False, "services"),
     "ban_disables_services": Spec(bool, True, "services"),
     "branded_sub_links": Spec(bool, True, "services"),
@@ -646,6 +683,36 @@ def _check(key: str, value: Any) -> None:
         }.get(key, 0)
     ):
         raise SettingError(f"{key}_invalid")
+    if key == "pause_days" and not 1 <= value <= 90:
+        raise SettingError("pause_days_invalid")
+    if key == "pause_count" and not 1 <= value <= 10:
+        raise SettingError("pause_count_invalid")
+    if key == "pause_min_days" and not 0 <= value <= 30:
+        raise SettingError("pause_min_days_invalid")
+    if key == "pause_plans" and not all(type(x) is int and x > 0 for x in value):
+        raise SettingError("pause_plans_invalid")
+    if key == "emergency_gb" and not 1 <= value <= 20:
+        raise SettingError("emergency_gb_invalid")
+    if key == "emergency_hours" and not 1 <= value <= 72:
+        raise SettingError("emergency_hours_invalid")
+    if key == "emergency_cooldown" and not 1 <= value <= 365:
+        raise SettingError("emergency_cooldown_invalid")
+    if key == "emergency_minimum" and not 0 <= value <= 1000000000:
+        raise SettingError("emergency_minimum_invalid")
+    if key == "emergency_daily" and not 0 <= value <= 1000000:
+        raise SettingError("emergency_daily_invalid")
+    if key == "emergency_plans" and not all(type(v) is int and v > 0 for v in value):
+        raise SettingError("emergency_plans_invalid")
+    if key == "emergency_price" and not 0 <= value <= 1000000000:
+        raise SettingError("emergency_price_invalid")
+    if key == "emergency_ttl" and not 1 <= value <= 168:
+        raise SettingError("emergency_ttl_invalid")
+    if key == "staff_self_plans" and not all(type(v) is int and v > 0 for v in value):
+        raise SettingError("staff_self_plans_invalid")
+    if key == "staff_self_quota" and not 1 <= value <= 30:
+        raise SettingError("staff_self_quota_invalid")
+    if key == "ticket_live_seconds" and not 0 <= value <= 3600:
+        raise SettingError("ticket_live_seconds_invalid")
     if key == "delete_warn_days" and not 0 <= value <= 30:
         raise SettingError("delete_warn_days_invalid")
     if key == "warn_time_percent" and not 0 <= value <= 99:
@@ -668,6 +735,24 @@ def _check(key: str, value: Any) -> None:
         raise SettingError("auto_renew_lead_invalid")
     if key.endswith("_coupon_percent") and not 0 <= value <= 90:
         raise SettingError("event_coupon_invalid")
+    if key == "catalog_discount_draw_low" and not 0 <= value <= 1000000000:
+        raise SettingError("catalog_discount_draw_low_invalid")
+    if key == "catalog_discount_draw_high" and not 0 <= value <= 1000000000:
+        raise SettingError("catalog_discount_draw_high_invalid")
+    if key == "catalog_discount_draw_min_pct" and not 0 <= value <= 90:
+        raise SettingError("catalog_discount_draw_min_pct_invalid")
+    if key == "catalog_discount_draw_max_pct" and not 0 <= value <= 90:
+        raise SettingError("catalog_discount_draw_max_pct_invalid")
+    if key == "catalog_discount_draw_fixed_budget" and not 0 <= value <= 2000000000:
+        raise SettingError("catalog_discount_draw_fixed_budget_invalid")
+    if key == "catalog_discount_draw_percent_budget" and not 0 <= value <= 2000000000:
+        raise SettingError("catalog_discount_draw_percent_budget_invalid")
+    if key == "catalog_discount_draw_minimum" and not 0 <= value <= 1000000000:
+        raise SettingError("catalog_discount_draw_minimum_invalid")
+    if key == "catalog_discount_draw_plans" and not all(type(x) is int and x > 0 for x in value):
+        raise SettingError("catalog_discount_draw_plans_invalid")
+    if key == "catalog_discount_draw_quota" and not 0 <= value <= 100000:
+        raise SettingError("catalog_discount_draw_quota_invalid")
     if key == "catalog_discount_percent" and not 0 <= value <= 90:
         raise SettingError("catalog_discount_percent_invalid")
     if key == "catalog_discount_until" and value:
@@ -707,6 +792,12 @@ def _check(key: str, value: Any) -> None:
         _check_method_rules(value)
     if key == "auto_replies":
         _check_auto_replies(value)
+    if key == "wheel_service_panel" and not 0 <= value <= 2147483647:
+        raise SettingError("wheel_service_panel_invalid")
+    if key == "wheel_service_days" and not 1 <= value <= 3650:
+        raise SettingError("wheel_service_days_invalid")
+    if key == "wheel_claim_hours" and not 0 <= value <= 8760:
+        raise SettingError("wheel_claim_hours_invalid")
     if key == "wheel_style" and value not in {"wheel", "dice", "slot"}:
         raise SettingError("wheel_style_invalid")
     if key in {"wheel_dice_prize", "wheel_games_prize"} and not 0 <= value <= 10**9:

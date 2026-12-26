@@ -8,6 +8,10 @@ Each shop's settings, changed in the admin panel under Settings (appearance ones
 
 | Key | Type | Default | Meaning |
 |---|---|---|---|
+| `admission_enabled` | bool | false | Review new customers. Review with /admissions. Existing customers are unaffected |
+| `staff_self_enabled` | bool | false | Complimentary staff service. Use /staffservice as an authorized owner or admin. Once per month by default |
+| `staff_self_plans` | list | [] | Personal staff plans. Empty allows all eligible direct panel plans |
+| `staff_self_quota` | int | 1 | Monthly personal service quota. 1 to 30 orders per manager each calendar month |
 | `bot_enabled` | bool | true | Bot is on. When off, users only get the maintenance message and the Mini App is closed. Staff (you included) still see the bot as usual so they can work; test from an ordinary account. It can take up to 15 seconds |
 | `languages` | list | ["fa", "en"] | Bot languages. Language codes, e.g. fa, en |
 | `require_phone` | bool | false | Ask for phone number. People share their number before using the bot |
@@ -86,6 +90,16 @@ Each shop's settings, changed in the admin panel under Settings (appearance ones
 | `start_gift_amount` | int | 0 | Welcome gift for new customers (Toman). Added to the wallet once, on first /start. 0 turns it off; keep it small |
 | `start_gift_referred_only` | bool | true | Welcome gift only for invited customers |
 | `club_unit` | int | 0 | Toman per club point. Completed purchases and renewals only. Zero disables awards. Refunds reverse the original points |
+| `catalog_discount_draw_low` | int | 0 | Minimum surprise amount. Above the maximum disables this rule |
+| `catalog_discount_draw_high` | int | 0 | Maximum surprise amount. Zero disables. The draw stays fixed per customer and plan each month |
+| `catalog_discount_draw_min_pct` | int | 0 | Minimum surprise percentage. Range 0 to 90 |
+| `catalog_discount_draw_max_pct` | int | 0 | Maximum surprise percentage. Zero disables. The larger eligible saving wins |
+| `catalog_discount_draw_fixed_budget` | int | 0 | Monthly fixed discount budget. Zero means unlimited. Open orders reserve funds |
+| `catalog_discount_draw_percent_budget` | int | 0 | Monthly percentage discount budget. Calendar month in bot time. Zero means unlimited |
+| `catalog_discount_draw_minimum` | int | 0 | Minimum surprise subtotal. Minimum before the draw |
+| `catalog_discount_draw_plans` | list | [] | Eligible surprise plans. Empty allows all plans |
+| `catalog_discount_draw_quota` | int | 0 | Monthly draws per customer. Discounted order count. Zero means unlimited |
+| `catalog_discount_draw_renew` | bool | false | Surprise on renewal. Manual plan renewals only |
 | `catalog_discount_percent` | int | 0 | Time-limited shop discount (%). On plan prices for customers; resellers keep their own prices. 0 is off |
 | `catalog_discount_until` | str | "" | Discount ends. Empty: until you turn it off |
 | `catalog_discount_category_ids` | list | [] | Only these categories |
@@ -96,6 +110,9 @@ Each shop's settings, changed in the admin panel under Settings (appearance ones
 | `return_coupon_percent` | int | 0 | Return coupon after 30 days of inactivity. 0 disables issuance. 1–90% off, one use per private code, valid for 7 days |
 | `wheel_enabled` | bool | false | Lucky wheel. A Lucky wheel button in the bot gives a spin with a prize from the list below |
 | `wheel_min_balance` | int | 0 | Minimum wallet balance to play (0 off, no deduction) |
+| `wheel_service_panel` | int | 0 | Wheel service panel ID. Active panel in this shop |
+| `wheel_service_days` | int | 30 | Wheel service duration. 1 to 3650 days |
+| `wheel_claim_hours` | int | 0 | Wheel claim deadline. Hours, zero for unlimited. Future spins only |
 | `wheel_every_hours` | int | 24 | Hours between spins |
 | `wheel_buyers_only` | bool | true | Wheel only for buyers |
 | `wheel_style` | str | "wheel" | Wheel style. Wheel: your own prizes. Dice: a six wins. Slot: three of a kind wins |
@@ -232,6 +249,8 @@ Each shop's settings, changed in the admin panel under Settings (appearance ones
 |---|---|---|---|
 | `ticket_auto_close_days` | int | 0 | Auto-close answered tickets. When you answered a ticket and the customer wrote nothing for this many days, it closes by itself. A ticket where the customer waits on you never closes by itself. 0 turns it off (0–365 days) |
 | `ticket_reminder_minutes` | int | 0 | Unanswered ticket reminder (minutes). Remind staff about open customer tickets waiting longer than this many minutes (0 disables) |
+| `ticket_live_seconds` | int | 0 | Active ticket window. 1 to 3600 seconds. Zero disables live views |
+| `ticket_live_silent` | bool | false | Silent live replies. By default Telegram is asked to notify with sound |
 | `ticket_single_alert` | bool | false | One alert per open ticket. Avoid repeated staff DMs on consecutive customer messages until staff replies |
 | `ticket_miniapp_only` | bool | false | Tickets in Mini App only. Send customers to the Mini App tickets screen instead of creating tickets inside Telegram chat (requires an HTTPS public URL) |
 | `support_faq` | list | [] | Support FAQ items. Common Q&A buttons shown before opening a new support ticket: [{"q": "...", "a": "..."}] |
@@ -398,6 +417,24 @@ Each shop's settings, changed in the admin panel under Settings (appearance ones
 | `upgrade_enabled` | bool | true | Plan upgrades |
 | `short_first_hours` | int | 0 | first auto-renew shortfall reminder (hours). Hours since the first failed renewal. Zero disables this reminder, maximum 168. The immediate notice stays on |
 | `short_last_hours` | int | 0 | last auto-renew shortfall reminder (hours). Hours since the first failed renewal. Zero disables this reminder, maximum 168. The immediate notice stays on |
+| `pause_enabled` | bool | false | Temporary service pause. Active timed subscriptions only. Use /pause with the service ID |
+| `pause_days` | int | 1 | Maximum pause days. 1 to 90 |
+| `pause_count` | int | 1 | Pauses per expiry period. 1 to 10 |
+| `pause_min_days` | int | 0 | Days required before expiry. 0 to 30 |
+| `pause_plans` | list | [] | Plans eligible for pauses. Empty allows all plans |
+| `emergency_enabled` | bool | false | Enable emergency packs. Use /emergency with the exhausted service ID |
+| `emergency_gb` | int | 1 | Emergency volume (1–20 GB). Emergency volume (1–20 GB) |
+| `emergency_hours` | int | 24 | Emergency duration (1–72 hours). Emergency duration (1–72 hours) |
+| `emergency_cooldown` | int | 30 | Emergency cooldown (1–365 days). Once per purchase or renewal, subject to cooldown |
+| `emergency_minimum` | int | 0 | Minimum previous purchase. Required amount of a purchase or renewal on this service |
+| `emergency_daily` | int | 0 | Daily emergency pack limit. Zero disables the daily shop limit |
+| `emergency_plans` | list | [] | Eligible emergency plans. Empty allows all plans |
+| `emergency_price` | int | 0 | Emergency pack price. Zero is free. Paid claims require price confirmation |
+| `emergency_auto` | bool | false | Automatic free emergency pack. Free packs only, without a reserved renewal |
+| `emergency_review` | bool | false | Staff approval for emergency packs. Disables automatic grants. Customer claims again after approval |
+| `emergency_ttl` | int | 24 | Emergency approval window. 1 to 168 hours from submission |
+| `emergency_on_limit` | bool | true | Emergency on data exhaustion. Allow limited services |
+| `emergency_on_expiry` | bool | true | Emergency on expiry. Allow expired services |
 | `renew_queue_when_active` | bool | false | Reserve renewals for active services. Renewing a service that still has time and data applies when the current period ends |
 | `ban_disables_services` | bool | true | Banning disables services. Banning a customer turns their services off; unbanning turns them back on |
 | `branded_sub_links` | bool | true | Subscription links on your domain. Customers see a /s/... link on the bot's domain and the panel address stays hidden |

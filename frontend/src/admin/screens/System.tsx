@@ -181,6 +181,9 @@ function WheelPrizes({ value, onChange }: { value: Prize[]; onChange: (value: Pr
             <option value="points">{t("prize_kind_points")}</option>
             <option value="wallet">{t("prize_kind_wallet")}</option>
             <option value="discount">{t("prize_kind_discount")}</option>
+            <option value="volume">{t("prize_kind_volume")}</option>
+            <option value="days">{t("prize_kind_days")}</option>
+            <option value="service">{t("prize_kind_service")}</option>
             <option value="nothing">{t("prize_kind_nothing")}</option>
           </Select>
           <NumberInput aria-label={t("prize_value")} placeholder={t(prize.kind === "discount" ? "percent" : prize.kind === "wallet" ? "amount_toman" : "prize_value")}
@@ -502,11 +505,15 @@ function SettingControl({
     return <Field label={label} hint={hint}>{() => <DateTimeInput value={String(value ?? "")} onChange={onChange} />}</Field>;
   }
   if (
+    item.key === "catalog_discount_draw_plans" ||
     item.key === "catalog_discount_category_ids" ||
     item.key === "service_import_panel_ids" ||
+    item.key === "staff_self_plans" ||
+    item.key === "emergency_plans" ||
+    item.key === "pause_plans" ||
     item.key === "trial_panel_ids"
   ) {
-    const source = item.key === "catalog_discount_category_ids" ? "categories" : "panels";
+    const source = (item.key === "staff_self_plans" || item.key === "catalog_discount_draw_plans" || item.key === "emergency_plans" || item.key === "pause_plans") ? "plans" : item.key === "catalog_discount_category_ids" ? "categories" : "panels";
     return <Field label={label} hint={hint}>{() => <IdPicker source={source} value={Array.isArray(value) ? (value as number[]) : []} onChange={onChange} />}</Field>;
   }
   if (item.key === "wallet_topup_presets") {

@@ -333,7 +333,7 @@ export function Checkout() {
           <Line label={t("reseller_discount")} value={`− ${money(order.reseller_discount, locale)}`} tone="text-pista-700" />
         )}
         {order.code_discount > 0 && (
-          <Line label={t("code_discount")} value={`− ${money(order.code_discount, locale)}`} tone="text-pista-700" />
+          <Line label={order.surprise ? t("draw_saving") : t("code_discount")} value={`− ${money(order.code_discount, locale)}`} tone="text-pista-700" />
         )}
         <div className="my-2 border-t border-dashed border-[var(--line)]" />
         <Line label={t("total")} value={`${money(order.amount, locale)} ${t("currency")}`} strong />

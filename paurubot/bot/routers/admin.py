@@ -465,7 +465,9 @@ async def _ticket_view(
     kb.button(text=t("btn_ticket_close"), callback_data=Admin(section="ticket", action="close", id=tid))
     kb.adjust(2)
     kb.row(InlineKeyboardButton(text=t("btn_back"), callback_data=Admin(section="tickets").pack()))
-    return "\n\n".join(lines)[-3900:], kb.as_markup()
+    from paurubot.bot.ticket_live import transcript
+
+    return transcript(lines), kb.as_markup()
 
 
 @router.callback_query(Admin.filter(F.section == "ticket"), StaffOnly("tickets.reply"))
@@ -549,7 +551,9 @@ async def ticket_detail(
     else:
         await call.answer()
     text, kb = await _ticket_view(session, t, ticket, staff)
-    await show(call, text, kb)
+    from paurubot.bot.ticket_live import display
+
+    await display(session, call, ticket, "staff", text, kb)
 
 
 @router.callback_query(Admin.filter(F.section == "tcanned"), StaffOnly("tickets.reply"))
@@ -568,7 +572,7 @@ async def ticket_canned(
         return
     customer = await session.get(Customer, ticket.customer_id)
     try:
-        await tickets.add_message(
+        reply_row = await tickets.add_message(
             session,
             ticket,
             author_type="staff",
@@ -578,10 +582,18 @@ async def ticket_canned(
     except tickets.TicketError as exc:
         await call.answer(t(exc.key), show_alert=True)
         return
-    await queue.enqueue(session, "notify", "ticket_reply", {"ticket_id": ticket.id}, shop_id=shop.id)
+    await queue.enqueue(
+        session,
+        "notify",
+        "ticket_reply",
+        {"ticket_id": ticket.id, "message_id": reply_row.id},
+        shop_id=shop.id,
+    )
     await call.answer(t("adm_ticket_replied"))
     text, kb = await _ticket_view(session, t, ticket, staff)
-    await show(call, text, kb)
+    from paurubot.bot.ticket_live import display
+
+    await display(session, call, ticket, "staff", text, kb)
 
 
 @router.message(AdminStates.ticket_decision, StaffOnly("tickets.reply"))
@@ -644,7 +656,7 @@ async def ticket_reply(
         else (message.document.file_id if message.document else None)
     )
     try:
-        await tickets.add_message(
+        reply_row = await tickets.add_message(
             session,
             ticket,
             author_type="staff",
@@ -660,7 +672,13 @@ async def ticket_reply(
     if note:  # staff-only: the customer is not told
         await message.answer(t("adm_ticket_noted"), reply_markup=menu(t, cfg, staff))
         return
-    await queue.enqueue(session, "notify", "ticket_reply", {"ticket_id": ticket.id}, shop_id=shop.id)
+    await queue.enqueue(
+        session,
+        "notify",
+        "ticket_reply",
+        {"ticket_id": ticket.id, "message_id": reply_row.id},
+        shop_id=shop.id,
+    )
     await message.answer(t("adm_ticket_replied"), reply_markup=menu(t, cfg, staff))
 
 

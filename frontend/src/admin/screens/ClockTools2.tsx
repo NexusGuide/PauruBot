@@ -84,14 +84,14 @@ export function DateTimeInput({ value, onChange }: { value: string; onChange: (v
   return <Input type="datetime-local" dir="ltr" value={toLocal(value)} onChange={(e) => onChange(toIso(e.target.value))} />;
 }
 
-export function IdPicker({ source, value, onChange }: { source: "panels" | "categories"; value: number[]; onChange: (value: number[]) => void }) {
+export function IdPicker({ source, value, onChange }: { source: "panels" | "categories" | "plans"; value: number[]; onChange: (value: number[]) => void }) {
   const { t } = useSession();
   const panels = useLoad<{ items: { id: number; name: string }[] }>(source === "panels" ? "/api/admin/panels" : null);
-  const catalog = useLoad<{ categories: { id: number; title: string }[] }>(source === "categories" ? "/api/admin/catalog" : null);
+  const catalog = useLoad<{ plans: { id: number; title: string }[]; categories: { id: number; title: string }[] }>(source !== "panels" ? "/api/admin/catalog" : null);
   const options =
     source === "panels"
       ? (panels.data?.items ?? []).map((p) => ({ id: p.id, title: p.name }))
-      : (catalog.data?.categories ?? []).map((c) => ({ id: c.id, title: c.title }));
+      : (catalog.data?.[source] ?? []).map((c) => ({ id: c.id, title: c.title }));
   return (
     <div className="flex flex-col gap-1.5">
       <p className="text-[0.78rem] text-[var(--hint)]">{t("ids_none_means_all")}</p>
@@ -359,15 +359,23 @@ export function StuckOrders() {
 }
 
 export function CustomerPhoto({ customerId, name }: { customerId: number; name: string }) {
-  const [failed, setFailed] = useState(false);
-  if (failed) {
-    return (
-      <span className="flex size-12 items-center justify-center rounded-full bg-firouzeh-100 text-lg font-extrabold text-firouzeh-700">
-        {name.slice(0, 1).toUpperCase()}
-      </span>
-    );
-  }
-  return <img src={`/api/admin/customers/${customerId}/photo`} alt="" onError={() => setFailed(true)} className="size-12 rounded-full object-cover" />;
+  const { t } = useSession();
+  const [retry, setRetry] = useState({ id: customerId, count: 0 });
+  const [failed, setFailed] = useState("");
+  const count = retry.id === customerId ? retry.count : 0;
+  const url = `/api/admin/customers/${customerId}/photo${count ? `?refresh=true&attempt=${count}` : ""}`;
+  return (
+    <button type="button" className="shrink-0 rounded-full" title={t("refresh_photo")} aria-label={t("refresh_photo")}
+      onClick={() => setRetry({ id: customerId, count: count + 1 })}>
+      {failed === url ? (
+        <span className="flex size-12 items-center justify-center rounded-full bg-firouzeh-100 text-lg font-extrabold text-firouzeh-700">
+          {name.slice(0, 1).toUpperCase()}
+        </span>
+      ) : (
+        <img key={url} src={url} alt="" onError={() => setFailed(url)} className="size-12 rounded-full object-cover" />
+      )}
+    </button>
+  );
 }
 
 export function QuickRenewButton({ customerId, onDone }: { customerId: number; onDone: () => void }) {

@@ -293,6 +293,8 @@ async def _create_service(session: AsyncSession, order: Order) -> Service:
                 options[dst] = override
     elif params.get("custom"):
         custom = params["custom"]
+        if order.source == "emergency":
+            trial_hours = int(params["hours"])
         days, data_gb, ip_limit = int(custom.get("days") or 0), int(custom.get("gb") or 0), 0
     else:
         assert plan is not None
@@ -439,6 +441,13 @@ async def _modify_service(session: AsyncSession, order: Order) -> Service:
         await session.get(Service, order.service_id, populate_existing=True) if order.service_id else None
     )
     if service is None or service.status == ServiceStatus.DELETED:
+        raise ProvisionError("service_not_found")
+    if order.source == "wheel" and (
+        service.shop_id != order.shop_id
+        or service.customer_id != order.customer_id
+        or service.disabled_reason
+        or (service.pause_state or {}).get("until")
+    ):
         raise ProvisionError("service_not_found")
     panel = await session.get(Panel, service.panel_id)
     assert panel is not None
@@ -1416,6 +1425,8 @@ async def set_enabled(
     panel = await session.get(Panel, service.panel_id)
     assert panel is not None
     info = await (await driver_for(panel)).update_user(ref(service), enabled=enabled)
+    if (service.pause_state or {}).get("until"):
+        service.pause_state = None
     cfg = await shop_settings.load(session, service.shop_id)
     apply_panel_user(service, info, coefficient=shop_settings.usage_coefficient(cfg))
     if enabled:

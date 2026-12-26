@@ -200,6 +200,10 @@ class ContextMiddleware(BaseMiddleware):
                 except Exception:
                     log.debug("could not cache pending start for customer %s", customer.id)
             staff = await resolve_staff(session, shop.id, tg_user.id)
+            if cfg.get("ticket_live_seconds") and not financial_update:
+                from paurubot.bot.ticket_live import leave
+
+                await leave(shop.id, tg_user.id)
             from paurubot.core import trials
             from paurubot.ledger.accounts import wallet_balance
 
@@ -234,6 +238,13 @@ class ContextMiddleware(BaseMiddleware):
                 t=texts,
                 trial_used=trial_used,
             )
+            from paurubot.core import admission
+
+            review = (
+                admission.gate(customer, created, bool(cfg.get("admission_enabled")))
+                if staff is None
+                else None
+            )
             if staff is None and not financial_update:
                 if customer.is_banned:
                     await _notify(event, texts("banned"))
@@ -241,6 +252,10 @@ class ContextMiddleware(BaseMiddleware):
                     return None
                 if not cfg["bot_enabled"]:
                     await _notify(event, texts("maintenance"))
+                    await session.commit()
+                    return None
+                if review:
+                    await _notify(event, texts(review))
                     await session.commit()
                     return None
             started = time.monotonic()

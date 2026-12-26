@@ -518,6 +518,8 @@ async def ticket_view(
     from paurubot.bot.rich_ticket import conversation
 
     entries: list[tuple[str, str]] = []
+    from paurubot.bot.ticket_live import display, transcript
+
     lines = [
         t(
             "ticket_title",

@@ -110,7 +110,7 @@ WHEEL_KINDS = {"wallet", "discount", "nothing", "points"}
 
 
 def validate_prizes(value: Any) -> list[dict[str, Any]]:
-    """[{label, kind: wallet|discount|nothing, value, weight}], 2..12 slices."""
+    """[{label, kind: wallet|discount|nothing|volume|days|service, value, weight}], 2..12 slices."""
     if not isinstance(value, list) or not 2 <= len(value) <= 12:
         raise GrowthError("wheel_prizes_invalid")
     clean = []
@@ -127,6 +127,10 @@ def validate_prizes(value: Any) -> list[dict[str, Any]]:
         if item["kind"] == "points" and not 1 <= amount <= 1000000:
             raise GrowthError("wheel_prizes_invalid")
         if item["kind"] == "discount" and not 1 <= amount <= 100:
+            raise GrowthError("wheel_prizes_invalid")
+        if item["kind"] == "days" and not 1 <= amount <= 3650:
+            raise GrowthError("wheel_prizes_invalid")
+        if item["kind"] in {"volume", "service"} and not 1 <= amount <= 10000:
             raise GrowthError("wheel_prizes_invalid")
         clean.append({"label": label, "kind": item["kind"], "value": amount, "weight": weight})
     if sum(p["weight"] for p in clean) <= 0:
@@ -152,6 +156,7 @@ class Spin:
     index: int
     prize: dict[str, Any]
     code: str | None
+    spin_id: int = 0
 
 
 # Telegram's own dice (Foxima parity): the values that win. A slot machine shows 1-64; these four
@@ -263,6 +268,11 @@ async def spin(session: AsyncSession, customer: Customer, cfg: dict[str, Any]) -
     if not cfg.get("wheel_enabled"):
         raise GrowthError("wheel_off")
     prizes = validate_prizes(cfg.get("wheel_prizes") or [])
+    if any(p["kind"] == "service" and p["weight"] for p in prizes):
+        if cfg.get("wheel_service_panel") not in {
+            p.id for p in await prize_panels(session, customer.shop_id)
+        }:
+            raise GrowthError("wheel_prizes_invalid")
     await _check_spin(session, customer, cfg, lock=True)
     pick = _random.uniform(0, sum(p["weight"] for p in prizes))
     index = 0
@@ -312,7 +322,43 @@ async def spin(session: AsyncSession, customer: Customer, cfg: dict[str, Any]) -
         )
         row.code = code
     await session.flush()
-    return Spin(index, prize, code)
+    if prize["kind"] == "service":
+        from paurubot.worker import queue
+
+        days = int(cfg.get("wheel_service_days") or 30)
+        order = Order(
+            shop_id=customer.shop_id,
+            customer_id=customer.id,
+            kind=OrderKind.PURCHASE,
+            status=OrderStatus.PAID,
+            params={
+                "wheel_spin": row.id,
+                "label": "wheel",
+                "custom": {"gb": row.value, "days": days},
+                "panel_id": cfg["wheel_service_panel"],
+            },
+            amount=0,
+            base_price=0,
+            paid_at=utcnow(),
+            source="wheel",
+        )
+        session.add(order)
+        await session.flush()
+        row.delivery = {"order_id": order.id, "days": days}
+        await queue.enqueue(
+            session,
+            "provision",
+            "order",
+            {"order_id": order.id},
+            shop_id=customer.shop_id,
+            dedupe_key=f"order:{order.id}:provision",
+        )
+        await session.flush()
+    hours = int(cfg.get("wheel_claim_hours") or 0)
+    if hours and row.kind in {"days", "volume"}:
+        row.delivery = {"deadline": int((row.created_at + timedelta(hours=hours)).timestamp())}
+        await session.flush()
+    return Spin(index, prize, code, row.id)
 
 
 # --- lotteries (GRW-04) -----------------------------------------------------------------

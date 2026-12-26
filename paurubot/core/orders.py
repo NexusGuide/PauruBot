@@ -414,6 +414,8 @@ async def _draft(
     }:
         if service is None or service.customer_id != customer.id or service.status == ServiceStatus.DELETED:
             raise OrderError("service_not_found")
+        if (service.pause_state or {}).get("until"):
+            raise OrderError("service_not_found")
         if service.is_trial and kind != OrderKind.UPGRADE:
             raise OrderError("trial_not_renewable")
         if kind in {OrderKind.RENEW, OrderKind.UPGRADE} and not can_change(service, kind.value):
@@ -704,6 +706,10 @@ async def create(
         expires_at=utcnow() + timedelta(minutes=minutes),
         source=source,
     )
+    if _pb_cfg is None and not wholesale and code is None:
+        from paurubot.core import surprise
+
+        await surprise.apply(session, customer, order)
     session.add(order)
     await session.flush()
     return order
@@ -802,6 +808,12 @@ async def settle_from_wallet(session: AsyncSession, order_id: int) -> Order:
     order = await lock_pending(session, order_id)
     if order is None:
         raise OrderError("order_expired")
+    if order.service_id:
+        paused = await session.scalar(
+            select(Service.pause_state).where(Service.id == order.service_id).with_for_update()
+        )
+        if (paused or {}).get("until"):
+            raise OrderError("service_not_found")
     try:
         # One savepoint: a discount code that just ran out must not leave the wallet charged.
         async with session.begin_nested():

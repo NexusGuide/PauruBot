@@ -74,7 +74,7 @@ def parse_ask(key: str, raw: str) -> tuple[Any, bool]:
 
 
 def parse_prize(text: str) -> dict[str, Any] | None:
-    """`label | wallet|discount|nothing | value | weight` -> one validated wheel slice."""
+    """`label | wallet|discount|nothing|volume|days|service | value | weight` -> one validated wheel slice."""
     parts = [part.strip() for part in text.split("|")]
     if len(parts) != 4:
         return None
