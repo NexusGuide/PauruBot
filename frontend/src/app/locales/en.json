@@ -34,6 +34,7 @@
   "discount_code": "Discount code",
   "err_amount_out_of_range": "The amount is outside the allowed range.",
   "err_balance_enough_use_wallet": "Your balance is enough; pay from the wallet.",
+  "admit_refresh": "Approval is checked every 30 seconds and when you return.",
   "err_admission_pending": "Your request is awaiting approval.",
   "err_admission_declined": "Entry declined. Contact support.",
   "err_banned": "Your access has been blocked.",

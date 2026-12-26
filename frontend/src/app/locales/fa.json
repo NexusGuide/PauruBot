@@ -34,6 +34,7 @@
   "discount_code": "کد تخفیف",
   "err_amount_out_of_range": "مبلغ خارج از محدوده مجازه.",
   "err_balance_enough_use_wallet": "موجودیت کافیه؛ از کیف پول پرداخت کن.",
+  "admit_refresh": "این صفحه هر ۳۰ ثانیه و هنگام بازگشت دوباره بررسی می‌شود.",
   "err_admission_pending": "درخواست ورود در انتظار تأیید مدیر است.",
   "err_admission_declined": "درخواست ورود رد شد. با پشتیبانی تماس بگیرید.",
   "err_banned": "دسترسی شما مسدود شده.",
