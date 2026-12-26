@@ -1930,3 +1930,29 @@ async def partner_install_status(install_id: str, ctx: WebApp) -> dict[str, Any]
     if data is None or data.get("owner") != f"customer:{ctx.customer.id}":
         raise HTTPException(status_code=404, detail="install_not_found")
     return data
+
+
+class WheelClaimBody(BaseModel):
+    spin_id: int = Field(gt=0, le=2147483647)
+    service_id: int = Field(gt=0, le=2147483647)
+
+
+@router.post("/wheel/claim")
+async def wheel_claim(ctx: WebApp, body: WheelClaimBody) -> dict[str, int]:
+    from paurubot.core import wheel_delivery
+
+    order = await wheel_delivery.claim(ctx.session, ctx.customer, body.spin_id, body.service_id)
+    if order is None:
+        raise HTTPException(status_code=409, detail="wheel_unavailable")
+    await ctx.session.commit()
+    return {"order_id": order.id}
+
+
+@router.get("/wheel/targets")
+async def wheel_targets(
+    ctx: WebApp, spin_id: int = Query(gt=0, le=2147483647), after: int = Query(0, ge=0, le=2147483647)
+) -> dict[str, Any]:
+    from paurubot.core import wheel_delivery
+
+    ids = await wheel_delivery.targets(ctx.session, ctx.customer, spin_id, after)
+    return {"ids": ids[:10], "more": len(ids) > 10}

@@ -765,6 +765,8 @@ export const api = {
   },
   wheel: () => get<WheelInfo>("/wheel"),
   spinWheel: () => post<WheelSpinResult>("/wheel/spin"),
+  wheelTargets: (spin: number, after: number) => get<{ ids: number[]; more: boolean }>(`/wheel/targets?spin_id=${spin}&after=${after}`),
+  claimWheel: (spin_id: number, service_id: number) => post<{ order_id: number }>("/wheel/claim", { spin_id, service_id }),
   lottery: () => get<{ lottery: LotteryInfo | null }>("/lottery"),
   joinLottery: () => post<{ ok: boolean; joined: boolean; already_joined: boolean }>("/lottery/join"),
   partnerApplication: () => get<{ application: PartnerApplication | null }>("/partner-apply"),

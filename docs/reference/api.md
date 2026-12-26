@@ -537,7 +537,9 @@ Every route the server answers, with who may call it. Staff routes accept the ad
 | GET | `/api/webapp/wallet/transfer-policy` | Mini App initData | Policy |
 | POST | `/api/webapp/wallet/transfers/confirm` | Mini App initData | Confirm |
 | POST | `/api/webapp/wallet/transfers/quote` | Mini App initData | Quote |
+| POST | `/api/webapp/wheel/claim` | Mini App initData | Wheel claim |
 | POST | `/api/webapp/wheel/spin` | Mini App initData | Wheel spin |
+| GET | `/api/webapp/wheel/targets` | Mini App initData | Wheel targets |
 | GET | `/api/webapp/wheel` | Mini App initData | Wheel info |
 
 ## `/api/webhooks`
