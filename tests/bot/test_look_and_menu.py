@@ -509,3 +509,26 @@ async def test_start_decorations(session, env) -> None:  # type: ignore[no-untyp
     await send(message_update(UID, "/start"))
     assert not any(isinstance(item, SetMessageReaction) for item in fake.calls)
     assert fake.last(SendMessage).message_effect_id is None
+
+
+async def test_start_big_reaction(session, env) -> None:  # type: ignore[no-untyped-def]
+    from aiogram.methods import SetMessageReaction
+
+    send, fake = env["send"], env["fake"]
+    await send(message_update(OWNER, "/start"))
+    await shop_settings.set_many(
+        session,
+        env["shop"].id,
+        {
+            "start_reaction": "🔥",
+            "start_effect": "🎉",
+            "start_media": {"type": "sticker", "file_id": "stored"},
+        },
+    )
+    await session.commit()
+    await send(callback_update(OWNER, Admin(section="look", action="toggle_start_big_reaction").pack()))
+    cfg = await shop_settings.load(session, env["shop"].id, fresh=True)
+    assert cfg["start_big_reaction"] is False and cfg["start_reaction"] == "🔥"
+    fake.reset()
+    await send(message_update(UID, "/start"))
+    assert fake.last(SetMessageReaction).is_big is False

@@ -196,6 +196,7 @@ Each shop's settings, changed in the admin panel under Settings (appearance ones
 | `menu_mode` | str | "reply" | — |
 | `start_reaction` | str | "" | Start reaction |
 | `start_decorations` | bool | true | Start reactions and effects |
+| `start_big_reaction` | bool | true | Large start reaction |
 | `start_effect` | str | "" | Welcome effect |
 | `keyboard_restart` | bool | false | Show a restart row on the reply keyboard |
 | `keyboard_persistent` | bool | false | Keep keyboard open |

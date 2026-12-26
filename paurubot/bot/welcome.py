@@ -50,10 +50,10 @@ async def send_emoji(message: Message, media: dict[str, Any]) -> None:
     await message.answer(text, parse_mode=None, entities=entities)
 
 
-async def react(message: Message, emoji: str) -> None:
+async def react(message: Message, emoji: str, *, big: bool = True) -> None:
     if emoji and message.chat.type == "private":
         try:
-            await message.react([ReactionTypeEmoji(emoji=emoji)], is_big=True)
+            await message.react([ReactionTypeEmoji(emoji=emoji)], is_big=big)
         except Exception:
             # Decoration is optional even when Telegram denies it.
             return

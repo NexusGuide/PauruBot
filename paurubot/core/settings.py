@@ -347,6 +347,7 @@ SPECS: dict[str, Spec] = {
     # Keep one home menu per chat: a new one deletes the previous (P3, after PGClockBot).
     "start_reaction": Spec(str, "", "appearance"),
     "start_decorations": Spec(bool, True, "appearance"),
+    "start_big_reaction": Spec(bool, True, "appearance"),
     "start_effect": Spec(str, "", "appearance"),
     "keyboard_restart": Spec(bool, False, "appearance"),
     "keyboard_persistent": Spec(bool, False, "appearance"),

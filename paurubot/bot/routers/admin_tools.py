@@ -2015,6 +2015,12 @@ def _look_kb(t: Texts, cfg: dict[str, Any]) -> InlineKeyboardMarkup:
         + t("adm_on" if cfg.get("start_decorations", True) else "adm_off"),
         callback_data=Admin(section="look", action="toggle_start_decorations"),
     )
+    kb.button(
+        text=t("toggle_start_big_reaction")
+        + " · "
+        + t("adm_on" if cfg.get("start_big_reaction", True) else "adm_off"),
+        callback_data=Admin(section="look", action="toggle_start_big_reaction"),
+    )
     kb.button(text=t("adm_look_menu"), callback_data=Admin(section="look", action="menu"))
     kb.button(text=t("btn_back"), callback_data=Admin(section="home"))
     kb.adjust(1, 2, 2, 2, 1, 1)
@@ -2130,6 +2136,8 @@ async def look(
     changes: dict[str, Any] = {}
     if action == "toggle_start_decorations":
         changes["start_decorations"] = not cfg.get("start_decorations", True)
+    if action == "toggle_start_big_reaction":
+        changes["start_big_reaction"] = not cfg.get("start_big_reaction", True)
     if action == "emoji_toggle":
         changes["premium_emoji_enabled"] = not cfg.get("premium_emoji_enabled")
     elif action == "emoji_clear":

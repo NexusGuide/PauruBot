@@ -292,6 +292,7 @@ export function BotMenu() {
   const [guides, setGuides] = useState<Guide[]>([]);
   const [cacheChat, setCacheChat] = useState<number | null>(null);
   const [decorations, setDecorations] = useState(true);
+  const [bigReaction, setBigReaction] = useState(true);
   const [reaction, setReaction] = useState("");
   const [effect, setEffect] = useState("");
   const [restartRow, setRestartRow] = useState(false);
@@ -310,6 +311,7 @@ export function BotMenu() {
     setCacheChat((values.app_cache_chat_id as number | null) ?? null);
     setGuides((values.connection_guides as Guide[]) ?? []);
     setDecorations(values.start_decorations !== false);
+    setBigReaction(values.start_big_reaction !== false);
     setReaction(String(values.start_reaction ?? ""));
     setEffect(String(values.start_effect ?? ""));
     setRestartRow(Boolean(values.keyboard_restart));
@@ -320,6 +322,7 @@ export function BotMenu() {
   const dirty = useMemo(() => {
     if (!data) return false;
     if (decorations !== (values.start_decorations !== false)) return true;
+    if (bigReaction !== (values.start_big_reaction !== false)) return true;
     if (reaction !== (values.start_reaction ?? "") || effect !== (values.start_effect ?? "") ||
       restartRow !== Boolean(values.keyboard_restart) ||
       persistent !== Boolean(values.keyboard_persistent)) return true;
@@ -339,7 +342,7 @@ export function BotMenu() {
         menuMode: (values.menu_mode as string) || "reply",
       })
     );
-  }, [data, values, layout, styles, help, apps, cacheChat, guides, menuMode, decorations, reaction, effect, restartRow, persistent]);
+  }, [data, values, layout, styles, help, apps, cacheChat, guides, menuMode, decorations, bigReaction, reaction, effect, restartRow, persistent]);
 
   useEffect(() => {
     if (!dirty) return;
@@ -368,6 +371,7 @@ export function BotMenu() {
               app_cache_chat_id: cacheChat,
               menu_mode: menuMode,
               start_decorations: decorations,
+              start_big_reaction: bigReaction,
               start_reaction: reaction,
               start_effect: effect,
               keyboard_restart: restartRow,
@@ -421,6 +425,8 @@ export function BotMenu() {
               <div className="mb-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <label><input type="checkbox" checked={decorations} disabled={!writable}
                   onChange={e => setDecorations(e.target.checked)} /> {t("setting_start_decorations")}</label>
+                <label><input type="checkbox" checked={bigReaction} disabled={!writable}
+                  onChange={e => setBigReaction(e.target.checked)} /> {t("setting_start_big_reaction")}</label>
                 {(["reaction", "effect"] as const).map(kind => (
                   <Field key={kind} label={t("setting_start_" + kind)}>
                     {id => <Select id={id} disabled={!writable} value={kind === "reaction" ? reaction : effect}
