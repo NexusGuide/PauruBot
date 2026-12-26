@@ -2226,7 +2226,7 @@ async def decor(
         if action == "play":
             session.info["clean_section_banners"] = False
             if not await send_section_banner(call.message, session, shop_id=shop.id, section_id=section):
-                await call.message.answer(t("section_none"))
+                await call.message.answer(t("section_repair", name=title))
             return
         kb.button(text=t("section_play"), callback_data=Admin(section="decor", action="play", id=i))
     else:
