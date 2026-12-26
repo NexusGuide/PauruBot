@@ -9,7 +9,7 @@ A service carries its rule in `services.auto_renew`:
 The worker checks every minute. Each automatic order goes through the normal order path
 (draft, create, settle from the wallet), so prices, discounts, reseller rules and the provisioning
 queue behave exactly as for an order the customer placed by hand. A short wallet keeps the rule on:
-the customer is told once and it renews as soon as the money is there. Anything else (a plan that
+the customer is told immediately with optional follow-ups and it renews as soon as the money is there. Anything else (a plan that
 is gone, extras switched off...) stops the rule and tells the customer.
 """
 
@@ -308,6 +308,8 @@ async def run_service(session: AsyncSession, service_id: int, now: datetime | No
     current = dict(service.auto_renew or {})
     current.update(last_order_id=placed[-1], last_at=now.isoformat())
     current.pop("short", None)
+    current.pop("short_since", None)
+    current.pop("short_sent", None)
     service.auto_renew = current
     await session.flush()
     return "placed"
@@ -323,15 +325,34 @@ def _when(value: Any) -> datetime | None:
 
 
 async def _short(session: AsyncSession, service: Service, params: dict[str, Any], placed: list[int]) -> str:
-    """Not enough in the wallet: say so once, keep the rule, try again on the next round."""
+    """Not enough in the wallet: notify on first failure and configured intervals, keep the rule, try again on the next round."""
     current = dict(service.auto_renew or {})
     if placed:
         current.update(last_order_id=placed[-1], last_at=utcnow().isoformat())
+    from paurubot.core import settings
+
+    now = utcnow()
+    stage = "initial"
     if current.get("short"):
-        service.auto_renew = current
-        await session.flush()
-        return "short"
-    current["short"] = True
+        start = _when(current.get("short_since"))
+        if start is None or start.tzinfo is None:
+            start = now
+            current["short_since"] = start.isoformat()
+        cfg = await settings.load(session, service.shop_id)
+        sent = int(current.get("short_sent") or 0)
+        due = [
+            h
+            for h in (cfg["short_first_hours"], cfg["short_last_hours"])
+            if sent < h <= 168 and now >= start + timedelta(hours=h)
+        ]
+        if not due:
+            service.auto_renew = current
+            await session.flush()
+            return "short"
+        current["short_sent"] = max(due)
+        stage = str(max(due))
+    else:
+        current.update(short=True, short_since=now.isoformat(), short_sent=0)
     service.auto_renew = current
     await queue.enqueue(
         session,
@@ -340,11 +361,12 @@ async def _short(session: AsyncSession, service: Service, params: dict[str, Any]
         {
             "service_id": service.id,
             "reason": SHORT,
+            "short_since": current["short_since"],
             "balance": _int(params.get("balance")),
             "required": _int(params.get("required")),
         },
         shop_id=service.shop_id,
-        dedupe_key=f"auto_renew:{service.id}:short:{utcnow().isoformat()}",
+        dedupe_key=f"auto_renew:{service.id}:short:{current['short_since']}:{stage}",
     )
     await session.flush()
     return "short"
@@ -356,6 +378,8 @@ async def _stop(session: AsyncSession, service: Service, reason: str) -> str:
         return "stopped"
     current.update(stopped=reason[:48], stopped_at=utcnow().isoformat())
     current.pop("short", None)
+    current.pop("short_since", None)
+    current.pop("short_sent", None)
     service.auto_renew = current
     await queue.enqueue(
         session,

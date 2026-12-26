@@ -318,6 +318,8 @@ SPECS: dict[str, Spec] = {
     "extra_day_min": Spec(int, 0, "services"),
     "extra_day_max": Spec(int, 0, "services"),
     "upgrade_enabled": Spec(bool, True, "services"),
+    "short_first_hours": Spec(int, 0, "services"),
+    "short_last_hours": Spec(int, 0, "services"),
     "renew_queue_when_active": Spec(bool, False, "services"),
     "ban_disables_services": Spec(bool, True, "services"),
     "branded_sub_links": Spec(bool, True, "services"),
@@ -761,6 +763,8 @@ def _check(key: str, value: Any) -> None:
                 or (btn_url and not btn_url.startswith("https://"))
             ):
                 raise SettingError("support_faq_invalid")
+    if key in {"short_first_hours", "short_last_hours"} and not 0 <= value <= 168:
+        raise SettingError(f"{key}_invalid")
     if key == "on_hold_remind_hours" and not 0 <= value <= 720:
         raise SettingError("on_hold_remind_hours must be between 0 and 720")
     if key == "miniapp_notice_expires_at" and value:

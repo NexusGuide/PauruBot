@@ -383,6 +383,8 @@ Each shop's settings, changed in the admin panel under Settings (appearance ones
 | `extra_day_min` | int | 0 | Least extra days in one order (0: no bound) |
 | `extra_day_max` | int | 0 | Most extra days in one order (0: no bound) |
 | `upgrade_enabled` | bool | true | Plan upgrades |
+| `short_first_hours` | int | 0 | first auto-renew shortfall reminder (hours). Hours since the first failed renewal. Zero disables this reminder, maximum 168. The immediate notice stays on |
+| `short_last_hours` | int | 0 | last auto-renew shortfall reminder (hours). Hours since the first failed renewal. Zero disables this reminder, maximum 168. The immediate notice stays on |
 | `renew_queue_when_active` | bool | false | Reserve renewals for active services. Renewing a service that still has time and data applies when the current period ends |
 | `ban_disables_services` | bool | true | Banning disables services. Banning a customer turns their services off; unbanning turns them back on |
 | `branded_sub_links` | bool | true | Subscription links on your domain. Customers see a /s/... link on the bot's domain and the panel address stays hidden |

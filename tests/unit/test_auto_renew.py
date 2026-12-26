@@ -300,3 +300,24 @@ async def test_short_notice_rounds_up(session, fake_bot) -> None:  # type: ignor
         sent.reply_markup.inline_keyboard[-1][0].callback_data
         == Wallet(action="amount", amount=70_000).pack()
     )
+
+
+async def test_short_reminders(session) -> None:  # type: ignore[no-untyped-def]
+    from paurubot.core import settings
+
+    shop, cust, _, service = await _setup(session, balance=30000)
+    with pytest.raises(settings.SettingError):
+        await settings.set_many(session, shop.id, {"short_last_hours": 169})
+    await settings.set_many(session, shop.id, {"short_first_hours": 2, "short_last_hours": 168})
+    assert await auto_renew.run_service(session, service.id) == "short"
+    for hours, count in [(1, 1), (2, 2), (2, 2), (168, 3), (169, 3)]:
+        service.auto_renew = {
+            **service.auto_renew,
+            "short_since": (utcnow() - timedelta(hours=hours)).isoformat(),
+        }
+        await session.flush()
+        await auto_renew.run_service(session, service.id)
+        assert await _notices(session, service.id) == count
+    await wallet.reward(session, shop.id, cust.id, 100000, key=f"fund-{cust.id}")
+    assert await auto_renew.run_service(session, service.id) == "placed"
+    assert "short_since" not in service.auto_renew
