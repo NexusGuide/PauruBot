@@ -1,3 +1,4 @@
+import secrets
 from datetime import timedelta
 
 from sqlalchemy import func, select
@@ -23,7 +24,14 @@ from paurubot.worker import queue
 
 
 async def claim(
-    db: AsyncSession, shop_id: int, cid: int, sid: int, *, confirmed: int = 0, automatic: bool = False
+    db: AsyncSession,
+    shop_id: int,
+    cid: int,
+    sid: int,
+    *,
+    confirmed: int = 0,
+    automatic: bool = False,
+    receipt: list[str] | None = None,
 ) -> Order | None:
     cfg = await settings.load(db, shop_id)
     if not cfg.get("emergency_enabled"):
@@ -117,6 +125,24 @@ async def claim(
     price = cfg["emergency_price"]
     if price != confirmed or (automatic and price):
         return None
+    if cfg.get("emergency_review"):
+        if automatic:
+            return None
+        snapshot = [cid, purchase, s.panel_id, s.plan_id, price, cfg["emergency_gb"], cfg["emergency_hours"]]
+        review = s.emergency_review or {}
+        if review.get("snapshot") != snapshot or review.get("until", 0) <= int(now.timestamp()):
+            review = {
+                "snapshot": snapshot,
+                "token": secrets.token_hex(6),
+                "state": "pending",
+                "until": int(now.timestamp()) + 86400,
+            }
+            s.emergency_review = review
+            await db.flush()
+        if review["state"] != "approved":
+            if receipt is not None and review["state"] == "pending":
+                receipt.append(review["token"])
+            return None
     order = Order(
         amount=price,
         base_price=price,
@@ -136,6 +162,7 @@ async def claim(
                 await wallet.charge(db, shop_id, cid, price, order_id=order.id)
     except InsufficientFunds:
         return None
+    s.emergency_review = None
     await queue.enqueue(
         db,
         "provision",
@@ -145,3 +172,25 @@ async def claim(
         dedupe_key=f"order:{order.id}:provision",
     )
     return order
+
+
+async def approve(db: AsyncSession, shop_id: int, sid: int, token: str) -> bool:
+    s = await db.scalar(
+        select(Service)
+        .where(Service.id == sid, Service.shop_id == shop_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    if not s:
+        return False
+    r = s.emergency_review or {}
+    if (
+        r.get("state") != "pending"
+        or r["snapshot"][0] != s.customer_id
+        or r["token"] != token
+        or r["until"] <= int(utcnow().timestamp())
+    ):
+        return False
+    s.emergency_review = {**r, "state": "approved"}
+    await db.flush()
+    return True

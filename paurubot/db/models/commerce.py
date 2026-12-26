@@ -67,6 +67,7 @@ class Service(Base, UpdatedMixin):
     delete_reason: Mapped[str | None] = mapped_column(String(255))
     # Why the bot disabled it ("ban", "reseller"), so the matching unban re-enables only those (SVC-06).
     pause_state: Mapped[dict[str, Any] | None] = mapped_column(JSON(none_as_null=True))
+    emergency_review: Mapped[dict[str, Any] | None] = mapped_column(JSON(none_as_null=True))
     disabled_reason: Mapped[str | None] = mapped_column(String(32))
     staff_note: Mapped[str | None] = mapped_column(String(255))  # seen by staff only
     # Opaque token of the shop-branded subscription link /s/<token> (SVC-08).
