@@ -319,6 +319,7 @@ Each shop's settings, changed in the admin panel under Settings (appearance ones
 | `emergency_enabled` | bool | false | Enable emergency packs. Use /emergency with the exhausted service ID |
 | `emergency_gb` | int | 1 | Emergency volume (1–20 GB). Emergency volume (1–20 GB) |
 | `emergency_hours` | int | 24 | Emergency duration (1–72 hours). Emergency duration (1–72 hours) |
+| `emergency_cooldown` | int | 30 | Emergency cooldown (1–365 days). Once per purchase or renewal, subject to cooldown |
 | `renew_queue_when_active` | bool | false | Reserve renewals for active services. Renewing a service that still has time and data applies when the current period ends |
 | `ban_disables_services` | bool | true | Banning disables services. Banning a customer turns their services off; unbanning turns them back on |
 | `branded_sub_links` | bool | true | Subscription links on your domain. Customers see a /s/... link on the bot's domain and the panel address stays hidden |

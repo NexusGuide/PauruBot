@@ -53,3 +53,12 @@ def test_emergency_hours():
     settings._check("emergency_hours", 72)
     with pytest.raises(settings.SettingError):
         settings._check("emergency_hours", 73)
+
+
+def test_emergency_cooldown():
+    import pytest
+
+    settings._check("emergency_cooldown", 1)
+    settings._check("emergency_cooldown", 365)
+    with pytest.raises(settings.SettingError):
+        settings._check("emergency_cooldown", 366)

@@ -87,7 +87,7 @@ async def claim(
     if await db.scalar(
         existing.where(
             Order.customer_id == cid,
-            (Order.paid_at >= now - timedelta(days=30))
+            (Order.paid_at >= now - timedelta(days=cfg["emergency_cooldown"]))
             | (Order.params["origin_order"].as_integer() == purchase),
         ).limit(1)
     ):
