@@ -83,6 +83,7 @@ class AdminStates(StatesGroup):
     broadcast_button = State()
     broadcast_idle = State()  # days without the bot, for the "idle" audience (Foxima parity)
     premium_emoji = State()
+    emoji_pack = State()
     start_media = State()
     buy_banner = State()
     rbot_token = State()
