@@ -36,3 +36,13 @@ async def test_decline(session):
     assert admission.gate(c, False, True) == "admission_pending"
     assert admission.gate(c, False, True) == "admission_pending"
     assert not admission.gate(c, False, False)
+
+
+def test_monthly_staff_quota():
+    import pytest
+
+    from paurubot.core import settings
+
+    for n in (0, 31):
+        with pytest.raises(settings.SettingError):
+            settings._check("staff_self_quota", n)

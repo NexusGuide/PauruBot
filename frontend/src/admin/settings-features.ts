@@ -14,7 +14,7 @@ export interface Feature {
 }
 
 export const FEATURES: Feature[] = [
-  { key: "general", keys: ["admission_enabled", "staff_self_enabled", "staff_self_plans", "bot_enabled", "discounts_enabled", "languages", "support_username", "typed_confirm_enabled", "typed_confirm_refund_min", "audit_retention_days", "light_mode", "cron_overrides", "worker_update_concurrency"], groups: ["general"] },
+  { key: "general", keys: ["admission_enabled", "staff_self_enabled", "staff_self_plans", "staff_self_quota", "bot_enabled", "discounts_enabled", "languages", "support_username", "typed_confirm_enabled", "typed_confirm_refund_min", "audit_retention_days", "light_mode", "cron_overrides", "worker_update_concurrency"], groups: ["general"] },
   { key: "signup", keys: ["require_phone", "phone_country_codes", "phone_when", "terms_required", "terms_version", "terms_when"], groups: ["signup"] },
   {
     key: "buy",

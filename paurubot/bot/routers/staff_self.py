@@ -68,7 +68,7 @@ async def issue(db: AsyncSession, shop: Shop, c: Customer, telegram_id: int, pid
             Order.status.not_in([OrderStatus.CANCELED, OrderStatus.REFUNDED, OrderStatus.FAILED]),
         )
     )
-    if (used or 0) >= 1:
+    if (used or 0) >= cfg["staff_self_quota"]:
         return None
     plan = await catalog.get_plan(db, shop.id, pid, c)
     if (

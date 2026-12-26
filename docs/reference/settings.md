@@ -11,6 +11,7 @@ Each shop's settings, changed in the admin panel under Settings (appearance ones
 | `admission_enabled` | bool | false | Review new customers. Review with /admissions. Existing customers are unaffected |
 | `staff_self_enabled` | bool | false | Complimentary staff service. Use /staffservice as an authorized owner or admin. Once per month by default |
 | `staff_self_plans` | list | [] | Personal staff plans. Empty allows all eligible direct panel plans |
+| `staff_self_quota` | int | 1 | Monthly personal service quota. 1 to 30 orders per manager each calendar month |
 | `bot_enabled` | bool | true | Bot is on. When off, users only get the maintenance message and the Mini App is closed. Staff (you included) still see the bot as usual so they can work; test from an ordinary account. It can take up to 15 seconds |
 | `languages` | list | ["fa", "en"] | Bot languages. Language codes, e.g. fa, en |
 | `require_phone` | bool | false | Ask for phone number. People share their number before using the bot |
