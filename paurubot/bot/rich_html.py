@@ -6,8 +6,19 @@ from aiogram.types import (
     RichTextBold,
     RichTextCode,
     RichTextItalic,
+    RichTextUnderline,
     RichTextUnion,
 )
+
+STYLES = {
+    "u": RichTextUnderline,
+    "ins": RichTextUnderline,
+    "b": RichTextBold,
+    "strong": RichTextBold,
+    "em": RichTextItalic,
+    "i": RichTextItalic,
+    "code": RichTextCode,
+}
 
 
 class Paragraphs(HTMLParser):
@@ -17,7 +28,7 @@ class Paragraphs(HTMLParser):
         self.tags: list[str] = []
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
-        if attrs or tag not in {"b", "i", "strong", "em", "code"} or len(self.tags) >= 8:
+        if attrs or tag not in STYLES or len(self.tags) >= 8:
             raise ValueError
         self.tags.append(tag)
 
@@ -28,12 +39,7 @@ class Paragraphs(HTMLParser):
     def handle_data(self, data: str) -> None:
         part: RichTextUnion = data
         for tag in reversed(self.tags):
-            if tag in {"strong", "b"}:
-                part = RichTextBold(text=part)
-            elif tag == "code":
-                part = RichTextCode(text=part)
-            else:
-                part = RichTextItalic(text=part)
+            part = STYLES[tag](text=part)
         self.parts.append(part)
 
 
