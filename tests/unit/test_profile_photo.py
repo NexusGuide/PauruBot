@@ -28,3 +28,12 @@ async def test_isolation():
     await photos.get(b, 1, 5)
     assert a.get_user_profile_photos.await_count == 3
     assert b.get_user_profile_photos.await_count == 1
+
+
+async def test_missing():
+    import asyncio
+
+    bot = fake(909)
+    bot.get_user_profile_photos.return_value.photos = []
+    assert await asyncio.gather(*(photos.get(bot, 1, 8) for _ in range(10))) == [None] * 10
+    assert bot.get_user_profile_photos.await_count == 1
