@@ -13,6 +13,7 @@ async def test_retract(session):  # type: ignore[no-untyped-def]
     session.add(ticket)
     await session.flush()
     row = await tickets.add_message(session, ticket, author_type="staff", author_id=4, text="reply")
+    assert await retract(session, shop.id, ticket.id, 4, expected=row.id + 1) is None
     assert await retract(session, shop.id, ticket.id, 5) is None
     assert await retract(session, shop.id + 1, ticket.id, 4) is None
     assert await retract(session, shop.id, ticket.id, 4) == row.id

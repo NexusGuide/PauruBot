@@ -7,7 +7,9 @@ from paurubot.db.base import utcnow
 from paurubot.db.models import Ticket, TicketMessage, TicketStatus
 
 
-async def retract(db: AsyncSession, shop_id: int, key: int, staff_id: int | None) -> int | None:
+async def retract(
+    db: AsyncSession, shop_id: int, key: int, staff_id: int | None, *, expected: int | None = None
+) -> int | None:
     if staff_id is None:
         return None
     ticket = await db.scalar(
@@ -32,6 +34,7 @@ async def retract(db: AsyncSession, shop_id: int, key: int, staff_id: int | None
     now = utcnow()
     if (
         not msg
+        or (expected is not None and expected != msg.id)
         or msg.author_type != "staff"
         or msg.author_id != staff_id
         or msg.created_at < now - timedelta(minutes=5)

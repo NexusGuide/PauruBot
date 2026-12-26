@@ -422,7 +422,10 @@ async def _ticket_view(
         name = (assignee.display_name or assignee.username) if assignee else "?"
         details.append(t("adm_ticket_assignee", staff=esc(name or "?")))
     lines.append(" · ".join(details))
+    last_public = None
     for item in await tickets.messages(session, ticket.id, include_internal=True):
+        if not item.is_internal:
+            last_public = item
         if item.is_internal:
             who = t("adm_ticket_note_label")
         elif item.author_type == "staff":
@@ -446,6 +449,19 @@ async def _ticket_view(
         text=t("btn_ticket_unassign" if mine else "btn_ticket_take"),
         callback_data=Admin(section="ticket", action="take", id=tid),
     )
+    if (
+        last_public
+        and staff.id
+        and last_public.author_type == "staff"
+        and last_public.author_id == staff.id
+        and ticket.source in {"bot", "report"}
+        and ticket.status == TicketStatus.ANSWERED
+        and last_public.created_at >= datetime.now(UTC) - timedelta(minutes=5)
+    ):
+        kb.button(
+            text=t("withdraw_reply"),
+            callback_data=Admin(section="ticket", action="withdraw", id=tid, page=last_public.id),
+        )
     kb.button(text=t("btn_ticket_close"), callback_data=Admin(section="ticket", action="close", id=tid))
     kb.adjust(2)
     kb.row(InlineKeyboardButton(text=t("btn_back"), callback_data=Admin(section="tickets").pack()))
@@ -465,6 +481,25 @@ async def ticket_detail(
     ticket = await session.get(Ticket, callback_data.id)
     if ticket is None or ticket.shop_id != shop.id:
         await call.answer(t("ticket_not_found"), show_alert=True)
+        return
+    if callback_data.action == "withdraw":
+        from paurubot.core.retract import retract
+
+        mid = await retract(session, shop.id, ticket.id, staff.id, expected=callback_data.page)
+        if not mid:
+            await call.answer(t("ops275_only_your_latest_reply_within_five_m"), show_alert=True)
+            return
+        await record(
+            session,
+            shop_id=shop.id,
+            actor=actor(staff),
+            action="ticket.retract",
+            entity="ticket",
+            entity_id=ticket.id,
+            after={"message_id": mid},
+        )
+        await call.answer(t("ops275_hidden_in_the_ticket_delivered_teleg"), show_alert=True)
+        await show(call, *await _ticket_view(session, t, ticket, staff))
         return
     if callback_data.action == "close":
         await tickets.close(session, ticket)
