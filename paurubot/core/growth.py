@@ -23,6 +23,7 @@ from paurubot.db.models import (
     Panel,
     WheelSpin,
 )
+from paurubot.i18n import catalog
 from paurubot.ledger import wallet
 
 _random = secrets.SystemRandom()
@@ -105,7 +106,7 @@ async def refresh_tier(session: AsyncSession, customer: Customer, cfg: dict[str,
 
 # --- lucky wheel (GRW-03) ---------------------------------------------------------------
 
-WHEEL_KINDS = {"wallet", "discount", "nothing"}
+WHEEL_KINDS = {"wallet", "discount", "nothing", "points"}
 
 
 def validate_prizes(value: Any) -> list[dict[str, Any]]:
@@ -122,6 +123,8 @@ def validate_prizes(value: Any) -> list[dict[str, Any]]:
         except (TypeError, ValueError) as exc:
             raise GrowthError("wheel_prizes_invalid") from exc
         if not label or weight < 0 or weight > 1000 or amount < 0:
+            raise GrowthError("wheel_prizes_invalid")
+        if item["kind"] == "points" and not 1 <= amount <= 1000000:
             raise GrowthError("wheel_prizes_invalid")
         if item["kind"] == "discount" and not 1 <= amount <= 100:
             raise GrowthError("wheel_prizes_invalid")
@@ -281,6 +284,16 @@ async def spin(session: AsyncSession, customer: Customer, cfg: dict[str, Any]) -
     if prize["kind"] == "wallet" and prize["value"] > 0:
         await wallet.reward(
             session, customer.shop_id, customer.id, prize["value"], key=f"wheel:{row.id}", memo="lucky wheel"
+        )
+    elif prize["kind"] == "points":
+        from paurubot.core.club import post
+
+        await post(
+            session,
+            customer,
+            prize["value"],
+            f"wheel:{row.id}",
+            catalog(customer.locale or "fa")["growth_wheel"],
         )
     elif prize["kind"] == "discount":
         code = f"W{row.id}{secrets.token_hex(2).upper()}"

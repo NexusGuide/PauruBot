@@ -1704,6 +1704,7 @@
   "prize_kind": "Prize",
   "prize_kind_discount": "Discount code",
   "prize_kind_nothing": "Nothing",
+  "prize_kind_points": "Club points",
   "prize_kind_wallet": "Wallet credit",
   "prize_label": "Label on the wheel",
   "prize_value": "Amount",
