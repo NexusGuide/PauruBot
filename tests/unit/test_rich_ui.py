@@ -24,3 +24,15 @@ async def test_opt_in(monkeypatch):  # type: ignore[no-untyped-def]
     assert content("سلام", {}).is_rtl
     send.side_effect = TelegramBadRequest(method=SendMessage(chat_id=9, text="x"), message="unsupported")
     assert not await render(msg, False, "hi", None, {})
+
+
+def test_nested_blocks():
+    msg = content(
+        '<h2>Title</h2><p><b>A &amp; <i>B</i></b><br><a href="https://example.com">link</a></p><ol><li>one</li><li>two</li></ol><blockquote>quote</blockquote><pre>code</pre>',
+        {},
+    )
+    blocks = msg.model_dump()["blocks"]
+    assert len(blocks) == 5 and blocks[0]["size"] == 2
+    assert blocks[1]["text"][0]["text"][0] == "A & "
+    assert blocks[2]["items"][1]["value"] == 2
+    assert content("<b>unfinished", {}).html == "<b>unfinished"
