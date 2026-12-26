@@ -1427,7 +1427,11 @@ async def links(session: AsyncSession, service: Service) -> list[str]:
         if item is None:
             return []
         return [p.text for p in manual_stock.parts(item) if p.data is None]
-    return await (await driver_for(panel)).fetch_links(service.subscription_url)
+    from paurubot.panels.config_links import visible_links
+    from paurubot.panels.registry import delivery_of
+
+    links = await (await driver_for(panel)).fetch_links(service.subscription_url)
+    return visible_links(links) if delivery_of(panel.kind) == "subscription" else links
 
 
 async def extend(session: AsyncSession, service: Service, *, days: int = 0, gb: int = 0) -> None:

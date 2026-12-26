@@ -745,7 +745,7 @@ export const api = {
     request<UsageHistory>(`/api/webapp/services/${id}/usage?days=${days}`, { headers: auth(), signal }),
   autoRenew: (id: number) => get<unknown>(`/services/${id}/auto-renew`),
   setAutoRenew: (id: number, body: AutoRenewBody) => post<unknown>(`/services/${id}/auto-renew`, body),
-  links: (id: number) => get<{ links: string[] }>(`/services/${id}/links`),
+  links: (id: number) => get<{ links: string[]; telegram_proxies?: Record<string, string> }>(`/services/${id}/links`),
   revoke: (id: number) => post<{ service: Service }>(`/services/${id}/revoke`),
   myDiscounts: (orderId?: number) => get<MyDiscounts>(`/discounts${orderId ? `?order_id=${orderId}` : ""}`),
   claimReferral: () => post<{ order_id: number; cash: boolean; config: ReferralConfig | null }>("/referral/claim"),

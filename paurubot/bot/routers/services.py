@@ -574,7 +574,19 @@ async def links(
         )
         return
     body = "\n\n".join(f"<code>{esc(link)}</code>" for link in items[:12])
-    await call.message.answer(t("links_header") + "\n\n" + body, disable_web_page_preview=True)
+    from aiogram.utils.keyboard import InlineKeyboardBuilder
+
+    from paurubot.panels.config_links import telegram_proxy
+
+    kb = InlineKeyboardBuilder()
+    for index, link in enumerate(items[:12], 1):
+        if url := telegram_proxy(link):
+            kb.button(text=t("open_telegram_proxy", index=index), url=url)
+    await call.message.answer(
+        t("links_header") + "\n\n" + body,
+        disable_web_page_preview=True,
+        reply_markup=kb.adjust(1).as_markup() if list(kb.buttons) else None,
+    )
 
 
 ALL_LIMIT = 100
