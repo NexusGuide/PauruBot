@@ -123,3 +123,46 @@ async def test_cancellation_refund_override_needs_wallet_adjust() -> None:
     with pytest.raises(HTTPException) as exc:
         await decide_cancellation(1, Decision(approve=True, refund_amount=5_000), ctx, AsyncMock())
     assert exc.value.status_code == 403
+
+
+async def test_fixed_renewal_waits_on_early_exhaustion(session, monkeypatch):  # type: ignore[no-untyped-def]
+    from paurubot.core.formatting import processing_key
+    from paurubot.db.models import Order, OrderStatus, Service
+    from tests import factories
+
+    shop = await factories.shop(session)
+    customer = await factories.customer(session, shop)
+    panel = await factories.panel(session, shop)
+    now = orders.utcnow()
+    target = now + timedelta(days=3)
+    svc = Service(
+        shop_id=shop.id,
+        customer_id=customer.id,
+        panel_id=panel.id,
+        panel_username="reserve",
+        status=ServiceStatus.ACTIVE,
+        expire_at=now + timedelta(days=1),
+        data_limit=100,
+        used_bytes=100,
+    )
+    session.add(svc)
+    await session.flush()
+    monkeypatch.setattr(orders.shop_settings, "get", AsyncMock(return_value=True))
+    order = Order(
+        shop_id=shop.id,
+        customer_id=customer.id,
+        service_id=svc.id,
+        kind=OrderKind.RENEW,
+        status=OrderStatus.PAID,
+        amount=500,
+        params={"fixed_start": True, "queued_start_at": target.isoformat()},
+    )
+    session.add(order)
+    await session.flush()
+    assert await orders.queued_until(session, order) == target
+    await orders.enqueue_provision(session, order)
+    assert processing_key(order.params)[0] == "renew_fixed"
+    assert await orders.release_queued(session, svc.id) == 0
+    order.params = {"queued": True}
+    await session.flush()
+    assert await orders.release_queued(session, svc.id) == 1

@@ -35,6 +35,7 @@ export function Checkout() {
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
   const [order, setOrder] = useState<Order | null>(null);
+  const [expiry, setExpiry] = useState<string | null>(null);
   const [previewedOrderId, setPreviewedOrderId] = useState<number | null>(null);
   const [due, setDue] = useState(0);
   const [balance, setBalance] = useState(0);
@@ -42,14 +43,14 @@ export function Checkout() {
   const [appliedCode, setAppliedCode] = useState<string | undefined>(params.get("draft_code") || undefined);
   const isPurchase = (params.get("kind") ?? "purchase") === "purchase";
   const [label, setLabel] = useState(() => params.get("draft_label") ?? (isPurchase ? randomName() : ""));
-  const [startAtLocal, setStartAtLocal] = useState(() => {
-    const raw = params.get("draft_start_at");
+  const localDate = (raw: string | null) => {
     if (!raw) return "";
     const dt = new Date(raw);
     if (Number.isNaN(dt.getTime())) return "";
     const pad = (n: number) => String(n).padStart(2, "0");
     return `${dt.getFullYear()}-${pad(dt.getMonth() + 1)}-${pad(dt.getDate())}T${pad(dt.getHours())}:${pad(dt.getMinutes())}`;
-  });
+  };
+  const [startAtLocal, setStartAtLocal] = useState(() => localDate(params.get("draft_start_at")));
   const gate = useRef(actionGate());
   const [retry, setRetry] = useState(0);
   const [busy, setBusy] = useState<string | null>(null);
@@ -73,6 +74,7 @@ export function Checkout() {
         location_id: Number(params.get("loc")) || undefined,
         code: params.get("draft_code") || undefined,
         label: params.get("draft_label") || undefined,
+        fixed_start: params.get("fixed_start") === "1",
         start_at: params.get("draft_start_at") || undefined,
       };
       const result = await api.createOrder(body);
@@ -148,13 +150,18 @@ export function Checkout() {
     }
   };
 
-  const applyDraftEdit = async (busyKey: string, nextStartAt?: string | null) => {
+  const applyDraftEdit = async (busyKey: string, nextStartAt?: string | null, fixed = false) => {
     if (!gate.current.enter()) return;
     setBusy(busyKey);
     try {
       if (order) await api.cancelOrder(order.id);
       setOrder(null);
-      setParams(reviseDraft(params, appliedCode ?? "", label.trim(), undefined, nextStartAt), { replace: true });
+      const next = reviseDraft(params, appliedCode ?? "", label.trim(), undefined, nextStartAt);
+      if (nextStartAt !== undefined) {
+        if (fixed && nextStartAt) next.set("fixed_start", "1");
+        else next.delete("fixed_start");
+      }
+      setParams(next, { replace: true });
     } catch (err) {
       haptic("error");
       toast(errorText(t, err), "error");
@@ -164,14 +171,14 @@ export function Checkout() {
     }
   };
   const applyLabel = () => applyDraftEdit("label");
-  const applyStartAt = () => {
+  const applyStartAt = (fixed = false) => {
     if (!startAtLocal) return applyDraftEdit("start_at", "");
     const parsed = new Date(startAtLocal);
     if (Number.isNaN(parsed.getTime())) {
       toast(t("err_renew_start_at_invalid"), "error");
       return;
     }
-    return applyDraftEdit("start_at", parsed.toISOString());
+    return applyDraftEdit("start_at", parsed.toISOString(), fixed);
   };
 
   const renewalReady = order.kind !== "renew" || Boolean(order.params.national) || previewedOrderId === order.id;
@@ -245,7 +252,7 @@ export function Checkout() {
         </>
       )}
 
-      {order.kind === "renew" && !order.params.national && <RenewalPreview order={order} onReady={setPreviewedOrderId} />}
+      {order.kind === "renew" && !order.params.national && <RenewalPreview onExpiry={setExpiry} order={order} onReady={setPreviewedOrderId} />}
       {order.kind === "renew" && !order.params.national && me.extras.renew_queue && (
         <div className="app-card mt-4 p-4">
           <p className="app-lbl mt-0">{t("renew_start_at_label")}</p>
@@ -258,10 +265,18 @@ export function Checkout() {
             className="w-full text-left"
           />
           <p className="app-hint mt-2 text-xs">{t("renew_start_at_hint")}</p>
-          <div className="mt-3 flex gap-2">
-            <Button tone="quiet" busy={busy === "start_at"} disabled={busy !== null} onClick={applyStartAt}>
+          <p className="app-hint mt-2 text-xs">{t("fixed_start_help")}</p>
+          {expiry && previewedOrderId === order.id && Date.parse(expiry) > Date.now() + 300000 && Date.parse(expiry) <= Date.now() + 365 * 86400000 && (
+            <Button tone="quiet" disabled={busy !== null} onClick={() => { setStartAtLocal(localDate(expiry)); void applyDraftEdit("start_at", expiry, true); }}>{t("expiry_only")}</Button>
+          )}
+          {params.get("fixed_start") === "1" && <p role="status">{t("fixed_start_active")}</p>}
+          <div className="mt-3 flex flex-wrap gap-2">
+            <Button tone="quiet" busy={busy === "start_at"} disabled={busy !== null} onClick={() => applyStartAt()}>
               {t("apply")}
             </Button>
+            {startAtLocal && <Button tone="quiet" disabled={busy !== null} onClick={() => applyStartAt(true)}>
+              {t("fixed_start_apply")}
+            </Button>}
             {params.has("draft_start_at") && (
               <Button tone="quiet" disabled={busy !== null} onClick={() => { setStartAtLocal(""); void applyDraftEdit("start_at", ""); }}>
                 {t("renew_start_at_clear")}
