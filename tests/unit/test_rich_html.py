@@ -67,3 +67,10 @@ def test_breaks() -> None:
     data = paragraphs("الف<br>ب<br/>ج", True)
     assert data.blocks and "".join(data.blocks[0].text) == "الف\nب\nج"
     assert paragraphs("<br x>bad", False).html
+
+
+def test_links() -> None:
+    data = paragraphs('<a href="https://example.org/?a=1&amp;b=2"><b>پیوند</b></a>', True)
+    assert data.blocks and data.blocks[0].text[0].url == "https://example.org/?a=1&b=2"
+    assert data.blocks[0].text[0].text.text == "پیوند"
+    assert paragraphs('<a href="tg://user?id=1">user</a>', False).html
