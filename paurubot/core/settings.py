@@ -211,6 +211,14 @@ SPECS: dict[str, Spec] = {
     "business_quiet_minutes": Spec(int, 30, "business"),
     "business_rules": Spec(list, [], "business"),
     # Close answered tickets the customer left alone this many days (0: never).
+    "ticket_intake": Spec(bool, True, "tickets"),
+    "ticket_open_limit": Spec(int, 3, "tickets"),
+    "ticket_body_max": Spec(int, 3500, "tickets"),
+    "ticket_message_limit": Spec(int, 0, "tickets"),
+    "ticket_reopen_days": Spec(int, 0, "tickets"),
+    "ticket_window_minutes": Spec(int, 10, "tickets"),
+    "ticket_files_enabled": Spec(bool, True, "tickets"),
+    "ticket_file_mb": Spec(int, 4, "tickets"),
     "ticket_auto_close_days": Spec(int, 0, "tickets"),
     # Remind staff about open tickets waiting for a reply after this many minutes (0: off).
     "ticket_reminder_minutes": Spec(int, 0, "tickets"),
@@ -760,6 +768,16 @@ def _check(key: str, value: Any) -> None:
         url = str(value).strip()
         if len(url) > 500 or not url.startswith("https://"):
             raise SettingError("qr_background_url_invalid")
+    bounds = {
+        "ticket_open_limit": (1, 50),
+        "ticket_body_max": (100, 3500),
+        "ticket_message_limit": (0, 100),
+        "ticket_reopen_days": (0, 90),
+        "ticket_window_minutes": (1, 1440),
+        "ticket_file_mb": (1, 20),
+    }
+    if key in bounds and not bounds[key][0] <= value <= bounds[key][1]:
+        raise SettingError("ticket_rule_invalid")
     if key == "ticket_auto_close_days" and not 0 <= value <= 365:
         raise SettingError("ticket_auto_close_days_invalid")
     if key == "auto_renew_lead_hours" and not 0 <= value <= 72:
@@ -980,6 +998,7 @@ async def load(session: AsyncSession, shop_id: int, *, fresh: bool = False) -> d
         else:
             data[key] = value
     await _inherit(session, shop_id, data, fresh)
+    data["ticket_body_max"] = min(3500, int(data["ticket_body_max"]))
     from paurubot.core import domains
 
     # Not a setting: the healthy domain the shop chose for its links (ClockBot parity B4).

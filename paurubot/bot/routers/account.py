@@ -370,7 +370,17 @@ async def show_tickets(
     header = t("tickets_miniapp_header") if miniapp_url else t("tickets_header")
     text = header + (("\n" + t("support_contact", support=support)) if support else "")
     faq = (cfg or {}).get("support_faq") or []
-    await show(event, text, keyboards.tickets_kb(t, items, has_faq=bool(faq), miniapp_url=miniapp_url))
+    await show(
+        event,
+        text,
+        keyboards.tickets_kb(
+            t,
+            items,
+            has_faq=bool(faq),
+            miniapp_url=miniapp_url,
+            intake=(cfg or {}).get("ticket_intake", True),
+        ),
+    )
 
 
 @router.message(Btn("btn_tickets"))
@@ -514,11 +524,22 @@ async def ticket_department(
     await _ask_subject(call, t, state)
 
 
+def _ticket_prompt(t: Texts, cfg: dict[str, Any]) -> str:
+    limit = cfg.get("ticket_body_max", 3500)
+    if not cfg.get("ticket_files_enabled", True):
+        return t("ticket_prompt_text", limit=limit)
+    return t("ticket_prompt_media", limit=limit, size=cfg.get("ticket_file_mb", 4))
+
+
 @router.message(TicketStates.subject, F.text)
-async def ticket_subject(message: Message, t: Texts, state: FSMContext) -> None:
-    await state.update_data(subject=(message.text or "")[:128])
+async def ticket_subject(message: Message, t: Texts, state: FSMContext, cfg: dict[str, Any]) -> None:
+    subject = (message.text or "").strip()
+    if not 1 <= len(subject) <= 128:
+        await message.answer(t("ticket_bad_subject"))
+        return
+    await state.update_data(subject=subject)
     await state.set_state(TicketStates.message)
-    await message.answer(t("ticket_ask_message"))
+    await message.answer(_ticket_prompt(t, cfg))
 
 
 async def _own_ticket(session: AsyncSession, customer: Customer, ticket_id: int) -> Ticket | None:
@@ -546,21 +567,37 @@ async def ticket_message(
     state: FSMContext,
 ) -> None:
     file_id, kind = _attachment(message)
-    text = message.text or message.caption
+    text = (message.text or message.caption or "").strip() or None
     if not text and not file_id:
-        await message.answer(t("ticket_ask_message"))
+        await message.answer(_ticket_prompt(t, cfg))
         return
     data = await state.get_data()
     try:
+        await session.refresh(customer, ["id"], with_for_update=True)
+        media = message.photo[-1] if message.photo else message.document
+        size = media.file_size if media else None
+        if media and size is None:
+            raise tickets.TicketError("ticket_file_too_large")
+        await tickets.check_submission(
+            session,
+            customer,
+            cfg,
+            opening=not data.get("ticket_id"),
+            text=text,
+            size=size,
+        )
         if data.get("ticket_id"):
             ticket = await _own_ticket(session, customer, int(data["ticket_id"]))
             if ticket is None:
                 raise tickets.TicketError("ticket_not_found")
+            await session.refresh(ticket, with_for_update=True)
+            await tickets.prepare_reply(session, ticket, cfg)
         else:
             ticket = await tickets.open_ticket(
                 session,
                 customer,
                 data.get("subject") or "-",
+                open_limit=cfg.get("ticket_open_limit", 3),
                 department_id=int(data["department_id"]) if data.get("department_id") else None,
             )
         await tickets.add_message(
@@ -573,6 +610,9 @@ async def ticket_message(
             attachment_kind=kind,
         )
     except tickets.TicketError as exc:
+        if exc.key in {"ticket_body_long", "ticket_file_too_large", "ticket_files_disabled"}:
+            await message.answer(t(exc.key), reply_markup=keyboards.cancel(t))
+            return
         await state.clear()
         await message.answer(t(exc.key), reply_markup=menu(t, cfg, staff))
         return
@@ -585,14 +625,16 @@ async def ticket_message(
 
 @router.callback_query(TicketCb.filter(F.action == "view"))
 async def ticket_view(
-    call: CallbackQuery, callback_data: TicketCb, session: AsyncSession, customer: Customer, t: Texts
+    call: CallbackQuery,
+    cfg: dict[str, Any],
+    callback_data: TicketCb,
+    session: AsyncSession,
+    customer: Customer,
+    t: Texts,
 ) -> None:
     ticket = await _own_ticket(session, customer, callback_data.id)
     if ticket is None:
         await call.answer(t("ticket_not_found"), show_alert=True)
-        return
-    if ticket.status == TicketStatus.CLOSED:
-        await call.answer(t("ticket_closed"), show_alert=True)
         return
     await call.answer()
     from paurubot.bot.rich_ticket import conversation
@@ -642,16 +684,20 @@ async def ticket_reply(
     customer: Customer,
     t: Texts,
     state: FSMContext,
+    cfg: dict[str, Any],
 ) -> None:
     ticket = await _own_ticket(session, customer, callback_data.id)
     if ticket is None:
         await call.answer(t("ticket_not_found"), show_alert=True)
         return
+    if ticket.status == TicketStatus.CLOSED and not tickets.can_reopen(ticket, cfg):
+        await call.answer(t("ticket_closed"), show_alert=True)
+        return
     await call.answer()
     await state.set_state(TicketStates.reply)
     await state.update_data(ticket_id=ticket.id)
     if isinstance(call.message, Message):
-        await call.message.answer(t("ticket_ask_message"), reply_markup=keyboards.cancel(t))
+        await call.message.answer(_ticket_prompt(t, cfg), reply_markup=keyboards.cancel(t))
 
 
 @router.callback_query(TicketCb.filter(F.action == "close"))

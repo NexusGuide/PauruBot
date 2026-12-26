@@ -4,6 +4,7 @@ notes and canned replies (F-14)."""
 from __future__ import annotations
 
 from datetime import datetime, timedelta
+from typing import Any
 
 from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -50,6 +51,42 @@ async def department(
     return row
 
 
+async def check_submission(
+    session: AsyncSession,
+    customer: Customer,
+    cfg: dict[str, Any],
+    *,
+    opening: bool = False,
+    text: str | None = None,
+    size: int | None = None,
+) -> None:
+    """Apply shop rules after replay checks and before creating a ticket or a message."""
+    if opening and not cfg.get("ticket_intake", True):
+        raise TicketError("ticket_intake_paused")
+    if len(text or "") > int(cfg.get("ticket_body_max", 3500)):
+        raise TicketError("ticket_body_long")
+    if size is not None:
+        if not cfg.get("ticket_files_enabled", True):
+            raise TicketError("ticket_files_disabled")
+        if size > int(cfg.get("ticket_file_mb", 4)) * 1024**2:
+            raise TicketError("ticket_file_too_large")
+    limit = int(cfg.get("ticket_message_limit", 0))
+    if limit:
+        since = utcnow() - timedelta(minutes=int(cfg.get("ticket_window_minutes", 10)))
+        count = await session.scalar(
+            select(func.count(TicketMessage.id))
+            .join(Ticket, Ticket.id == TicketMessage.ticket_id)
+            .where(
+                Ticket.shop_id == customer.shop_id,
+                Ticket.customer_id == customer.id,
+                TicketMessage.author_type == "customer",
+                TicketMessage.created_at >= since,
+            )
+        )
+        if (count or 0) >= limit:
+            raise TicketError("ticket_rate_limited")
+
+
 async def open_ticket(
     session: AsyncSession,
     customer: Customer,
@@ -58,6 +95,7 @@ async def open_ticket(
     *,
     department_id: int | None = None,
     priority: str = "normal",
+    open_limit: int = MAX_OPEN_PER_CUSTOMER,
 ) -> Ticket:
     from paurubot.core import child_features
 
@@ -68,7 +106,7 @@ async def open_ticket(
             Ticket.customer_id == customer.id, Ticket.status != TicketStatus.CLOSED
         )
     )
-    if int(open_count or 0) >= MAX_OPEN_PER_CUSTOMER:
+    if int(open_count or 0) >= open_limit:
         raise TicketError("ticket_limit")
     if department_id is not None and await department(session, customer.shop_id, department_id) is None:
         raise TicketError("ticket_department_unknown")
@@ -185,8 +223,10 @@ def next_priority(current: str) -> str:
 async def close(session: AsyncSession, ticket: Ticket) -> None:
     from paurubot import kv
 
+    if ticket.status == TicketStatus.CLOSED:
+        return
     ticket.status = TicketStatus.CLOSED
-    ticket.updated_at = utcnow()
+    ticket.closed_at = ticket.updated_at = utcnow()
     try:
         await kv.unmark(f"ticket_alerted:{ticket.id}")
     except Exception:
@@ -197,10 +237,37 @@ async def close(session: AsyncSession, ticket: Ticket) -> None:
 async def reopen(session: AsyncSession, ticket: Ticket) -> bool:
     if ticket.status != TicketStatus.CLOSED:
         return False
+    ticket.closed_at = None
     ticket.status = TicketStatus.OPEN
     ticket.updated_at = utcnow()
     await session.flush()
     return True
+
+
+def can_reopen(ticket: Ticket, cfg: dict[str, Any]) -> bool:
+    days = int(cfg.get("ticket_reopen_days", 0))
+    return (
+        ticket.status == TicketStatus.CLOSED
+        and 0 < days <= 90
+        and ticket.closed_at is not None
+        and utcnow() < ticket.closed_at + timedelta(days=days)
+    )
+
+
+async def prepare_reply(session: AsyncSession, ticket: Ticket, cfg: dict[str, Any]) -> None:
+    # Callers lock the customer, then the owned ticket, before checking the limit.
+    if ticket.status != TicketStatus.CLOSED:
+        return
+    if not can_reopen(ticket, cfg):
+        raise TicketError("ticket_closed")
+    count = await session.scalar(
+        select(func.count(Ticket.id)).where(
+            Ticket.customer_id == ticket.customer_id, Ticket.status != TicketStatus.CLOSED
+        )
+    )
+    if (count or 0) >= int(cfg.get("ticket_open_limit", MAX_OPEN_PER_CUSTOMER)):
+        raise TicketError("ticket_limit")
+    await reopen(session, ticket)
 
 
 async def auto_close(session: AsyncSession) -> int:

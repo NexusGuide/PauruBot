@@ -247,6 +247,14 @@ Each shop's settings, changed in the admin panel under Settings (appearance ones
 
 | Key | Type | Default | Meaning |
 |---|---|---|---|
+| `ticket_intake` | bool | true | Accept new tickets |
+| `ticket_open_limit` | int | 3 | Open tickets per customer (1–50) |
+| `ticket_body_max` | int | 3500 | Ticket message length (100–3500) |
+| `ticket_message_limit` | int | 0 | Messages per customer per window (0 off, up to 100) |
+| `ticket_reopen_days` | int | 0 | Reopen on customer reply within days (0 off, maximum 90) |
+| `ticket_window_minutes` | int | 10 | Message window in minutes (1–1440) |
+| `ticket_files_enabled` | bool | true | Allow customer attachments |
+| `ticket_file_mb` | int | 4 | Customer attachments (1–20 MiB in Telegram, web capped at 4) |
 | `ticket_auto_close_days` | int | 0 | Auto-close answered tickets. When you answered a ticket and the customer wrote nothing for this many days, it closes by itself. A ticket where the customer waits on you never closes by itself. 0 turns it off (0–365 days) |
 | `ticket_reminder_minutes` | int | 0 | Unanswered ticket reminder (minutes). Remind staff about open customer tickets waiting longer than this many minutes (0 disables) |
 | `ticket_live_seconds` | int | 0 | Active ticket window. 1 to 3600 seconds. Zero disables live views |
