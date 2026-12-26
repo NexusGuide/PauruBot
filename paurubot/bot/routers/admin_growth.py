@@ -86,7 +86,7 @@ def parse_prize(text: str) -> dict[str, Any] | None:
     try:
         # validate_prizes needs two slices; a zero-weight twin keeps the check about this one.
         twin = {"label": "x", "kind": "nothing", "value": 0, "weight": 0}
-        clean = growth.validate_prizes([item, twin])
+        clean = growth.validate_prizes([item, twin], single=True)
     except growth.GrowthError:
         return None
     if clean[0]["weight"] <= 0:

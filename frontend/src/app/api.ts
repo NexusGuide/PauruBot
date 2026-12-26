@@ -829,6 +829,7 @@ export interface WheelPrize {
 
 export interface WheelInfo {
   min_balance?: number;
+  bonus_spins?: number;
   enabled: boolean;
   style: "wheel" | "dice" | "slot" | string;
   buyers_only: boolean;
@@ -843,6 +844,7 @@ export interface WheelInfo {
 
 export interface WheelSpinResult {
   spin_id?: number;
+  bonus_spins?: number;
   index: number;
   prize: WheelPrize;
   code: string | null;

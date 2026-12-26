@@ -141,6 +141,7 @@ SPECS: dict[str, Spec] = {
     "wheel_service_days": Spec(int, 30, "growth"),
     "wheel_claim_hours": Spec(int, 0, "growth"),
     "wheel_every_hours": Spec(int, 24, "growth"),
+    "wheel_min_balance": Spec(int, 0, "growth"),
     "wheel_buyers_only": Spec(bool, True, "growth"),
     # Foxima parity: the wheel can instead be Telegram's own dice ("dice": a six wins) or slot
     # machine ("slot": a jackpot wins), for a set wallet prize. "wheel" is ours, as before.
@@ -697,6 +698,8 @@ def _check(key: str, value: Any) -> None:
         "⚡",
     ):
         raise SettingError("start_reaction_invalid")
+    if key == "wheel_min_balance" and not 0 <= value <= 10**11:
+        raise SettingError("wheel_min_balance_invalid")
     if key == "bulk_buy_tiers" and not all(
         isinstance(tier, dict)
         and isinstance(tier.get("min"), int)

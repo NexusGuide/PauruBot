@@ -185,6 +185,7 @@ function WheelPrizes({ value, onChange }: { value: Prize[]; onChange: (value: Pr
             <option value="volume">{t("prize_kind_volume")}</option>
             <option value="days">{t("prize_kind_days")}</option>
             <option value="service">{t("prize_kind_service")}</option>
+            <option value="respin">{t("prize_kind_respin")}</option>
             <option value="nothing">{t("prize_kind_nothing")}</option>
           </Select>
           <NumberInput aria-label={t("prize_value")} placeholder={t(prize.kind === "discount" ? "percent" : prize.kind === "wallet" ? "amount_toman" : "prize_value")}

@@ -114,6 +114,7 @@ Each shop's settings, changed in the admin panel under Settings (appearance ones
 | `wheel_service_days` | int | 30 | Wheel service duration. 1 to 3650 days |
 | `wheel_claim_hours` | int | 0 | Wheel claim deadline. Hours, zero for unlimited. Future spins only |
 | `wheel_every_hours` | int | 24 | Hours between spins |
+| `wheel_min_balance` | int | 0 | Minimum wheel balance. Toman. Zero disables. Bonus spins are exempt |
 | `wheel_buyers_only` | bool | true | Wheel only for buyers |
 | `wheel_style` | str | "wheel" | Wheel style. Wheel: your own prizes. Dice: a six wins. Slot: three of a kind wins |
 | `wheel_games_enabled` | bool | false | Telegram games menu (/games and /dice). Requires the wheel and shares its cooldown, buyer and reseller rules. Each game has different winning odds |
