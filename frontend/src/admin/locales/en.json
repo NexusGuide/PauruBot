@@ -2324,6 +2324,8 @@
   "setting_wheel_games_enabled": "Telegram games menu (/games and /dice)",
   "setting_wheel_games_enabled_hint": "Requires the wheel and shares its cooldown, buyer and reseller rules. Each game has different winning odds.",
   "setting_wheel_games_prize": "Wallet prize for each game win (0 for free play)",
+  "setting_return_coupon_percent": "Return coupon after 30 days of inactivity",
+  "setting_return_coupon_percent_hint": "0 disables issuance. 1–90% off, one use per private code, valid for 7 days.",
   "setting_wheel_enabled": "Lucky wheel",
   "setting_wheel_enabled_hint": "A Lucky wheel button in the bot gives a spin with a prize from the list below.",
   "prize_position": "Position (swap)",

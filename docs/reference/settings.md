@@ -91,6 +91,7 @@ Each shop's settings, changed in the admin panel under Settings (appearance ones
 | `next_coupon_percent` | int | 0 | Next-order coupon after purchase or renewal. 0 disables issuance. 1–90% off, one use per private code, valid for 7 days |
 | `loyalty_enabled` | bool | false | Loyalty levels. Customers who spend more get a standing discount. Resellers keep their own discount |
 | `loyalty_tiers` | list | [] | Levels. Total spent on completed orders to reach each level, and its discount (up to 50%) |
+| `return_coupon_percent` | int | 0 | Return coupon after 30 days of inactivity. 0 disables issuance. 1–90% off, one use per private code, valid for 7 days |
 | `wheel_enabled` | bool | false | Lucky wheel. A Lucky wheel button in the bot gives a spin with a prize from the list below |
 | `wheel_min_balance` | int | 0 | Minimum wallet balance to play (0 off, no deduction) |
 | `wheel_every_hours` | int | 24 | Hours between spins |

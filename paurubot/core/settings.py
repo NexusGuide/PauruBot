@@ -104,6 +104,7 @@ SPECS: dict[str, Spec] = {
     "next_coupon_percent": Spec(int, 0, "growth"),
     "loyalty_enabled": Spec(bool, False, "growth"),
     "loyalty_tiers": Spec(list, [], "growth"),
+    "return_coupon_percent": Spec(int, 0, "growth"),
     "wheel_enabled": Spec(bool, False, "growth"),
     "wheel_min_balance": Spec(int, 0, "growth"),
     "wheel_every_hours": Spec(int, 24, "growth"),

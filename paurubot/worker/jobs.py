@@ -1443,3 +1443,22 @@ async def partner_network_maintenance() -> None:
                 await session.commit()
         except Exception:
             log.exception("partner_network_maintenance failed for parent=%s", parent_id)
+
+
+@every(3600, "discounts.return_coupon")
+async def return_coupons() -> None:
+    from paurubot.core.return_coupons import send_due
+    from paurubot.db.models import ShopSetting, ShopStatus
+
+    async with session_scope() as session:
+        shops = (
+            await session.execute(
+                select(Shop.id, ShopSetting.value)
+                .join(ShopSetting, ShopSetting.shop_id == Shop.id)
+                .where(ShopSetting.key == "return_coupon_percent", Shop.status == ShopStatus.ACTIVE)
+            )
+        ).all()
+    for shop_id, percent in shops:
+        if percent:
+            async with session_scope() as session:
+                await send_due(session, shop_id, int(percent))
