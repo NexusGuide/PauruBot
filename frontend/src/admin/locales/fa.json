@@ -1897,6 +1897,7 @@
   "setting_alerts_quiet_start_hint": "ساعت ۰ تا ۲۳ به وقت سرور. هشدار حجم و انقضا در این بازه نمی‌رود و صبح فرستاده می‌شود. خالی یعنی خاموش.",
   "setting_app_links": "دکمه‌های برنامه در صفحه‌ی اشتراک",
   "setting_app_links_hint": "{url} با لینک اشتراک و {title} با نام فروشگاه جایگزین می‌شه.",
+  "setting_zibal_sandbox": "حالت آزمایشی زیبال بدون شارژ کیف پول",
   "setting_zibal_enabled": "زیبال",
   "setting_aqayepardakht_enabled": "آقای پرداخت",
   "setting_zibal_enabled_hint": "آدرس عمومی سرور لازم است.",

@@ -1897,6 +1897,7 @@
   "setting_alerts_quiet_start_hint": "Hour 0–23, server time. Data and expiry alerts due in this window go out in the morning. Empty is off.",
   "setting_app_links": "App buttons on the subscription page",
   "setting_app_links_hint": "{url} becomes the subscription link and {title} the shop name.",
+  "setting_zibal_sandbox": "Zibal sandbox without wallet credit",
   "setting_zibal_enabled": "Zibal",
   "setting_aqayepardakht_enabled": "Aqayepardakht",
   "setting_zibal_enabled_hint": "Needs the server's public address.",

@@ -162,6 +162,8 @@ class ZibalProvider(Gateway):
     host = "https://gateway.zibal.ir"
 
     def merchant(self, cfg: dict[str, Any]) -> str:
+        if cfg.get("zibal_sandbox"):
+            return "zibal"
         value = str(cfg.get("zibal_merchant") or "").strip()
         return value if value.lower() != "zibal" else ""
 
@@ -188,7 +190,7 @@ class ZibalProvider(Gateway):
             raise self._rejected(self.name)
         return Checkout(
             redirect_url=f"{self.host}/start/{track}",
-            provider_ref=track,
+            provider_ref=f"test:{track}" if merchant == "zibal" else track,
             provider_amount=amount,
             provider_currency="IRR",
         )
@@ -196,7 +198,12 @@ class ZibalProvider(Gateway):
     async def verify(self, payment: Payment, cfg: dict[str, Any], params: dict[str, Any]) -> Verification:
         merchant = self.merchant(cfg)
         track = field(params, "trackId")
-        if not merchant or not track or track != payment.provider_ref or not track.isdigit():
+        if (
+            not merchant
+            or not track
+            or (f"test:{track}" if merchant == "zibal" else track) != payment.provider_ref
+            or not track.isdigit()
+        ):
             return Verification(False, detail="reference mismatch")
         code, data = await self.call(
             "POST", self.host + "/v1/verify", json={"merchant": merchant, "trackId": int(track)}
@@ -210,6 +217,8 @@ class ZibalProvider(Gateway):
             or str(data.get("trackId", track)) != track
         ):
             return Verification(False, detail="Zibal payment not confirmed")
+        if merchant == "zibal":
+            return Verification(False, detail="Sandbox verified without issuing credit")
         return Verification(True, provider_tx_id=f"zibal:{track}", amount=payment.amount)
 
 

@@ -108,6 +108,7 @@
   "adm_cfg_nowpayments_ipn_secret": "کلید IPN",
   "adm_cfg_plisio_enabled": "فعال",
   "adm_cfg_plisio_api_key": "کلید API",
+  "adm_cfg_zibal_sandbox": "حالت آزمایشی زیبال بدون شارژ کیف پول",
   "adm_cfg_zibal_enabled": "فعال",
   "adm_cfg_aqayepardakht_enabled": "فعال",
   "adm_cfg_zibal_merchant": "مرچنت درگاه",

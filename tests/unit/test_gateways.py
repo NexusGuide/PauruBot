@@ -517,3 +517,12 @@ async def test_zibal_amount(session, fake):
     fake.verify_ok = True
     assert await engine.verify(session, pid, _request(trackId=871))
     assert await _credited(session, shop, cust, pid) == 100000
+
+
+async def test_zibal_sandbox(session, fake):
+    shop, cust, started = await _start(session, "zibal", zibal_sandbox=True)
+    assert fake.seen[0][2]["merchant"] == "zibal"
+    assert started.checkout.provider_ref == "test:871"
+    assert not await engine.verify(session, started.payment.id, _request(trackId=871))
+    assert fake.seen[-1][1].endswith("/verify")
+    assert await wallet_balance(session, shop.id, cust.id) == 0

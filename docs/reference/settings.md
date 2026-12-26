@@ -212,6 +212,7 @@ Each shop's settings, changed in the admin panel under Settings (appearance ones
 
 | Key | Type | Default | Meaning |
 |---|---|---|---|
+| `zibal_sandbox` | bool | false | Zibal sandbox without wallet credit |
 | `zibal_enabled` | bool | false | Zibal. Needs the server's public address |
 | `aqayepardakht_enabled` | bool | false | Aqayepardakht. Needs the server's public address |
 | `zibal_merchant` | str (secret) | — | Zibal merchant |

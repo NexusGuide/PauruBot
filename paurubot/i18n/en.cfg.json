@@ -108,6 +108,7 @@
   "adm_cfg_nowpayments_ipn_secret": "IPN secret",
   "adm_cfg_plisio_enabled": "Enabled",
   "adm_cfg_plisio_api_key": "API key",
+  "adm_cfg_zibal_sandbox": "Zibal sandbox without wallet credit",
   "adm_cfg_zibal_enabled": "Enabled",
   "adm_cfg_aqayepardakht_enabled": "Enabled",
   "adm_cfg_zibal_merchant": "Gateway merchant",
