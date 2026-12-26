@@ -58,3 +58,9 @@ async def test_budget(session, env):
     assert (await orders.create(session, c, d)).code_discount == 0
     assert await orders.cancel(session, a.id)
     assert (await orders.create(session, c, d)).code_discount == 2000
+
+
+async def test_minimum(session, env):
+    shop, c, d = env
+    await settings.set_many(session, shop.id, {P + "minimum": 100001, P + "low": 1, P + "high": 1})
+    assert not (await orders.create(session, c, d)).code_discount

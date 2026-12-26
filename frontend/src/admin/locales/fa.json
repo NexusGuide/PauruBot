@@ -1975,6 +1975,8 @@
   "setting_catalog_discount_draw_fixed_budget_hint": "صفر یعنی نامحدود. سفارش باز بودجه رزرو می‌کند.",
   "setting_catalog_discount_draw_percent_budget": "بودجه ماهانه تخفیف درصدی",
   "setting_catalog_discount_draw_percent_budget_hint": "از اول ماه میلادی به وقت ربات. صفر یعنی نامحدود.",
+  "setting_catalog_discount_draw_minimum": "حداقل مبلغ برای قرعه تخفیف",
+  "setting_catalog_discount_draw_minimum_hint": "مبلغ پیش از قرعه",
   "setting_catalog_discount_percent": "تخفیف زمان‌دار فروشگاه (٪)",
   "setting_catalog_discount_percent_hint": "روی قیمت پلن‌ها برای مشتری‌ها؛ نماینده‌ها قیمت خودشان را دارند. ۰ یعنی خاموش.",
   "setting_catalog_discount_until": "پایان تخفیف",

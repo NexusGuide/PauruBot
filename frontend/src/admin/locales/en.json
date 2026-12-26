@@ -1975,6 +1975,8 @@
   "setting_catalog_discount_draw_fixed_budget_hint": "Zero means unlimited. Open orders reserve funds.",
   "setting_catalog_discount_draw_percent_budget": "Monthly percentage discount budget",
   "setting_catalog_discount_draw_percent_budget_hint": "Calendar month in bot time. Zero means unlimited.",
+  "setting_catalog_discount_draw_minimum": "Minimum surprise subtotal",
+  "setting_catalog_discount_draw_minimum_hint": "Minimum before the draw",
   "setting_catalog_discount_percent": "Time-limited shop discount (%)",
   "setting_catalog_discount_percent_hint": "On plan prices for customers; resellers keep their own prices. 0 is off.",
   "setting_catalog_discount_until": "Discount ends",

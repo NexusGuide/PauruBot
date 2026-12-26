@@ -35,6 +35,8 @@ async def apply(db: AsyncSession, c: Customer, o: Order) -> None:
         cfg.get(PREFIX + "high") or cfg.get(PREFIX + "max_pct")
     ):
         return
+    if o.amount < cfg[PREFIX + "minimum"]:
+        return
     # Serialize concurrent quotes before reading earlier draws and reservations.
     shop = await db.scalar(select(Shop).where(Shop.id == c.shop_id).with_for_update())
     if not shop or shop.reseller_profile_id or shop.own_account_id:
