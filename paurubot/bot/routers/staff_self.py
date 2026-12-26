@@ -140,3 +140,37 @@ async def request(
     except orders.OrderError:
         o = None
     await message.answer(t("staff_self_ok", oid=o.id) if o else t("staff_self_no"))
+
+
+@router.message(Command("stafforders"))
+async def history(
+    message: Message,
+    command: CommandObject,
+    session: AsyncSession,
+    shop: Shop,
+    customer: Customer,
+    staff: StaffIdentity,
+    t: Texts,
+) -> None:
+    if (
+        not allowed(staff)
+        or not message.from_user
+        or customer.telegram_id != message.from_user.id
+        or customer.shop_id != shop.id
+    ):
+        return
+    raw = (command.args or "").strip()
+    before = int(raw) if raw.isdecimal() and len(raw) <= 10 and int(raw) <= 2147483647 else 0
+    query = select(Order).where(
+        Order.shop_id == shop.id, Order.customer_id == customer.id, Order.source == "staff_self"
+    )
+    if before:
+        query = query.where(Order.id < before)
+    rows = list(await session.scalars(query.order_by(Order.id.desc()).limit(11)))
+    lines = [
+        t("staff_order_line", oid=o.id, plan=o.plan_id or "-", sid=o.service_id or "-", status=o.status.value)
+        for o in rows[:10]
+    ]
+    if len(rows) > 10:
+        lines.append(f"/stafforders {rows[9].id}")
+    await message.answer("\n".join(lines) or t("staff_order_empty"))
