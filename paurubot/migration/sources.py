@@ -176,6 +176,20 @@ def ddbot(path: Path) -> Extract:
         raw = str(_get(row, "balance") or "0").strip()
         balance = int(raw.partition(".")[0]) if re.fullmatch(r"[0-9]{1,18}(?:[.][0-9]+)?", raw) else 0
         out.customers[uid] = OldCustomer(uid, username=_text(_get(row, "username")), balance=balance)
+    for _, row in rows(path, {"subscription"}):
+        key = str(_int(_get(row, "server_id")))
+        uid = _int(_get(row, "user_id"))
+        username = str(_get(row, "username", "uuid") or "").strip()
+        if (
+            not uid
+            or uid not in out.customers
+            or key not in out.panels
+            or not 0 < len(username) <= 64
+            or _get(row, "delete_requested") is not None
+        ):
+            out.skipped += 1
+            continue
+        out.services.append(OldService(uid, key, username))
     return out
 
 

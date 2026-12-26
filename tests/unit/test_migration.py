@@ -199,3 +199,13 @@ def test_dd_panels(tmp_path):
     assert runner.summary(sources.ddbot(path))["panels"] == [
         {"key": "2", "label": "East (#2)", "services": 0}
     ]
+
+
+def test_dd_subscriptions(tmp_path):
+    path = tmp_path / "dd.sql"
+    path.write_text(
+        """INSERT INTO `subscription` (`server_id`,`user_id`,`username`,`uuid`,`delete_requested`) VALUES (2,19,NULL,'abc',NULL),(3,19,'x',NULL,NULL),(2,19,'gone',NULL,1),(2,99,'unknown',NULL,NULL);
+"""
+        + DD_DATA
+    )
+    assert sources.ddbot(path).services == [sources.OldService(19, "2", "abc")]
