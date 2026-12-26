@@ -693,6 +693,7 @@ async def loyalty_recount(session: AsyncSession, job: queue.Claimed) -> None:
             select(Customer.id).where(
                 Customer.shop_id == shop_id,
                 (Customer.tier_percent > 0)
+                | (Customer.club_points != 0)
                 | Customer.id.in_(select(Order.customer_id).where(Order.status == OrderStatus.COMPLETED)),
             )
         )

@@ -42,13 +42,18 @@ async def wallet_text(session: AsyncSession, customer: Customer, t: Texts) -> st
     cfg = await shop_settings.load(session, customer.shop_id)
     tiers = cfg.get("loyalty_tiers") or []
     if cfg.get("loyalty_enabled") and tiers and not customer.is_reseller:
-        tier = growth.tier_for(tiers, customer.total_spent)
+        score = customer.club_points if cfg.get("club_tiers") else customer.total_spent
+        tier = growth.tier_for(tiers, score)
         if tier:
             text += "\n" + t("tier_line", title=esc(tier["title"]), percent=tier["percent"])
-        upcoming = growth.next_tier(tiers, customer.total_spent)
+        upcoming = growth.next_tier(tiers, score)
         if upcoming:
-            left = int(upcoming["min_spent"]) - int(customer.total_spent)
-            text += "\n" + t("tier_next", title=esc(upcoming["title"]), amount=money(left))
+            left = int(upcoming["min_spent"]) - int(score)
+            text += "\n" + t(
+                "tier_next_points" if cfg.get("club_tiers") else "tier_next",
+                title=esc(upcoming["title"]),
+                amount=money(left),
+            )
     return text
 
 

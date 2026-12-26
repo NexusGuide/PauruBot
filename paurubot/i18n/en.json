@@ -545,6 +545,7 @@
   "lottery_closed": "This lottery is closed.",
   "tier_up": "⭐ <b>You reached the {title} level!</b> From now on you get {percent}% off every purchase.",
   "tier_line": "⭐ Level: <b>{title}</b> ({percent}% off)",
+  "tier_next_points": "{amount} more points to reach {title}.",
   "tier_next": "Spend {amount} Toman more to reach {title}.",
   "trust_purchase": "✅ Purchase report #new_order\n\n👤 User ID: {buyer}\n🖥 Plan: {plan}\n🗂 Category: {category}\n📦 Service: {service}\n💰 Amount paid: {amount} Toman\n\n📅 {date} - ⏰ {time}",
   "trust_renew": "🔄 Renewal report #new_renewal\n\n👤 User ID: {buyer}\n🖥 Plan: {plan}\n🗂 Category: {category}\n📦 Service: {service}\n💰 Amount paid: {amount} Toman\n\n📅 {date} - ⏰ {time}",

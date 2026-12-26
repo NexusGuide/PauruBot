@@ -545,6 +545,7 @@
   "lottery_closed": "این قرعه‌کشی بسته شده.",
   "tier_up": "⭐ <b>به سطح {title} رسیدی!</b> از این به بعد روی هر خرید {percent}٪ تخفیف داری.",
   "tier_line": "⭐ سطح: <b>{title}</b> ({percent}٪ تخفیف)",
+  "tier_next_points": "با {amount} امتیاز دیگر به سطح {title} می‌رسید.",
   "tier_next": "با {amount} تومان خرید دیگه به سطح {title} می‌رسی.",
   "trust_purchase": "✅ گزارش خرید #سفارش_جدید\n\n👤 آیدی کاربر: {buyer}\n🖥 پلن: {plan}\n🗂 دسته‌بندی: {category}\n📦 سرویس: {service}\n💰 مبلغ پرداختی: {amount} تومان\n\n📅 {date} - ⏰ {time}",
   "trust_renew": "🔄 گزارش تمدید #تمدید_جدید\n\n👤 آیدی کاربر: {buyer}\n🖥 پلن: {plan}\n🗂 دسته‌بندی: {category}\n📦 سرویس: {service}\n💰 مبلغ پرداختی: {amount} تومان\n\n📅 {date} - ⏰ {time}",

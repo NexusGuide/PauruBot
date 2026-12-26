@@ -90,6 +90,7 @@ Each shop's settings, changed in the admin panel under Settings (appearance ones
 | `catalog_discount_until` | str | "" | Discount ends. Empty: until you turn it off |
 | `catalog_discount_category_ids` | list | [] | Only these categories |
 | `next_coupon_percent` | int | 0 | Next-order coupon after purchase or renewal. 0 disables issuance. 1–90% off, one use per private code, valid for 7 days |
+| `club_tiers` | bool | false | Use points for loyalty tiers. Enter the tier thresholds in points when enabled. Monetary spend is unchanged |
 | `loyalty_enabled` | bool | false | Loyalty levels. Customers who spend more get a standing discount. Resellers keep their own discount |
 | `loyalty_tiers` | list | [] | Levels. Total spent on completed orders to reach each level, and its discount (up to 50%) |
 | `return_coupon_percent` | int | 0 | Return coupon after 30 days of inactivity. 0 disables issuance. 1–90% off, one use per private code, valid for 7 days |
