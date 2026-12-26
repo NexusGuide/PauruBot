@@ -585,3 +585,29 @@ async def test_start_video_upload_preview_and_delivery(session, env) -> None:  #
     fake.reset()
     await send(message_update(UID, "/start"))
     assert fake.last(SendVideo).video == "clip"
+
+
+async def test_start_voice_upload_preview_and_delivery(session, env) -> None:  # type: ignore[no-untyped-def]
+    from aiogram.methods import SendVoice
+    from aiogram.types import Voice
+
+    send, fake = env["send"], env["fake"]
+    await send(message_update(OWNER, "/start"))
+    await send(callback_update(OWNER, Admin(section="look", action="start_set").pack()))
+    await send(
+        message_update(
+            OWNER,
+            voice=Voice(
+                file_id="clip",
+                file_unique_id="unique",
+                duration=3,
+            ),
+        )
+    )
+    cfg = await shop_settings.load(session, env["shop"].id, fresh=True)
+    assert cfg["start_media"] == {"type": "voice", "file_id": "clip"}
+    await send(callback_update(OWNER, Admin(section="look", action="start_preview").pack()))
+    assert fake.last(SendVoice).voice == "clip"
+    fake.reset()
+    await send(message_update(UID, "/start"))
+    assert fake.last(SendVoice).voice == "clip"
