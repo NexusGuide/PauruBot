@@ -194,3 +194,25 @@ async def approve(db: AsyncSession, shop_id: int, sid: int, token: str, *, rejec
     s.emergency_review = {**r, "state": "declined" if rejection else "approved", "reason": rejection}
     await db.flush()
     return True
+
+
+async def cancel(db: AsyncSession, c: Customer, sid: int, token: str) -> bool:
+    s = await db.scalar(
+        select(Service)
+        .where(Service.id == sid, Service.shop_id == c.shop_id, Service.customer_id == c.id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    if not s:
+        return False
+    r = s.emergency_review or {}
+    if (
+        r.get("state") not in ("pending", "approved")
+        or r["snapshot"][0] != c.id
+        or r["token"] != token
+        or r["until"] <= int(utcnow().timestamp())
+    ):
+        return False
+    s.emergency_review = None
+    await db.flush()
+    return True

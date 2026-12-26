@@ -44,6 +44,11 @@ async def test_claim(session):
     await settings.set_many(session, shop.id, {"emergency_review": True})
     receipt = []
     assert not await emergency.claim(*args, confirmed=50, receipt=receipt)
+    assert not await emergency.cancel(session, await factories.customer(session, shop), s.id, receipt[0])
+    assert await emergency.cancel(session, c, s.id, receipt[0])
+    old = receipt.pop()
+    assert not await emergency.claim(*args, confirmed=50, receipt=receipt)
+    assert not await emergency.approve(session, shop.id, s.id, old)
     assert not await emergency.approve(session, shop.id + 1, s.id, receipt[0])
     assert not await emergency.approve(session, shop.id, s.id, "bad")
     assert await emergency.approve(session, shop.id, s.id, receipt[0])

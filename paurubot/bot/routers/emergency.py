@@ -178,3 +178,15 @@ async def edecline(
             after={"reason": args[2], "telegram_id": message.from_user.id if message.from_user else None},
         )
     await message.answer(t("review_declined" if ok else "emergency_unavailable"))
+
+
+@router.message(Command("ecancel"))
+async def ecancel(
+    message: Message, command: CommandObject, session: AsyncSession, t: Texts, customer: Customer
+) -> None:
+    args = (command.args or "").split()
+    if len(args) != 2 or not number(args[0]):
+        await message.answer("/ecancel 123 token")
+        return
+    ok = await emergency.cancel(session, customer, number(args[0]), args[1])
+    await message.answer(t("review_canceled" if ok else "emergency_unavailable"))
