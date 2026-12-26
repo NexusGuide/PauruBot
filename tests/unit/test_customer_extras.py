@@ -114,3 +114,10 @@ async def test_separate_invite_income(session, shop):
     c = await _earned(session, shop)
     assert await wallet_balance(session, shop.id, c.id) == 0
     assert (await income(session, shop.id, c.id)).balance == 10000
+
+
+async def test_invite_floor(session, shop):
+    from paurubot.ledger.invites import minimum
+
+    await shop_settings.set_many(session, shop.id, {"referral_min_payout": 60000})
+    assert await minimum(session, shop.id) == 60000
