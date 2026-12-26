@@ -2057,6 +2057,8 @@
   "setting_rebate_purchase_percent_hint": "Regular customers only. 0 to 100 percent. Zero disables this reward.",
   "setting_loyalty_enabled": "Loyalty levels",
   "setting_loyalty_enabled_hint": "Customers who spend more get a standing discount. Resellers keep their own discount.",
+  "setting_rebate_renew_percent": "Renewal cashback (%)",
+  "setting_rebate_renew_percent_hint": "Regular customers only. 0 to 100 percent. Zero disables this reward.",
   "setting_loyalty_tiers": "Levels",
   "setting_loyalty_tiers_hint": "Total spent on completed orders to reach each level, and its discount (up to 50%).",
   "setting_max_active_services": "Most active services per customer",
