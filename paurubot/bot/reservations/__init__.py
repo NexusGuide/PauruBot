@@ -70,7 +70,23 @@ async def mine(
     await message.answer("\n".join(lines), parse_mode=None)
 
 
-for feature in ("calendar", "report", "late", "export", "activate", "reminder"):
+for feature in (
+    "calendar",
+    "report",
+    "late",
+    "export",
+    "activate",
+    "reminder",
+    "unsubscribe",
+    "guide",
+    "event",
+    "check",
+    "reminders",
+    "shift",
+    "flex",
+    "byservice",
+    "health",
+):
     path = f"{__name__}.{feature}"
     if find_spec(path):
         import_module(path)
