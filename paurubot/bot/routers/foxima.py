@@ -233,7 +233,8 @@ async def outage_selection(call: CallbackQuery, callback_data: FoximaCb, state: 
         text=t("outage_next" if chosen else "outage_skip"),
         callback_data=FoximaCb(action="networkDone", id=callback_data.id),
     )
-    await call.message.edit_text(t("outage_networks"), reply_markup=kb.adjust(2).as_markup())
+    kb.adjust(2)
+    await call.message.edit_text(t("outage_networks"), reply_markup=kb.as_markup())
 
 
 @router.callback_query(FoximaStates.networks, FoximaCb.filter(F.action == "configs"))
@@ -295,8 +296,9 @@ async def outage_configs(
         labels.append(label)
         kb.button(text=label, callback_data=FoximaCb(action=f"pick{i}", id=callback_data.id))
     kb.button(text=t("outage_skip"), callback_data=FoximaCb(action="pickSkip", id=callback_data.id))
+    kb.adjust(2)
     await call.message.edit_text(
-        t("outage_config" if labels else "outage_missing"), reply_markup=kb.adjust(2).as_markup()
+        t("outage_config" if labels else "outage_missing"), reply_markup=kb.as_markup()
     )
     await state.update_data(labels=labels)
     await state.set_state(FoximaStates.configs)
