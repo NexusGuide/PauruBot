@@ -7,6 +7,7 @@ from datetime import timedelta
 from typing import Any
 
 from aiogram import F, Router
+from aiogram.filters import Command, CommandObject
 from aiogram.fsm.context import FSMContext
 from aiogram.types import CallbackQuery, InlineKeyboardMarkup, Message
 from aiogram.utils.keyboard import InlineKeyboardBuilder
@@ -763,3 +764,53 @@ async def _add_prize(
         return f"{saved}\n\n{await lottery_text(session, t, lot)}", lottery_kb(t, lot)
     ask = t("adm_grw_lot_prize_ask", rank=t("lot_rank", rank=len(lot.prizes) + 1))
     return f"{saved}\n\n{ask}", prizes_done_kb(t, lot.id)
+
+
+@router.message(
+    Command("adjustpoints"),
+    F.chat.type == "private",
+    StaffOnly("wallet.adjust"),
+    StaffOnly("customers.write"),
+)
+async def adjust_points(
+    message: Message,
+    command: CommandObject,
+    session: AsyncSession,
+    shop: ShopRow,
+    staff: StaffIdentity,
+    t: Texts,
+) -> None:
+    from paurubot.core import club, customers
+    from paurubot.db.models import StaffRole
+
+    if staff.role not in {StaffRole.OWNER, StaffRole.ADMIN} or not message.from_user:
+        return
+    parts = (command.args or "").split(maxsplit=2)
+    if (
+        len(parts) != 3
+        or not re.fullmatch(r"[0-9]{1,18}", parts[0])
+        or not re.fullmatch(r"[+-][0-9]{1,7}", parts[1])
+        or not int(parts[1])
+        or len(parts[2]) > 180
+    ):
+        await message.answer("/adjustpoints TELEGRAM_ID +100 REASON")
+        return
+    customer = await customers.by_telegram(session, shop.id, int(parts[0]))
+    if not customer:
+        await message.answer(t("admin_growth_customer_not_found"))
+        return
+    delta = int(parts[1])
+    if await club.post(
+        session, customer, delta, f"manual:{message.from_user.id}:{message.message_id}", parts[2]
+    ):
+        await record(
+            session,
+            shop_id=shop.id,
+            actor=actor(staff),
+            action="club.adjust",
+            entity="customer",
+            entity_id=customer.id,
+            after={"delta": delta, "reason": parts[2]},
+        )
+        await session.commit()
+    await message.answer((t("admin_growth_customer_points")) + str(customer.club_points))
