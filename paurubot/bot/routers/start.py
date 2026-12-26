@@ -150,6 +150,8 @@ async def send_start_media(message: Message, cfg: dict[str, Any]) -> bool:
             await message.answer_sticker(file_id)
         elif media.get("type") == "animation":
             await message.answer_animation(file_id)
+        elif media.get("type") == "video":
+            await message.answer_video(file_id)
         elif media.get("type") == "photo":
             await message.answer_photo(file_id)
         else:

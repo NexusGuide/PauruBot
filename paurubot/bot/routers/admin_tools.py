@@ -2233,6 +2233,8 @@ async def start_media_set(
         media = {"type": "animation", "file_id": message.animation.file_id}
     elif message.photo:
         media = {"type": "photo", "file_id": message.photo[-1].file_id}
+    elif message.video:
+        media = {"type": "video", "file_id": message.video.file_id}
     if media is None:
         await message.answer(t("adm_look_media_expected"))
         return

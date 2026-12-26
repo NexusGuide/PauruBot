@@ -564,3 +564,24 @@ async def test_try_effect(session, env) -> None:  # type: ignore[no-untyped-def]
     await session.commit()
     await send(callback_update(OWNER, Admin(section="look", action="try_effect").pack()))
     assert fake.last(SendMessage).message_effect_id == "5046509860389126442"
+
+
+async def test_start_video_upload_preview_and_delivery(session, env) -> None:  # type: ignore[no-untyped-def]
+    from aiogram.methods import SendVideo
+    from aiogram.types import Video
+
+    send, fake = env["send"], env["fake"]
+    await send(message_update(OWNER, "/start"))
+    await send(callback_update(OWNER, Admin(section="look", action="start_set").pack()))
+    await send(
+        message_update(
+            OWNER, video=Video(file_id="clip", file_unique_id="unique", duration=3, width=120, height=120)
+        )
+    )
+    cfg = await shop_settings.load(session, env["shop"].id, fresh=True)
+    assert cfg["start_media"] == {"type": "video", "file_id": "clip"}
+    await send(callback_update(OWNER, Admin(section="look", action="start_preview").pack()))
+    assert fake.last(SendVideo).video == "clip"
+    fake.reset()
+    await send(message_update(UID, "/start"))
+    assert fake.last(SendVideo).video == "clip"
