@@ -167,6 +167,7 @@
         "tetra98_enabled": false,
         "variza_enabled": false,
         "bbc_enabled": false,
+        "cardpay_enabled": false,
         "abangateway_enabled": false,
         "blupal_enabled": false,
         "tronado_enabled": false,

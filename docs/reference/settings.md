@@ -221,6 +221,11 @@ Each shop's settings, changed in the admin panel under Settings (appearance ones
 | `variza_webhook_secret` | str (secret) | — | Variza webhook secret |
 | `bbc_enabled` | bool | false | BezanBeCard · Enabled |
 | `bbc_api_key` | str (secret) | — | BezanBeCard · API key |
+| `cardpay_enabled` | bool | false | CardPay · Enabled |
+| `cardpay_api_key` | str (secret) | — | CardPay · API key |
+| `cardpay_url` | str | "" | CardPay · HTTPS address |
+| `cardpay_secret` | str (secret) | — | CardPay · Signing secret |
+| `cardpay_bank_card_id` | str | "" | CardPay · Optional bank card ID |
 | `abangateway_enabled` | bool | false | AbanGateway. Needs the server's public address |
 | `abangateway_url` | str | "" | AbanGateway address. The https address AbanGateway gave you, without /create at the end |
 | `abangateway_api_key` | str (secret) | — | AbanGateway API key |

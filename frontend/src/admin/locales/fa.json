@@ -1,4 +1,10 @@
 {
+  "provider_cardpay": "کارت‌پی",
+  "setting_cardpay_enabled": "کارت‌پی · فعال",
+  "setting_cardpay_api_key": "کارت‌پی · کلید API",
+  "setting_cardpay_url": "کارت‌پی · نشانی HTTPS",
+  "setting_cardpay_secret": "کارت‌پی · کلید امضا",
+  "setting_cardpay_bank_card_id": "کارت‌پی · شناسه کارت اختیاری",
   "provider_bbc": "بزن به کارت",
   "setting_bbc_enabled": "بزن به کارت · فعال",
   "setting_bbc_api_key": "بزن به کارت · کلید API",

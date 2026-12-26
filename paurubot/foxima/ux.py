@@ -73,6 +73,7 @@ SERVICE_KEYBOARD_SCREENS: dict[str, list[str]] = {
         "tetra98",
         "variza",
         "bbc",
+        "cardpay",
         "abangateway",
         "blupal",
         "tronado",

@@ -1,4 +1,10 @@
 {
+  "provider_cardpay": "CardPay",
+  "setting_cardpay_enabled": "CardPay · Enabled",
+  "setting_cardpay_api_key": "CardPay · API key",
+  "setting_cardpay_url": "CardPay · HTTPS address",
+  "setting_cardpay_secret": "CardPay · Signing secret",
+  "setting_cardpay_bank_card_id": "CardPay · Optional bank card ID",
   "provider_bbc": "BezanBeCard",
   "setting_bbc_enabled": "BezanBeCard · Enabled",
   "setting_bbc_api_key": "BezanBeCard · API key",

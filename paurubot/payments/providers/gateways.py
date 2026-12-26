@@ -1070,6 +1070,7 @@ GATEWAYS: dict[str, Gateway] = {
         Tetra98Provider(),
         VarizaProvider(),
         BezanBeCard(),
+        CardPay(),
         AbanGatewayProvider(),
         BlupalProvider(),
         TronadoProvider(),

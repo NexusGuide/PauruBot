@@ -153,3 +153,12 @@ async def test_cardpay_verification(change):
     result = await gw.CardPay(httpx.MockTransport(reply)).verify(row, CP, {"paid": True})
     assert result.paid == (not change)
     assert result.amount == (None if change else row.amount)
+
+
+async def test_cardpay_registration():
+    from paurubot.core.child_features import ONLINE_GATEWAY_SETTINGS
+    from paurubot.payments import engine
+
+    assert engine.provider("cardpay") is gw.GATEWAYS["cardpay"]
+    assert "cardpay_enabled" in ONLINE_GATEWAY_SETTINGS
+    assert not await engine.provider("cardpay").enabled({})
