@@ -449,7 +449,9 @@ async def _ticket_view(
     kb.button(text=t("btn_ticket_close"), callback_data=Admin(section="ticket", action="close", id=tid))
     kb.adjust(2)
     kb.row(InlineKeyboardButton(text=t("btn_back"), callback_data=Admin(section="tickets").pack()))
-    return "\n\n".join(lines)[-3900:], kb.as_markup()
+    from paurubot.bot.ticket_live import transcript
+
+    return transcript(lines), kb.as_markup()
 
 
 @router.callback_query(Admin.filter(F.section == "ticket"), StaffOnly("tickets.reply"))
