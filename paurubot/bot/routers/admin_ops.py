@@ -276,7 +276,7 @@ async def scenario(
     args = (command.args or "").split()
     if not args:
         row = await session.get(ShopSetting, (shop.id, scenarios.KEY))
-        text = "/scenario 60 trial_enabled=off wheel_enabled=off\n/scenario restore\n" + ", ".join(
+        text = "/scenario 60 trial_enabled=off wheel_enabled=off:120\n/scenario restore\n" + ", ".join(
             sorted(scenarios.OPTIONS)
         )
         if row:
@@ -285,6 +285,13 @@ async def scenario(
             text += (
                 "\n"
                 + str(row.value["temporary"])
+                + "\n"
+                + str(
+                    {
+                        k: datetime.fromtimestamp(v, UTC).isoformat()
+                        for k, v in row.value.get("deadlines", {}).items()
+                    }
+                )
                 + "\n"
                 + str(datetime.fromtimestamp(row.value["until"], UTC))
             )
@@ -298,12 +305,18 @@ async def scenario(
             if not args[0].isdecimal() or len(args[0]) > 5:
                 raise ValueError
             values = {}
+            durations: dict[str, int] = {}
             for pair in args[1:]:
                 key, value = pair.split("=")
+                value, sep, delay = value.partition(":")
+                if sep:
+                    if not delay.isdecimal() or len(delay) > 5:
+                        raise ValueError
+                    durations[key] = int(delay)
                 if key in values or value not in {"on", "off"}:
                     raise ValueError
                 values[key] = value == "on"
-            changed = await scenarios.change(session, shop.id, actor(staff), int(args[0]), values)
+            changed = await scenarios.change(session, shop.id, actor(staff), int(args[0]), values, durations)
             text = (t("ops272_applied")) if changed else (t("ops272_another_scenario_is_active"))
         except ValueError:
             text = "/scenario 60 trial_enabled=off"
