@@ -599,7 +599,7 @@
   "tickets_service": "Linked service (snapshot at creation)",
   "tickets_service_report": "Report a problem with this service",
   "tickets_file": "Ticket attachment",
-  "tickets_file_hint": "PNG/JPEG up to 4 MiB; UTF-8 plain text up to 512 KiB. Each attachment is a separate message. Files are removed 30 days after a closed ticket’s last activity.",
+  "tickets_file_hint": "PNG/JPEG up to {max} MiB; UTF-8 plain text up to 512 KiB. Each attachment is a separate message. Files are removed 30 days after a closed ticket’s last activity.",
   "tickets_file_invalid": "Unsupported type, empty file or size limit exceeded.",
   "tickets_file_open": "View / download attachment",
   "tickets_file_expired": "Attachment removed under retention policy.",

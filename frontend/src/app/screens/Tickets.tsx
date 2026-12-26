@@ -420,7 +420,7 @@ function Thread({ id, backTo }: { id: number; backTo: string }) {
           </button>
         </form>
       )}
-      {data && data.files_enabled !== false && (ticket?.status !== "closed" || data.can_reopen) && <TicketUpload key={id} id={id} disabled={saving || busy || confirmClose} onBusy={setMediaBusy} onSaved={() => { setOlder([]); setCursor(undefined); void reload(); }} />}
+      {data && data.files_enabled !== false && (ticket?.status !== "closed" || data.can_reopen) && <TicketUpload maxMb={data.file_mb ?? 4} key={id} id={id} disabled={saving || busy || confirmClose} onBusy={setMediaBusy} onSaved={() => { setOlder([]); setCursor(undefined); void reload(); }} />}
       {saving && <p role="status" className="sr-only">{t("tickets_loading")}</p>}
     </Screen>
   );

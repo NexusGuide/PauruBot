@@ -132,6 +132,7 @@ export interface TicketList {
 export interface TicketThreadData {
   can_reopen?: boolean;
   files_enabled?: boolean;
+  file_mb?: number;
   body_max?: number;
   ticket: Ticket;
   messages: TicketMessage[];
