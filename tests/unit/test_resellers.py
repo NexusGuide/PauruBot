@@ -239,3 +239,14 @@ async def test_one_monthly_close(session, env):
     for _ in range(2):
         await credit_month.close(session, p, now)
     assert [s.amount for s in await credit_month.recent(session, p)] == [1000]
+
+
+async def test_credit_due_pinned(session, env):
+    from paurubot.core import credit_month, settings
+
+    _, p, now = await _credit_fixture(session, env)
+    await settings.set_many(session, p.shop_id, {"credit_due_days": 14})
+    await credit_month.close(session, p, now)
+    await settings.set_many(session, p.shop_id, {"credit_due_days": 3})
+    await credit_month.close(session, p, now)
+    assert (await credit_month.recent(session, p))[0].due == now + timedelta(days=14)

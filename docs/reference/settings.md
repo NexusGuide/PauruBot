@@ -368,6 +368,7 @@ Each shop's settings, changed in the admin panel under Settings (appearance ones
 | `bulk_buy_resellers_only` | bool | true | Bulk buying for resellers only |
 | `bulk_buy_tiers` | list | [] | Bulk buy quantity discounts. E.g. 10% off from 5 items. The highest tier reached counts |
 | `credit_monthly` | bool | false | Monthly credit statements. Close credit balances at the first metered billing run after each UTC calendar month |
+| `credit_due_days` | int | 7 | Credit payment term in days. 0–90 days from month end. Applies to newly issued statements |
 | `reseller_web_access` | bool | true | Web panel for approved resellers. On approval a reseller gets its own sign-in here (a Telegram code, no password) to sell, renew and see reports |
 | `reseller_membership_price` | int | 0 | Reseller membership price (Toman). 0 turns it off. Customers pay from the wallet and become resellers at once, without an application |
 | `reseller_membership_group_id` | int | — | Group for paid members (group ID) |

@@ -61,6 +61,7 @@ async def hub_text(session: AsyncSession, customer: Customer, profile: ResellerP
                     "credit_line_month",
                     month=(statement.cutoff - timedelta(days=1)).strftime("%Y-%m"),
                     amount=money(statement.amount),
+                    due=statement.due.strftime("%Y-%m-%d"),
                 )
             )
     if profile.billing_debt:

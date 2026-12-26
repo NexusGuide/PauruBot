@@ -2174,6 +2174,8 @@
   "setting_reseller_terms_version_hint": "عدد را بالا ببرید تا همه دوباره بپذیرند.",
   "setting_credit_monthly": "صورتحساب ماهانه اعتبار",
   "setting_credit_monthly_hint": "اولین محاسبه بعد از پایان ماه میلادی به وقت UTC برای نمایندگان مصرفی دارای اعتبار.",
+  "setting_credit_due_days": "مهلت تسویه اعتبار به روز",
+  "setting_credit_due_days_hint": "از پایان ماه میلادی، صفر تا ۹۰ روز. تغییر فقط برای صورتحساب جدید.",
   "setting_reseller_web_access": "پنل وب برای نماینده‌های تأییدشده",
   "setting_reseller_web_access_hint": "با تأیید، نماینده ورود خودش به این پنل را می‌گیرد (با کد تلگرام، بدون رمز) تا بفروشد، تمدید کند و گزارش ببیند.",
   "setting_self_delete_enabled": "حذف سرویس توسط خود مشتری",

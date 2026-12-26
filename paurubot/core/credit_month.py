@@ -25,12 +25,13 @@ async def close(session: AsyncSession, profile: ResellerProfile, now: datetime) 
         )
     )
     amount = max(0, profile.billing_debt - int(previous or 0))
+    days = int(await settings.get(session, profile.shop_id, "credit_due_days"))
     await session.execute(
         insert(CreditMonth)
         .values(
             profile_id=profile.id,
             cutoff=cutoff,
-            due=cutoff + timedelta(days=7),
+            due=cutoff + timedelta(days=days),
             amount=amount,
             remaining=amount,
             noticed=-1,
