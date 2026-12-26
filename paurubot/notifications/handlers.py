@@ -1531,6 +1531,7 @@ async def ticket_reply(session: AsyncSession, job: queue.Claimed) -> None:
         and not customer.is_banned
         and await ticket_live.customer_active(ticket, customer.telegram_id)
     )
+    options = {"disable_notification": bool(cfg.get("ticket_live_silent"))} if live else {}
     if live and msg and msg.text and not raw_data:
         caption = ticket_live.preview(caption, msg.text)
     if msg is not None and raw_data:
@@ -1545,6 +1546,7 @@ async def ticket_reply(session: AsyncSession, job: queue.Claimed) -> None:
                     caption=caption,
                     reply_markup=markup,
                     shop_id=customer.shop_id,
+                    **options,
                 )
             else:
                 await telegram.send_document(
@@ -1553,6 +1555,7 @@ async def ticket_reply(session: AsyncSession, job: queue.Claimed) -> None:
                     caption=caption,
                     reply_markup=markup,
                     shop_id=customer.shop_id,
+                    **options,
                 )
             return
         except telegram.Undeliverable:
@@ -1560,7 +1563,7 @@ async def ticket_reply(session: AsyncSession, job: queue.Claimed) -> None:
             return
         except Exception:
             log.warning("could not send ticket attachment for message %s", msg.id)
-    await _to_customer(session, customer, caption, reply_markup=markup)
+    await _to_customer(session, customer, caption, reply_markup=markup, **options)
 
 
 async def report_job(session: AsyncSession, job: queue.Claimed) -> None:

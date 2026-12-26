@@ -170,6 +170,7 @@ Each shop's settings, changed in the admin panel under Settings (appearance ones
 | `ticket_auto_close_days` | int | 0 | Auto-close answered tickets. When you answered a ticket and the customer wrote nothing for this many days, it closes by itself. A ticket where the customer waits on you never closes by itself. 0 turns it off (0–365 days) |
 | `ticket_reminder_minutes` | int | 0 | Unanswered ticket reminder (minutes). Remind staff about open customer tickets waiting longer than this many minutes (0 disables) |
 | `ticket_live_seconds` | int | 0 | Active ticket window. 1 to 3600 seconds. Zero disables live views |
+| `ticket_live_silent` | bool | false | Silent live replies. By default Telegram is asked to notify with sound |
 | `ticket_single_alert` | bool | false | One alert per open ticket. Avoid repeated staff DMs on consecutive customer messages until staff replies |
 | `ticket_miniapp_only` | bool | false | Tickets in Mini App only. Send customers to the Mini App tickets screen instead of creating tickets inside Telegram chat (requires an HTTPS public URL) |
 | `support_faq` | list | [] | Support FAQ items. Common Q&A buttons shown before opening a new support ticket: [{"q": "...", "a": "..."}] |

@@ -190,6 +190,7 @@ SPECS: dict[str, Spec] = {
     "ticket_reminder_minutes": Spec(int, 0, "tickets"),
     # Alert staff once per open ticket until staff replies (anti-spam).
     "ticket_live_seconds": Spec(int, 0, "tickets"),
+    "ticket_live_silent": Spec(bool, False, "tickets"),
     "ticket_single_alert": Spec(bool, False, "tickets"),
     # Open support tickets only inside the Mini App instead of Telegram text prompts.
     "ticket_miniapp_only": Spec(bool, False, "tickets"),
