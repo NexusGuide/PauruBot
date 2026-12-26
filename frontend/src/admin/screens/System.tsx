@@ -2,6 +2,7 @@ import { PasswordRecovery } from "../password-recovery/PasswordRecovery";
 import { InstallBrand } from "./InstallBrand";
 import { useEffect, useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
+import { CompareLook } from "./CompareLook";
 import { digits, money } from "@shared/format";
 import { call, qs, type AuditRow, type Channels as ChannelData, type JobRow, type SalesReport, type SettingItem, type TextItem } from "../api";
 import { Columns } from "../chart";
@@ -829,6 +830,7 @@ export function Settings() {
                     <SearchBox value={query} onChange={setQuery} placeholder={t("settings_search")} />
                   </div>
                   <SettingsFileButtons onImported={() => void reload()} />
+                  {writable && !dirty && <CompareLook reload={() => void reload()} />}
                 </div>
                 <div className="flex min-w-0 flex-1 flex-col gap-5">
                   {shownGroups.map((group) => {
