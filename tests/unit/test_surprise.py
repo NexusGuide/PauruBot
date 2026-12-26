@@ -88,3 +88,14 @@ async def test_renew(session, env):
     assert not (await orders.create(session, c, d)).code_discount
     await settings.set_many(session, shop.id, {P + "renew": True})
     assert (await orders.create(session, c, d)).code_discount == 200
+
+
+async def test_webapp(session, env):
+    from paurubot.api.routes.webapp import order_view
+
+    shop, c, d = env
+    await settings.set_many(session, shop.id, {P + "low": 111, P + "high": 9000})
+    a = await orders.create(session, c, d)
+    b = await orders.create(session, c, d, source="webapp")
+    assert a.amount == b.amount and order_view(b)["surprise"]
+    assert "draw_seed" not in order_view(b)["params"]

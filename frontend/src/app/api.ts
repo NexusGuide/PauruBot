@@ -510,6 +510,7 @@ export interface Order {
   base_price: number;
   reseller_discount: number;
   code_discount: number;
+  surprise?: boolean;
   amount: number;
   service_id: number | null;
   plan_id: number | null;

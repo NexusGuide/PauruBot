@@ -256,6 +256,7 @@ def order_view(order: Order) -> dict[str, Any]:
         "base_price": order.base_price,
         "reseller_discount": order.reseller_discount,
         "code_discount": order.code_discount,
+        **({"surprise": True} if (order.params or {}).get("surprise") else {}),
         "amount": order.amount,
         "service_id": order.service_id,
         "plan_id": order.plan_id,

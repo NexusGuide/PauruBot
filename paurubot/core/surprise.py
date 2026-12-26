@@ -20,7 +20,7 @@ def draw(seed: int, low: int, high: int) -> int:
 
 async def apply(db: AsyncSession, c: Customer, o: Order) -> None:
     if (
-        o.source != "bot"
+        o.source not in ("bot", "webapp")
         or o.kind not in (OrderKind.PURCHASE, OrderKind.RENEW)
         or not o.plan_id
         or c.is_reseller
