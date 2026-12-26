@@ -608,6 +608,26 @@ async def fulfill_one(session: AsyncSession, payment_id: int) -> Fulfilled | Non
 
     payment = await session.get(Payment, payment_id, populate_existing=True)
     assert payment is not None
+    # Keep the same profile-before-wallet lock order as periodic metered billing.
+    credit_profile = None
+    if (
+        payment.purpose == PaymentPurpose.TOPUP
+        and not payment.order_id
+        and await shop_settings.get(session, payment.shop_id, "credit_monthly")
+    ):
+        from paurubot.db.models import ResellerProfile
+
+        credit_profile = await session.scalar(
+            select(ResellerProfile)
+            .where(
+                ResellerProfile.shop_id == payment.shop_id,
+                ResellerProfile.customer_id == payment.customer_id,
+                ResellerProfile.billing_debt > 0,
+                ResellerProfile.billing_mode.in_(["usage", "hourly"]),
+            )
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
     await wallet.topup(
         session,
         payment.shop_id,
@@ -629,6 +649,10 @@ async def fulfill_one(session: AsyncSession, payment_id: int) -> Fulfilled | Non
                 key=f"payment:{payment.id}:bonus",
                 memo=f"bonus for payment #{payment.id}",
             )
+    if credit_profile and credit_profile.credit_limit > 0:
+        from paurubot.core import resellers
+
+        await resellers.settle_debt(session, credit_profile)
     settled, error = False, None
     if payment.order_id:
         try:

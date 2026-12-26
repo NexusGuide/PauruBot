@@ -287,3 +287,22 @@ async def test_credit_notice_once(session, env):
         await credit_month.notify(session, p, now + timedelta(days=days))
     jobs = await session.scalars(select(Job).where(Job.dedupe_key.like("credit:%")).order_by(Job.id))
     assert [j.payload["level"] for j in jobs] == [0, 1, 2]
+
+
+@pytest.mark.parametrize("reason", ["debt", "staff"])
+async def test_clear_credit_steps(session, env, reason):
+    from paurubot.core import credit_month
+
+    c, p, now = await _credit_fixture(session, env)
+    await credit_month.close(session, p, now)
+    late = now + timedelta(days=22)
+    assert await credit_month.blocked(session, p, "renew", late)
+    p.suspended_at = late
+    p.suspend_reason = reason
+    await session.flush()
+    await wallet.topup(session, p.shop_id, c.id, 1000, provider="card", payment_id=c.id)
+    result = await resellers.settle_debt(session, p, late)
+    assert result.debt_after == 0
+    assert not await credit_month.blocked(session, p, "renew", late)
+    assert (p.suspended_at is None) == (reason == "debt")
+    assert not await credit_month.outstanding(session, p)
