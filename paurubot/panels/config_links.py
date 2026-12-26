@@ -34,7 +34,7 @@ def _local(link: str) -> bool | None:
         url = urlsplit(link)
         proxy = telegram_proxy(link)
         if proxy:
-            host = parse_qs(url.query)["server"][0]
+            host: str | None = parse_qs(url.query)["server"][0]
         elif url.scheme == "vmess" and "@" not in url.netloc:
             encoded = url.netloc + url.path
             if len(encoded) > 32768:

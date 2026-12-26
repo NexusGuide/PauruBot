@@ -10,8 +10,7 @@ from aiogram.fsm.storage.base import BaseStorage
 from aiogram.fsm.storage.redis import DefaultKeyBuilder, RedisStorage
 from aiogram.types import BotCommand, CallbackQuery, Message
 
-from paurubot.bot import posts
-from paurubot.bot import reservations
+from paurubot.bot import posts, reservations
 from paurubot.bot.context import ContextMiddleware, GateMiddleware, StaffIdentity
 from paurubot.bot.dedupe import UpdateDedupeMiddleware
 from paurubot.bot.routers import (

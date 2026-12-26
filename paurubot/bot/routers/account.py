@@ -660,10 +660,15 @@ async def ticket_view(
             )
         )
         lines.append(f"<b>{who}</b> · {jdate(item.created_at, with_time=True)}\n{body}")
-    await show(
+    await display(
+        session,
         call,
-        "\n\n".join(lines)[-3900:],
-        keyboards.ticket_kb(t, ticket.id, ticket.status.value == "closed"),
+        ticket,
+        "customer",
+        transcript(lines),
+        keyboards.ticket_kb(
+            t, ticket.id, ticket.status.value == "closed", can_reopen=tickets.can_reopen(ticket, cfg)
+        ),
         rich_options={
             "payload": conversation(
                 f"#{ticket.id} · {ticket.subject} · {t(f'ticket_status_{ticket.status.value}')}",

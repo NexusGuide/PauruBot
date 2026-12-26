@@ -259,14 +259,16 @@ def main_menu(
     rows = _build_rows(layout)
     if not rows:
         rows = _build_rows(DEFAULT_LAYOUT)
-    if cfg.get("menu_restart_row"):
+    if cfg.get("menu_restart_row") or cfg.get("keyboard_restart"):
         rows.append([KeyboardButton(text="/start")])
     if is_staff:
         rows.append([styled(t("btn_admin"), styles.get("admin"))])
     if not rows:
         return ReplyKeyboardRemove()
     return ReplyKeyboardMarkup(
-        keyboard=rows, resize_keyboard=True, is_persistent=bool(cfg.get("menu_persistent"))
+        keyboard=rows,
+        resize_keyboard=True,
+        is_persistent=bool(cfg.get("menu_persistent") or cfg.get("keyboard_persistent")),
     )
 
 

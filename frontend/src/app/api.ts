@@ -826,7 +826,7 @@ export interface PartnerApplication {
 
 export interface WheelPrize {
   label: string;
-  kind: "wallet" | "discount_percent" | "discount_fixed" | "none" | "points" | "respin" | "nothing" | "discount";
+  kind: "wallet" | "volume" | "days" | "service" | "discount_percent" | "discount_fixed" | "none" | "points" | "respin" | "nothing" | "discount";
   value: number;
   weight?: number;
 }

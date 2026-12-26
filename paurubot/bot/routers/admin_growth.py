@@ -439,16 +439,16 @@ async def growth_admin(
             return
         if action == "position":
             await state.update_data(position_prizes=prizes, position_source=source)
-            kb = InlineKeyboardBuilder()
+            positions = InlineKeyboardBuilder()
             for index in range(len(prizes)):
-                kb.button(
+                positions.button(
                     text=str(index + 1),
                     callback_data=Admin(section=SECTION, action="swap", id=source, page=index),
                 )
-            kb.adjust(4)
-            kb.row(_back(t, Admin(section=SECTION, action="prizes")))
+            positions.adjust(4)
+            positions.row(_back(t, Admin(section=SECTION, action="prizes")))
             await call.answer()
-            await show(call, t("adm_grw_swap", label=esc(prizes[source]["label"])), kb.as_markup())
+            await show(call, t("adm_grw_swap", label=esc(prizes[source]["label"])), positions.as_markup())
             return
         data = await state.get_data()
         if data.get("position_prizes") != prizes or data.get("position_source") != source:

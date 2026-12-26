@@ -969,7 +969,6 @@ async def gift_redemptions(
 
 # ---------------------------------------------------------------- lotteries (GRW-04)
 
-Sender = Annotated[StaffContext, Depends(require("broadcast.send"))]
 LOTTERY_FIELDS = [
     "id",
     "title",

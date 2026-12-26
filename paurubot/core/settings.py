@@ -132,7 +132,6 @@ SPECS: dict[str, Spec] = {
     "club_tiers": Spec(bool, False, "growth"),
     "rebate_purchase_percent": Spec(int, 0, "loyalty"),
     "sale_gift_gb": Spec(int, 0, "loyalty"),
-    "rebate_purchase_percent": Spec(int, 0, "loyalty"),
     "loyalty_enabled": Spec(bool, False, "growth"),
     "rebate_renew_percent": Spec(int, 0, "loyalty"),
     "sale_gift_days": Spec(int, 0, "loyalty"),
@@ -146,7 +145,6 @@ SPECS: dict[str, Spec] = {
     "wheel_service_days": Spec(int, 30, "growth"),
     "wheel_claim_hours": Spec(int, 0, "growth"),
     "wheel_every_hours": Spec(int, 24, "growth"),
-    "wheel_min_balance": Spec(int, 0, "growth"),
     "wheel_buyers_only": Spec(bool, True, "growth"),
     # Foxima parity: the wheel can instead be Telegram's own dice ("dice": a six wins) or slot
     # machine ("slot": a jackpot wins), for a set wallet prize. "wheel" is ours, as before.
@@ -886,8 +884,6 @@ def _check(key: str, value: Any) -> None:
         raise SettingError(f"{key} must be an hour from 0 to 23")
     if key in {"max_active_services", "max_daily_purchases"} and value < 0:
         raise SettingError(f"{key} must not be negative")
-    if key == "wheel_min_balance" and not 0 <= value <= 10**12:
-        raise SettingError("wheel_min_balance_invalid")
     if key == "trial_hours" and not 0 <= value <= 720:
         raise SettingError("trial_hours must be between 0 and 720")
     if key == "trial_mb" and not 0 <= value <= 102_400:

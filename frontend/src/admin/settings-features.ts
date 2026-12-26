@@ -30,7 +30,7 @@ export const FEATURES: Feature[] = [
     ],
     groups: ["guest"],
   },
-  { key: "renewal", keys: ["auto_renew_lead_hours", "renew_mode", "renew_queue_when_active", "renew_resets_usage", "upgrade_enabled", "move_enabled", "move_price"] },
+  { key: "renewal", keys: ["auto_renew_lead_hours", "short_first_hours", "short_last_hours", "location_prefixes", "location_show_prefix", "renew_mode", "emergency_enabled", "emergency_gb", "emergency_hours", "emergency_cooldown", "emergency_minimum", "emergency_daily", "emergency_plans", "emergency_price", "emergency_auto", "pause_enabled", "pause_days", "pause_count", "pause_min_days", "pause_plans", "emergency_review", "emergency_ttl", "emergency_on_limit", "emergency_on_expiry", "renew_queue_when_active", "renew_resets_usage", "upgrade_enabled", "move_enabled", "move_price"] },
   { key: "extras", keys: ["extras_enabled", "extra_packages"], prefixes: ["extra_"], groups: ["extras", "custom"] },
   { key: "trial", groups: ["trial"] },
   {

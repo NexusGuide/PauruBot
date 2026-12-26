@@ -1,7 +1,9 @@
 from html import unescape
 from html.parser import HTMLParser
+from typing import Any
 from urllib.parse import urlsplit
 
+from aiogram import types as tg
 from aiogram.types import (
     InputRichBlockBlockQuotation,
     InputRichBlockExpandableBlockQuotation,
@@ -144,12 +146,7 @@ def paragraphs(text: str, rtl: bool) -> InputRichMessage:
     except (ValueError, AssertionError):
         return InputRichMessage(html=text, is_rtl=rtl)
     return InputRichMessage(blocks=[*blocks], is_rtl=rtl)
-"""Translate a bounded subset of Telegram HTML into structured rich blocks."""
 
-from html.parser import HTMLParser
-from typing import Any
-
-from aiogram import types as tg
 
 INLINE = {
     "b": tg.RichTextBold,

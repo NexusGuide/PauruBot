@@ -84,7 +84,6 @@ export function FunCards() {
                   ? t("wheel_ready")
                   : wheel.reason === "wheel_balance_low"
                     ? t("wheel_balance_low", { amount: money(wheel.min_balance ?? 0, locale) })
-                  : wheel.reason === "wheel_balance_low" ? t("wheel_balance_low")
                   : wheel.reason === "wheel_buyers_only"
                     ? t("wheel_buyers_only")
                     : wheel.next_spin_at

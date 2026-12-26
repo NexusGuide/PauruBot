@@ -904,7 +904,6 @@
   "wheel_ready": "آماده چرخش! همین حالا شانست را امتحان کن.",
   "wheel_balance_low": "حداقل موجودی کیف پول {amount} تومان است.",
   "err_wheel_balance_low": "موجودی برای بازی کافی نیست.",
-  "wheel_balance_low": "موجودی کیف پول برای چرخش عادی کافی نیست.",
   "wheel_buyers_only": "پس از اولین خرید فعال می‌شود.",
   "wheel_cooldown": "اخیراً چرخانده‌ای. بعداً دوباره سر بزن!",
   "wheel_next_at": "چرخش بعدی: {time}",
@@ -1030,6 +1029,5 @@
   "partner_ticket_status_open": "باز",
   "partner_ticket_status_answered": "پاسخ‌داده",
   "partner_ticket_status_closed": "بسته",
-  "err_ticket_closed": "این تیکت بسته شده است.",
   "err_ticket_content_required": "اول متن پیام را بنویس."
 }

@@ -63,7 +63,14 @@ async def active(shop: int, chat: int, bot: int, tid: int, role: str) -> int | N
 
 
 async def display(
-    db: AsyncSession, call: CallbackQuery, ticket: Ticket, role: str, text: str, kb: InlineKeyboardMarkup
+    db: AsyncSession,
+    call: CallbackQuery,
+    ticket: Ticket,
+    role: str,
+    text: str,
+    kb: InlineKeyboardMarkup,
+    *,
+    rich_options: dict[str, object] | None = None,
 ) -> None:
     from paurubot.bot.utils import show
 
@@ -77,7 +84,7 @@ async def display(
         or msg.chat.id != call.from_user.id
         or not call.bot
     ):
-        await show(call, text, kb)
+        await show(call, text, kb, rich_options=rich_options or {})
         return
     mid = msg.message_id
     sent = False

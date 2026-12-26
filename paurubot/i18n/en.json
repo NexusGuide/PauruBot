@@ -999,7 +999,6 @@
   "adm_unsetlog_done": "\"{topic}\" reports no longer come here.",
   "adm_logs_none": "This group gets no reports. Set one up with /setlog topic. Topics: {topics}",
   "adm_logs_here": "This group gets: {topics}",
-  "card_blocked": "Card to card isn't available for your account; please use another method.",
   "card_verify_required": "💳 To pay card to card, register your bank card first so staff can approve it. You only do this once.",
   "btn_card_verify": "💳 Register card",
   "btn_copy_card": "📋 Copy card ****{last4}",

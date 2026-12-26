@@ -1386,7 +1386,9 @@ async def export_xlsx(
     if scope is not None and kind == "customers":
         raise HTTPException(status_code=403, detail="forbidden")
     lo = datetime.combine(start, time.min).replace(tzinfo=get_settings().tz) if start else None
-    hi = datetime.combine(end + timedelta(days=1), time.min).replace(tzinfo=get_settings().tz) if end else None
+    hi = (
+        datetime.combine(end + timedelta(days=1), time.min).replace(tzinfo=get_settings().tz) if end else None
+    )
     content = await build(db, kind, ctx.shop_id, start=lo, end=hi, customer_ids=scope)
     await record(
         db,

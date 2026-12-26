@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { money } from "@shared/format";
 import { Icon } from "../icons";
-import { choosePalette, savedPalette, useApp } from "../state";
+import { choosePalette, savedPalette, choiceKey, selectedTheme, useApp } from "../state";
 import { haptic, setThemePref, tg, themePref, type ThemePref } from "../telegram";
 import { CustomerSettings } from "../CustomerSettings";
 import { FunCards } from "./FunCards";

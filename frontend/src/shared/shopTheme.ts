@@ -26,4 +26,3 @@ export function activateWithCopy({ themes, active }: Library, next: number): Lib
   while (themes.some(item => item.name.trim() === name));
   return { active: next, themes: [...themes, { ...source, name, light: { ...source.light }, dark: { ...source.dark } }] };
 }
-

@@ -24,9 +24,13 @@ async def enabled(message: Message) -> bool:
 
 
 def content(text: str, options: dict[str, Any]) -> InputRichMessage:
-    from paurubot.bot.rich_html import paragraphs
+    from paurubot.bot.rich_html import paragraphs, parse
 
-    return paragraphs(text, any("\u0600" <= c <= "\u06ff" for c in text))
+    rtl = any("\u0600" <= c <= "\u06ff" for c in text)
+    try:
+        return InputRichMessage(blocks=parse(text), is_rtl=rtl)
+    except ValueError:
+        return paragraphs(text, rtl)
 
 
 async def render(

@@ -451,7 +451,7 @@ export function Done() {
           </svg>
         </div>
         <h1 className="mt-2 text-2xl font-extrabold">{t("paid_title")}</h1>
-        <p>{queuedUntil ? t(fixed ? "fixed_receipt" : "renew_queued_hint", { date: dateTime(queuedUntil, locale) }) : t("paid_hint")}</p>
+        <p>{volumeId ? t("volume_wait", { id: volumeId }) : queuedUntil ? t(fixed ? "fixed_receipt" : "renew_queued_hint", { date: dateTime(queuedUntil, locale) }) : t("paid_hint")}</p>
         <div className="mt-3 w-full max-w-xs">
           <Button onClick={() => navigate(target?.path ?? "/services", { replace: true })}>
             {target?.label ?? t("go_services")}

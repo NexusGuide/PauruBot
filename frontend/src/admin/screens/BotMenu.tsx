@@ -306,8 +306,6 @@ export function BotMenu() {
   const [mediaEnabled, setMediaEnabled] = useState(true);
   const [reaction, setReaction] = useState("");
   const [effect, setEffect] = useState("");
-  const [restartRow, setRestartRow] = useState(false);
-  const [persistent, setPersistent] = useState(false);
   const [menuMode, setMenuMode] = useState("reply");
   const [busy, run] = useAction();
   const writable = can("settings.write");
@@ -321,15 +319,13 @@ export function BotMenu() {
     setApps(((values.download_apps as AppItem[]) ?? []).map((a) => ({ ...a, repo: a.repo ?? "", pattern: a.pattern ?? "", store_url: a.store_url ?? "" })));
     setCacheChat((values.app_cache_chat_id as number | null) ?? null);
     setGuides((values.connection_guides as Guide[]) ?? []);
-    setPersistent(Boolean(values.menu_persistent));
-    setRestartRow(Boolean(values.menu_restart_row));
+    setPersistent(Boolean(values.menu_persistent || values.keyboard_persistent));
+    setRestartRow(Boolean(values.menu_restart_row || values.keyboard_restart));
     setDecorations(values.start_decorations !== false);
     setBigReaction(values.start_big_reaction !== false);
     setMediaEnabled(values.start_media_enabled !== false);
     setReaction(String(values.start_reaction ?? ""));
     setEffect(String(values.start_effect ?? ""));
-    setRestartRow(Boolean(values.keyboard_restart));
-    setPersistent(Boolean(values.keyboard_persistent));
     setMenuMode((values.menu_mode as string) || "reply");
   }, [data, values]);
 
@@ -339,8 +335,8 @@ export function BotMenu() {
     if (bigReaction !== (values.start_big_reaction !== false)) return true;
     if (mediaEnabled !== (values.start_media_enabled !== false)) return true;
     if (reaction !== (values.start_reaction ?? "") || effect !== (values.start_effect ?? "") ||
-      restartRow !== Boolean(values.keyboard_restart) ||
-      persistent !== Boolean(values.keyboard_persistent)) return true;
+      restartRow !== Boolean(values.menu_restart_row || values.keyboard_restart) ||
+      persistent !== Boolean(values.menu_persistent || values.keyboard_persistent)) return true;
     const savedLayout = (values.menu_layout as Layout | undefined);
     const baseLayout = savedLayout && savedLayout.length ? savedLayout : DEFAULT_LAYOUT;
     const baseHelp = ((values.help_items as HelpItem[]) ?? []).map((h) => ({ title: h.title, text: h.text ?? "", url: h.url ?? "" }));
@@ -355,11 +351,11 @@ export function BotMenu() {
         cacheChat: (values.app_cache_chat_id as number | null) ?? null,
         guides: (values.connection_guides as Guide[]) ?? [],
         menuMode: (values.menu_mode as string) || "reply",
-        persistent: Boolean(values.menu_persistent),
-        restartRow: Boolean(values.menu_restart_row),
+        persistent: Boolean(values.menu_persistent || values.keyboard_persistent),
+        restartRow: Boolean(values.menu_restart_row || values.keyboard_restart),
       })
     );
-  }, [data, values, layout, styles, help, apps, cacheChat, guides, menuMode, persistent, restartRow]);
+  }, [data, values, layout, styles, help, apps, cacheChat, guides, menuMode, decorations, bigReaction, mediaEnabled, reaction, effect, restartRow, persistent]);
 
   useEffect(() => {
     if (!dirty) return;
@@ -465,10 +461,6 @@ export function BotMenu() {
                     </Select>}
                   </Field>
                 ))}
-                <label><input type="checkbox" checked={restartRow} disabled={!writable}
-                  onChange={e => setRestartRow(e.target.checked)} /> {t("setting_keyboard_restart")}</label>
-                <label><input type="checkbox" checked={persistent} disabled={!writable}
-                  onChange={e => setPersistent(e.target.checked)} /> {t("setting_keyboard_persistent")}</label>
               </div>
               <LayoutEditor layout={layout} styles={styles} onLayout={setLayout} onStyles={setStyles} />
             </Section>

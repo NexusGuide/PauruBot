@@ -19,7 +19,6 @@ from paurubot.payments import engine as payments
 from paurubot.provisioning import lifecycle, sync
 from paurubot.worker import config_files, queue
 from paurubot.worker.channel_posts import deliver as deliver_post
-from paurubot.worker.channel_posts import deliver as deliver_post
 from paurubot.worker.runner import Defer, Permanent, QueueSpec, Retry, every, register_queue
 
 log = logging.getLogger(__name__)

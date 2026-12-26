@@ -112,12 +112,11 @@ Each shop's settings, changed in the admin panel under Settings (appearance ones
 | `loyalty_tiers` | list | [] | Levels. Total spent on completed orders to reach each level, and its discount (up to 50%) |
 | `return_coupon_percent` | int | 0 | Return coupon after 30 days of inactivity. 0 disables issuance. 1–90% off, one use per private code, valid for 7 days |
 | `wheel_enabled` | bool | false | Lucky wheel. A Lucky wheel button in the bot gives a spin with a prize from the list below |
-| `wheel_min_balance` | int | 0 | Minimum wallet balance to play (0 off, no deduction) |
+| `wheel_min_balance` | int | 0 | Minimum wheel balance. Toman. Zero disables. Bonus spins are exempt |
 | `wheel_service_panel` | int | 0 | Wheel service panel ID. Active panel in this shop |
 | `wheel_service_days` | int | 30 | Wheel service duration. 1 to 3650 days |
 | `wheel_claim_hours` | int | 0 | Wheel claim deadline. Hours, zero for unlimited. Future spins only |
 | `wheel_every_hours` | int | 24 | Hours between spins |
-| `wheel_min_balance` | int | 0 | Minimum wheel balance. Toman. Zero disables. Bonus spins are exempt |
 | `wheel_buyers_only` | bool | true | Wheel only for buyers |
 | `wheel_style` | str | "wheel" | Wheel style. Wheel: your own prizes. Dice: a six wins. Slot: three of a kind wins |
 | `wheel_games_enabled` | bool | false | Telegram games menu (/games and /dice). Requires the wheel and shares its cooldown, buyer and reseller rules. Each game has different winning odds |
@@ -131,71 +130,22 @@ Each shop's settings, changed in the admin panel under Settings (appearance ones
 
 | Key | Type | Default | Meaning |
 |---|---|---|---|
-| `rebate_purchase_percent` | int | 0 | Purchase cashback (%). Regular customers only. 0 to 100 percent. Zero disables this reward |
-| `score_system_enabled` | bool | false | Score system |
-
-## Loyalty
-
-| Key | Type | Default | Meaning |
-|---|---|---|---|
-| `rebate_purchase_percent` | int | 0 | Purchase cashback (%). Regular customers only. 0 to 100 percent. Zero disables this reward |
-| `rebate_renew_percent` | int | 0 | Renewal cashback (%). Regular customers only. 0 to 100 percent. Zero disables this reward |
-| `score_system_enabled` | bool | false | Score system |
-
-## Loyalty
-
-| Key | Type | Default | Meaning |
-|---|---|---|---|
-| `rebate_purchase_percent` | int | 0 | Purchase cashback (%). Regular customers only. 0 to 100 percent. Zero disables this reward |
-| `rebate_extra_volume_percent` | int | 0 | Extra traffic cashback (%). Regular customers only. 0 to 100 percent. Zero disables this reward |
-| `score_system_enabled` | bool | false | Score system |
-
-## Loyalty
-
-| Key | Type | Default | Meaning |
-|---|---|---|---|
 | `rebate_extra_days_percent` | int | 0 | Extra days cashback (%). Regular customers only. 0 to 100 percent. Zero disables this reward |
-| `rebate_purchase_percent` | int | 0 | Purchase cashback (%). Regular customers only. 0 to 100 percent. Zero disables this reward |
-| `score_system_enabled` | bool | false | Score system |
-
-## Loyalty
-
-| Key | Type | Default | Meaning |
-|---|---|---|---|
-| `rebate_first_only` | bool | false | First purchase cashback only. Only the first charged subscription purchase, including a later refund |
-| `rebate_purchase_percent` | int | 0 | Purchase cashback (%). Regular customers only. 0 to 100 percent. Zero disables this reward |
-| `score_system_enabled` | bool | false | Score system |
-
-## Loyalty
-
-| Key | Type | Default | Meaning |
-|---|---|---|---|
-| `rebate_min_days` | int | 0 | Minimum account age for order cashback. Full days since signup. Zero disables this limit |
-| `rebate_max_days` | int | 0 | Maximum account age for order cashback. Inclusive in full days. Zero disables this limit |
-| `rebate_purchase_percent` | int | 0 | Purchase cashback (%). Regular customers only. 0 to 100 percent. Zero disables this reward |
-| `score_system_enabled` | bool | false | Score system |
-
-## Loyalty
-
-| Key | Type | Default | Meaning |
-|---|---|---|---|
-| `rebate_purchase_percent` | int | 0 | Purchase cashback (%). Regular customers only. 0 to 100 percent. Zero disables this reward |
-| `rebate_topup_percent` | int | 0 | Direct wallet top-up cashback (%). Adds to existing top-up bonuses for regular customers. 0 to 100 percent. Zero disables this reward |
-| `score_system_enabled` | bool | false | Score system |
-
-## Loyalty
-
-| Key | Type | Default | Meaning |
-|---|---|---|---|
 | `sale_gift_shop_cap` | int | 0 | Monthly shop gift count. UTC month. Zero is unlimited. Independent of cashback |
 | `sale_gift_cap` | int | 0 | Monthly gift count per customer. UTC calendar month including used or refunded awards. Zero is unlimited |
+| `rebate_min_days` | int | 0 | Minimum account age for order cashback. Full days since signup. Zero disables this limit |
 | `sale_gift_min` | int | 0 | Minimum paid amount for gift. Toman after discounts |
+| `rebate_max_days` | int | 0 | Maximum account age for order cashback. Inclusive in full days. Zero disables this limit |
 | `sale_gift_renew` | bool | false | Reward renewals. Apply purchase gift rules to paid renewals |
+| `rebate_first_only` | bool | false | First purchase cashback only. Only the first charged subscription purchase, including a later refund |
 | `sale_gift_valid` | int | 0 | Gift claim window in days. From award time. Zero disables expiry |
-| `sale_gift_gb` | int | 0 | Purchase gift in GB. Zero disables the gift. Claim with /salegifts |
 | `rebate_purchase_percent` | int | 0 | Purchase cashback (%). Regular customers only. 0 to 100 percent. Zero disables this reward |
+| `sale_gift_gb` | int | 0 | Purchase gift in GB. Zero disables the gift. Claim with /salegifts |
+| `rebate_renew_percent` | int | 0 | Renewal cashback (%). Regular customers only. 0 to 100 percent. Zero disables this reward |
 | `sale_gift_days` | int | 0 | Gift days. Grant days when no GB gift is set. Zero disables |
+| `rebate_extra_volume_percent` | int | 0 | Extra traffic cashback (%). Regular customers only. 0 to 100 percent. Zero disables this reward |
 | `sale_gift_days_first` | bool | false | Prefer gift days. Grant only one gift when both are configured |
+| `rebate_topup_percent` | int | 0 | Direct wallet top-up cashback (%). Adds to existing top-up bonuses for regular customers. 0 to 100 percent. Zero disables this reward |
 | `score_system_enabled` | bool | false | Score system |
 
 ## Payments

@@ -106,11 +106,11 @@ async def refresh_tier(session: AsyncSession, customer: Customer, cfg: dict[str,
 
 # --- lucky wheel (GRW-03) ---------------------------------------------------------------
 
-WHEEL_KINDS = {"wallet", "discount", "nothing", "points"}
+WHEEL_KINDS = {"service", "days", "volume", "wallet", "points", "discount", "nothing"}
 
 
-def validate_prizes(value: Any) -> list[dict[str, Any]]:
-    """[{label, kind: wallet|discount|nothing|volume|days|service, value, weight}], 2..12 slices."""
+def validate_prizes(value: Any, *, single: bool = False) -> list[dict[str, Any]]:
+    """[{label, kind: wallet|discount|nothing|volume|days|service|respin|points, value, weight}], 2..12 slices."""
     if not isinstance(value, list) or not 2 <= len(value) <= 12:
         raise GrowthError("wheel_prizes_invalid")
     clean = []
@@ -215,7 +215,7 @@ async def _check_spin(
         from paurubot.ledger.accounts import wallet_balance
 
         if await wallet_balance(session, customer.shop_id, customer.id) < minimum:
-            raise GrowthError("wheel_balance_low")
+            raise GrowthError("wheel_balance_low", minimum=minimum)
     if cfg.get("wheel_buyers_only"):
         bought = await session.scalar(
             select(func.count(Order.id)).where(
@@ -228,12 +228,6 @@ async def _check_spin(
             if not first_free:
                 raise GrowthError("wheel_buyers_only")
 
-    minimum = int(cfg.get("wheel_min_balance") or 0)
-    if minimum:
-        from paurubot.ledger.accounts import wallet_balance
-
-        if await wallet_balance(session, customer.shop_id, customer.id) < minimum:
-            raise GrowthError("wheel_balance_low", minimum=minimum)
     when = await next_spin_at(session, customer, cfg)
     if when is not None and when > utcnow():
         raise GrowthError("wheel_wait", at=when)

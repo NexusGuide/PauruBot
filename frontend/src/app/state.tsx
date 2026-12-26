@@ -107,7 +107,24 @@ export function AppProvider({ children }: { children: ReactNode }) {
       setMe(profile);
       allowThemeMode(profile.shop.allow_mode !== false);
       const palette = savedPalette(profile);
-      applyBrand(palette || profile.shop.brand?.accent || null, palette ? null : profile.shop.brand?.hex);
+      const brand = profile.shop.brand;
+      const selected = selectedTheme(profile);
+      const theme = brand?.choices?.find(item => item.name === selected) ?? brand?.theme;
+      const root = document.documentElement;
+      if (theme && !palette) {
+        applyBrand(null);
+        root.dataset.shopTheme = "active";
+        root.style.setProperty("--shop-radius", theme.radius + "px");
+        root.style.setProperty("--shop-opacity", theme.opacity + "%");
+        for (const mode of ["light", "dark"] as const) {
+          const palette = theme[mode];
+          for (const [key, color] of Object.entries(palette)) root.style.setProperty(`--shop-${mode}-${key}`, color);
+          root.style.setProperty(`--shop-${mode}-ink`, inkFor(palette.accent));
+        }
+      } else {
+        delete root.dataset.shopTheme;
+        applyBrand(palette || brand?.accent || null, palette ? null : brand?.hex);
+      }
       setError(null);
       setJoin(null);
       setGate(null);

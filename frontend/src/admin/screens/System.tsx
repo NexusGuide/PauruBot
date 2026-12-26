@@ -88,7 +88,7 @@ interface BonusRule {
   max_bonus: number | null;
 }
 
-const BONUS_PROVIDERS = ["*", "card", "zarinpal", "stars", "usdt_trc20", "trx", "ton", "nowpayments", "plisio", "zibal", "aqayepardakht", "tetra98", "variza", "abangateway", "blupal", "tronado", "cubepay", "atlaspay"];
+const BONUS_PROVIDERS = ["*", "card", "bbc", "cardpay", "zarinpal", "stars", "usdt_trc20", "trx", "ton", "nowpayments", "plisio", "zibal", "aqayepardakht", "tetra98", "variza", "abangateway", "blupal", "tronado", "cubepay", "atlaspay"];
 
 function BonusRules({ value, onChange }: { value: BonusRule[]; onChange: (value: BonusRule[]) => void }) {
   const { t } = useSession();
@@ -149,7 +149,7 @@ function LoyaltyTiers({ value, onChange }: { value: Tier[]; onChange: (value: Ti
 
 interface Prize {
   label: string;
-  kind: "wallet" | "discount" | "nothing" | "points" | "respin";
+  kind: "wallet" | "volume" | "days" | "service" | "discount" | "nothing" | "points" | "respin";
   value: number;
   weight: number;
 }
@@ -188,7 +188,7 @@ function WheelPrizes({ value, onChange }: { value: Prize[]; onChange: (value: Pr
             <option value="respin">{t("prize_kind_respin")}</option>
             <option value="nothing">{t("prize_kind_nothing")}</option>
           </Select>
-          <NumberInput aria-label={t("prize_value")} placeholder={t(prize.kind === "discount" ? "percent" : prize.kind === "wallet" ? "amount_toman" : "prize_value")}
+          <NumberInput aria-label={t("prize_value")} placeholder={t(prize.kind === "service" ? "prize_kind_service" : prize.kind === "days" ? "prize_kind_days" : prize.kind === "volume" ? "prize_kind_volume" : prize.kind === "discount" ? "percent" : prize.kind === "wallet" ? "amount_toman" : "prize_value")}
             value={prize.value} disabled={prize.kind === "nothing"} onChange={(v) => update(index, { value: v ?? 0 })} />
           <NumberInput aria-label={t("prize_weight")} placeholder={t("prize_weight")} value={prize.weight}
             onChange={(v) => update(index, { weight: v ?? 0 })} />
@@ -911,7 +911,7 @@ export function Settings() {
 
 // The Mini App's appearance group also holds the bot menu's layout (edited on the bot-menu
 // screen); these four are the Mini App's own look, which no screen used to offer.
-export const LOOK_KEYS = ["miniapp_enabled", "miniapp_accent", "miniapp_logo", "miniapp_notice", "miniapp_allow_mode", "miniapp_allow_palette"];
+export const LOOK_KEYS = ["miniapp_enabled", "miniapp_theme_choice", "miniapp_accent", "miniapp_logo", "miniapp_notice", "miniapp_allow_mode", "miniapp_allow_palette"];
 // The light-theme accents from the Mini App's app.css ([data-accent=…]); "" is its default blue.
 const ACCENTS: Record<string, { ink: string; soft: string }> = {
   "": { ink: "#256fb6", soft: "#e8f1fa" },
