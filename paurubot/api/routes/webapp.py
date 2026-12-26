@@ -1645,6 +1645,7 @@ async def wheel_info(ctx: WebApp) -> dict[str, Any]:
         "enabled": enabled,
         "style": style,
         "buyers_only": bool(cfg.get("wheel_buyers_only")),
+        "min_balance": int(cfg.get("wheel_min_balance") or 0),
         "cooldown_hours": int(cfg.get("wheel_every_hours") or 24),
         "can_spin": can_spin,
         "reason": reason,

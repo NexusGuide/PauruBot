@@ -875,6 +875,8 @@
   "err_trial_panel_unavailable": "This server is not available for trials right now.",
   "wheel_title": "Lucky Wheel",
   "wheel_ready": "Ready to spin! Try your luck now.",
+  "wheel_balance_low": "Minimum wallet balance: {amount}",
+  "err_wheel_balance_low": "Your balance is too low to play.",
   "wheel_buyers_only": "Available after your first purchase.",
   "wheel_cooldown": "Already spun recently. Come back later!",
   "wheel_next_at": "Next spin: {time}",
