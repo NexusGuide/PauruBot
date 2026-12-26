@@ -527,6 +527,7 @@ export interface Order {
     queued?: boolean;
     queued_until?: string;
     queued_start_at?: string;
+    fixed_start?: boolean;
     account_plan_id?: number;
     account_id?: number;
     gb?: number;

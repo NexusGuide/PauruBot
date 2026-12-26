@@ -400,12 +400,14 @@ export function Done() {
   const { t, locale } = useApp();
   const navigate = useNavigate();
   const { id } = useParams();
+  const [fixed, setFixed] = useState(false);
   const [queuedUntil, setQueuedUntil] = useState<string | null>(null);
   const [target, setTarget] = useState<{ path: string; label: string } | null>(null);
   useEffect(() => {
     api
       .order(Number(id))
       .then((r) => {
+        setFixed(Boolean(r.order.params.fixed_start));
         setQueuedUntil(r.order.params.queued ? (r.order.params.queued_until ?? null) : null);
         setTarget(
           r.order.kind.startsWith("account")
@@ -425,7 +427,7 @@ export function Done() {
           </svg>
         </div>
         <h1 className="mt-2 text-2xl font-extrabold">{t("paid_title")}</h1>
-        <p>{queuedUntil ? t("renew_queued_hint", { date: dateTime(queuedUntil, locale) }) : t("paid_hint")}</p>
+        <p>{queuedUntil ? t(fixed ? "fixed_receipt" : "renew_queued_hint", { date: dateTime(queuedUntil, locale) }) : t("paid_hint")}</p>
         <div className="mt-3 w-full max-w-xs">
           <Button onClick={() => navigate(target?.path ?? "/services", { replace: true })}>
             {target?.label ?? t("go_services")}

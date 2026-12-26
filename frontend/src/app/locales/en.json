@@ -229,6 +229,7 @@
   "badge_new": "New",
   "badge_best": "Best value",
   "badge_sale": "Sale",
+  "fixed_receipt": "Renewal is scheduled for {date}. Running out of data will not trigger it earlier.",
   "renew_queued_hint": "Renewal saved. It applies automatically on {date}, when the current period ends.",
   "extras_unavailable": "Extra data or time isn't sold for this service",
   "err_reseller_suspended_error": "Your reseller account is suspended; top up your wallet first.",
