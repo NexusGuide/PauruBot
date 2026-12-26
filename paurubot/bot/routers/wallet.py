@@ -288,7 +288,19 @@ async def my_orders(call: CallbackQuery, session: AsyncSession, customer: Custom
         await show(call, t("orders_empty"), keyboards.back(t, Wallet(action="home").pack()))
         return
     lines = [t("orders_header")]
+    from paurubot.bot.rich_table import table
+
+    grid = [[t("ui_id"), t("ui_order"), t("ui_toman"), t("ui_status"), t("ui_time")]]
     for order in rows:
+        grid.append(
+            [
+                str(order.id),
+                t(f"order_kind_{order.kind.value}"),
+                money(order.amount),
+                t(f"order_state_{order.status.value}"),
+                jdate(order.created_at, with_time=True),
+            ]
+        )
         lines.append(
             t(
                 "orders_line",
@@ -299,7 +311,12 @@ async def my_orders(call: CallbackQuery, session: AsyncSession, customer: Custom
                 date=jdate(order.created_at, with_time=True),
             )
         )
-    await show(call, "\n".join(lines), keyboards.back(t, Wallet(action="home").pack()))
+    await show(
+        call,
+        "\n".join(lines),
+        keyboards.back(t, Wallet(action="home").pack()),
+        rich_options={"payload": table(grid, t.locale == "fa")},
+    )
 
 
 @router.callback_query(Wallet.filter(F.action == "topup"))
