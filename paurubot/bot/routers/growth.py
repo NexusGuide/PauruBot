@@ -29,6 +29,8 @@ class Fun(CallbackData, prefix="g"):
 
 
 def _prize_text(t: Texts, prize: dict[str, Any]) -> str:
+    if prize["kind"] == "days":
+        return t("wheel_days", value=prize["value"])
     if prize["kind"] == "volume":
         return t("wheel_volume", value=prize["value"])
     if prize["kind"] == "wallet":
@@ -108,7 +110,7 @@ async def do_spin(
 
         await asyncio.sleep(DICE_ANIMATION)  # the result after Telegram's animation stops
     text = t("wheel_result", label=esc(result.prize["label"])) + "\n" + _prize_text(t, result.prize)
-    if result.prize["kind"] in {"volume"}:
+    if result.prize["kind"] in {"volume", "days"}:
         text += "\n" + t("wheel_how", wid=result.spin_id)
     if result.code:
         text += "\n" + t("wheel_code", code=esc(result.code))

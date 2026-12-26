@@ -100,7 +100,7 @@ async def refresh_tier(session: AsyncSession, customer: Customer, cfg: dict[str,
 
 # --- lucky wheel (GRW-03) ---------------------------------------------------------------
 
-WHEEL_KINDS = {"volume", "wallet", "discount", "nothing"}
+WHEEL_KINDS = {"days", "volume", "wallet", "discount", "nothing"}
 
 
 def validate_prizes(value: Any) -> list[dict[str, Any]]:
@@ -119,6 +119,8 @@ def validate_prizes(value: Any) -> list[dict[str, Any]]:
         if not label or weight < 0 or weight > 1000 or amount < 0:
             raise GrowthError("wheel_prizes_invalid")
         if item["kind"] == "discount" and not 1 <= amount <= 100:
+            raise GrowthError("wheel_prizes_invalid")
+        if item["kind"] == "days" and not 1 <= amount <= 3650:
             raise GrowthError("wheel_prizes_invalid")
         if item["kind"] == "volume" and not 1 <= amount <= 10000:
             raise GrowthError("wheel_prizes_invalid")

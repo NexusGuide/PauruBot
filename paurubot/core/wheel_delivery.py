@@ -6,7 +6,7 @@ from paurubot.db.base import utcnow
 from paurubot.db.models import Customer, Order, OrderKind, OrderStatus, Service, ServiceStatus, WheelSpin
 from paurubot.worker import queue
 
-KINDS = {"volume": OrderKind.EXTRA_VOLUME}
+KINDS = {"days": OrderKind.EXTRA_DAYS, "volume": OrderKind.EXTRA_VOLUME}
 
 
 def eligible(s: Service, kind: str) -> bool:
@@ -20,6 +20,8 @@ def eligible(s: Service, kind: str) -> bool:
     if not s.panel or s.panel.shop_id != s.shop_id or not s.panel.is_active or s.panel.national_mode:
         return False
     if s.expire_at and s.expire_at <= utcnow():
+        return False
+    if kind == "days" and not s.expire_at:
         return False
     if kind == "volume" and not s.data_limit:
         return False
@@ -45,7 +47,7 @@ async def claim(db: AsyncSession, c: Customer, wid: int, sid: int) -> Order | No
     )
     if not s or not eligible(s, win.kind):
         return None
-    params = {"wheel_spin": win.id, "extra_gb": win.value}
+    params = {"wheel_spin": win.id, ("extra_gb" if win.kind == "volume" else "extra_days"): win.value}
     order = Order(
         shop_id=c.shop_id,
         customer_id=c.id,

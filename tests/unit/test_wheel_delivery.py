@@ -8,7 +8,7 @@ from paurubot.db.models import Service, ServiceStatus
 from tests import factories
 
 
-@pytest.mark.parametrize("kind,key", [("volume", "extra_gb")])
+@pytest.mark.parametrize("kind,key", [("volume", "extra_gb"), ("days", "extra_days")])
 async def test_award(session, kind, key):
     shop = await factories.shop(session)
     c = await factories.customer(session, shop)
