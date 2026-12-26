@@ -2216,6 +2216,8 @@
   "setting_welcome_coupon_percent_hint": "0 disables issuance. 1–90% off, one use per private code, valid for 7 days.",
   "setting_start_gift_amount": "Welcome gift for new customers (Toman)",
   "setting_start_gift_amount_hint": "Added to the wallet once, on first /start. 0 turns it off; keep it small.",
+  "setting_club_unit": "Toman per club point",
+  "setting_club_unit_hint": "Completed purchases and renewals only. Zero disables awards. Refunds reverse the original points.",
   "setting_start_gift_referred_only": "Welcome gift only for invited customers",
   "setting_support_username": "Support username",
   "setting_support_username_hint": "Without @",

@@ -2216,6 +2216,8 @@
   "setting_welcome_coupon_percent_hint": "صفر خاموش، ۱ تا ۹۰ درصد. کد شخصی یک‌بارمصرف با اعتبار ۷ روز.",
   "setting_start_gift_amount": "هدیهٔ خوش‌آمد مشتری جدید (تومان)",
   "setting_start_gift_amount_hint": "یک بار، در اولین استارت، به کیف پول اضافه می‌شود. ۰ یعنی خاموش؛ کم نگهش دارید.",
+  "setting_club_unit": "مبلغ خرید برای یک امتیاز باشگاه",
+  "setting_club_unit_hint": "به تومان برای خرید و تمدید موفق. صفر خاموش است. امتیاز در بازپرداخت پس گرفته می‌شود.",
   "setting_start_gift_referred_only": "هدیهٔ خوش‌آمد فقط برای دعوت‌شده‌ها",
   "setting_support_username": "یوزرنیم پشتیبانی",
   "setting_support_username_hint": "بدون @",

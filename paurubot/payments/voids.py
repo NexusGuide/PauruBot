@@ -200,6 +200,9 @@ async def _undo_sale(
         kept.append("commission")
 
     order.status = OrderStatus.REFUNDED
+    from paurubot.core.sale_points import reverse
+
+    await reverse(session, order)
     order.error = f"voided: payment #{payment.id}"
     order.params = {**(order.params or {}), "voided_payment": payment.id}
     if service is not None:
