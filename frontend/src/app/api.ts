@@ -697,6 +697,7 @@ export const api = {
     start_at?: string;
     fixed_start?: boolean;
     follow_expiry?: boolean;
+    combined_start?: boolean;
   }) => post<{ order: Order; balance: number; due: number }>("/orders", body),
   resellerDesk: (days: number) => get<ResellerDesk>(`/reseller/desk?days=${days}`),
   renewMany: (ids: number[]) =>

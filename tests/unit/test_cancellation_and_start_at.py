@@ -211,3 +211,16 @@ async def test_follow_expiry(session, monkeypatch) -> None:  # type: ignore[no-u
         == service.expire_at
     )
     assert await orders.release_queued(session, service.id) == 0
+
+
+def test_combined_start() -> None:
+    from paurubot.db.models import Service
+
+    now = orders.utcnow()
+    svc = Service(status=ServiceStatus.ACTIVE, data_limit=50, used_bytes=0, expire_at=now + timedelta(days=3))
+    start = now + timedelta(days=5)
+    assert orders.combined_due(svc, start) == svc.expire_at
+    svc.expire_at = start + timedelta(days=2)
+    assert orders.combined_due(svc, start) == start
+    svc.used_bytes = 50
+    assert orders.combined_due(svc, start) < start
