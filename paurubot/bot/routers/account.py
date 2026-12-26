@@ -515,7 +515,7 @@ async def ticket_view(
         await call.answer(t("ticket_closed"), show_alert=True)
         return
     await call.answer()
-    from paurubot.bot.ticket_live import transcript
+    from paurubot.bot.ticket_live import display, transcript
 
     lines = [
         t(
@@ -529,7 +529,14 @@ async def ticket_view(
         who = t("ticket_you") if item.author_type == "customer" else t("ticket_support")
         body = esc(item.text or "") + (" 📎" if item.attachment_file_id else "")
         lines.append(f"<b>{who}</b> · {jdate(item.created_at, with_time=True)}\n{body}")
-    await show(call, transcript(lines), keyboards.ticket_kb(t, ticket.id, ticket.status.value == "closed"))
+    await display(
+        session,
+        call,
+        ticket,
+        "customer",
+        transcript(lines),
+        keyboards.ticket_kb(t, ticket.id, ticket.status.value == "closed"),
+    )
 
 
 @router.callback_query(TicketCb.filter(F.action == "reply"))

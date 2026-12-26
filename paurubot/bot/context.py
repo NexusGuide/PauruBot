@@ -200,6 +200,10 @@ class ContextMiddleware(BaseMiddleware):
                 except Exception:
                     log.debug("could not cache pending start for customer %s", customer.id)
             staff = await resolve_staff(session, shop.id, tg_user.id)
+            if cfg.get("ticket_live_seconds") and not financial_update:
+                from paurubot.bot.ticket_live import leave
+
+                await leave(shop.id, tg_user.id)
             from paurubot.core import trials
             from paurubot.ledger.accounts import wallet_balance
 

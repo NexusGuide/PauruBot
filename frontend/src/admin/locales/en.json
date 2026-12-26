@@ -2827,6 +2827,8 @@
   "setting_reject_reasons_hint": "Quick-pick reasons shown to staff when rejecting receipts (up to 12 items).",
   "setting_ticket_reminder_minutes": "Unanswered ticket reminder (minutes)",
   "setting_ticket_reminder_minutes_hint": "Remind staff about open customer tickets waiting longer than this many minutes (0 disables).",
+  "setting_ticket_live_seconds": "Active ticket window",
+  "setting_ticket_live_seconds_hint": "1 to 3600 seconds. Zero disables live views.",
   "setting_ticket_single_alert": "One alert per open ticket",
   "setting_ticket_single_alert_hint": "Avoid repeated staff DMs on consecutive customer messages until staff replies.",
   "setting_support_faq": "Support FAQ items",

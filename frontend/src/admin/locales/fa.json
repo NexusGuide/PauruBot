@@ -2827,6 +2827,8 @@
   "setting_reject_reasons_hint": "فهرست دلایل سریع برای رد رسید در ربات و پنل ادمین (حداکثر ۱۲ مورد).",
   "setting_ticket_reminder_minutes": "یادآور تیکت بی‌پاسخ (دقیقه)",
   "setting_ticket_reminder_minutes_hint": "ارسال یادآور به پشتیبان اگر تیکت باز مشتری بیشتر از این زمان بی‌پاسخ بماند (۰ غیرفعال).",
+  "setting_ticket_live_seconds": "مدت فعال بودن صفحه تیکت",
+  "setting_ticket_live_seconds_hint": "به ثانیه، از ۱ تا ۳۶۰۰. صفر یعنی خاموش.",
   "setting_ticket_single_alert": "یک اعلان به ازای هر تیکت باز",
   "setting_ticket_single_alert_hint": "جلوگیری از ارسال اعلان‌های پی‌درپی برای پیام‌های پشت‌سرهم مشتری تا زمان پاسخ پشتیبان.",
   "setting_support_faq": "پرسش‌های متداول پشتیبانی (FAQ)",

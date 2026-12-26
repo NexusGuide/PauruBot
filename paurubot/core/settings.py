@@ -189,6 +189,7 @@ SPECS: dict[str, Spec] = {
     # Remind staff about open tickets waiting for a reply after this many minutes (0: off).
     "ticket_reminder_minutes": Spec(int, 0, "tickets"),
     # Alert staff once per open ticket until staff replies (anti-spam).
+    "ticket_live_seconds": Spec(int, 0, "tickets"),
     "ticket_single_alert": Spec(bool, False, "tickets"),
     # Open support tickets only inside the Mini App instead of Telegram text prompts.
     "ticket_miniapp_only": Spec(bool, False, "tickets"),
@@ -652,6 +653,8 @@ def _check(key: str, value: Any) -> None:
         raise SettingError("staff_self_plans_invalid")
     if key == "staff_self_quota" and not 1 <= value <= 30:
         raise SettingError("staff_self_quota_invalid")
+    if key == "ticket_live_seconds" and not 0 <= value <= 3600:
+        raise SettingError("ticket_live_seconds_invalid")
     if key == "delete_warn_days" and not 0 <= value <= 30:
         raise SettingError("delete_warn_days_invalid")
     if key == "warn_time_percent" and not 0 <= value <= 99:

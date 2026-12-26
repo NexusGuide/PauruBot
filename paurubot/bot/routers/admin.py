@@ -522,7 +522,9 @@ async def ticket_detail(
     else:
         await call.answer()
     text, kb = await _ticket_view(session, t, ticket, staff)
-    await show(call, text, kb)
+    from paurubot.bot.ticket_live import display
+
+    await display(session, call, ticket, "staff", text, kb)
 
 
 @router.callback_query(Admin.filter(F.section == "tcanned"), StaffOnly("tickets.reply"))
@@ -554,7 +556,9 @@ async def ticket_canned(
     await queue.enqueue(session, "notify", "ticket_reply", {"ticket_id": ticket.id}, shop_id=shop.id)
     await call.answer(t("adm_ticket_replied"))
     text, kb = await _ticket_view(session, t, ticket, staff)
-    await show(call, text, kb)
+    from paurubot.bot.ticket_live import display
+
+    await display(session, call, ticket, "staff", text, kb)
 
 
 @router.message(AdminStates.ticket_reply)

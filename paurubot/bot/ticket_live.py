@@ -3,6 +3,14 @@
 import html
 import re
 
+from aiogram.exceptions import TelegramBadRequest
+from aiogram.types import CallbackQuery, InlineKeyboardMarkup, Message
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from paurubot import kv
+from paurubot.core import settings
+from paurubot.db.models import Ticket, TicketStatus
+
 
 def transcript(lines: list[str], limit: int = 3900) -> str:
     # Drop whole earlier messages first, keeping markup and escaped entities intact.
@@ -28,3 +36,60 @@ def transcript(lines: list[str], limit: int = 3900) -> str:
         tail.append(safe)
         size += len(safe)
     return "…" + "".join(reversed(tail))
+
+
+def key(shop: int, chat: int) -> str:
+    return f"ticket_view:{shop}:{chat}"
+
+
+async def leave(shop: int, chat: int) -> None:
+    try:
+        await kv.unmark(key(shop, chat))
+    except Exception:
+        return
+
+
+async def active(shop: int, chat: int, bot: int, tid: int, role: str) -> int | None:
+    k = key(shop, chat)
+    try:
+        raw = (await kv.marked([k])).get(k, "")
+        prefix = f"{bot}:{role}:{tid}:"
+        if raw.startswith(prefix):
+            return int(raw[len(prefix) :])
+    except Exception:
+        return None
+    return None
+
+
+async def display(
+    db: AsyncSession, call: CallbackQuery, ticket: Ticket, role: str, text: str, kb: InlineKeyboardMarkup
+) -> None:
+    from paurubot.bot.utils import show
+
+    seconds = int(await settings.get(db, ticket.shop_id, "ticket_live_seconds") or 0)
+    msg = call.message
+    if (
+        not seconds
+        or ticket.status == TicketStatus.CLOSED
+        or not isinstance(msg, Message)
+        or msg.chat.type != "private"
+        or msg.chat.id != call.from_user.id
+        or not call.bot
+    ):
+        await show(call, text, kb)
+        return
+    mid = msg.message_id
+    sent = False
+    if msg.text is not None:
+        try:
+            await msg.edit_text(text, reply_markup=kb, disable_web_page_preview=True)
+            sent = True
+        except TelegramBadRequest as exc:
+            sent = "not modified" in str(exc)
+    if not sent:
+        fresh = await msg.answer(text, reply_markup=kb, disable_web_page_preview=True)
+        mid = fresh.message_id
+    try:
+        await kv.mark(key(ticket.shop_id, msg.chat.id), seconds, f"{call.bot.id}:{role}:{ticket.id}:{mid}")
+    except Exception:
+        return
