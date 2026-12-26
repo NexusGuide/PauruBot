@@ -166,3 +166,48 @@ async def test_fixed_renewal_waits_on_early_exhaustion(session, monkeypatch):  #
     order.params = {"queued": True}
     await session.flush()
     assert await orders.release_queued(session, svc.id) == 1
+
+
+async def test_follow_expiry(session, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    from sqlalchemy import select
+
+    from paurubot.db.models import Job, Order, OrderStatus, Service
+    from tests import factories
+
+    shop = await factories.shop(session)
+    customer = await factories.customer(session, shop)
+    panel = await factories.panel(session, shop)
+    end = orders.utcnow() + timedelta(days=3)
+    service = Service(
+        shop_id=shop.id,
+        customer_id=customer.id,
+        panel_id=panel.id,
+        panel_username="changing",
+        status=ServiceStatus.LIMITED,
+        expire_at=end,
+        data_limit=50,
+        used_bytes=50,
+    )
+    session.add(service)
+    await session.flush()
+    monkeypatch.setattr(orders.shop_settings, "get", AsyncMock(return_value=True))
+    order = Order(
+        shop_id=shop.id,
+        customer_id=customer.id,
+        service_id=service.id,
+        kind=OrderKind.RENEW,
+        status=OrderStatus.PAID,
+        amount=500,
+        params={"follow_expiry": True, "fixed_start": True, "queued_start_at": end.isoformat()},
+    )
+    session.add(order)
+    await session.flush()
+    await orders.enqueue_provision(session, order)
+    await session.flush()
+    service.expire_at = end + timedelta(days=2)
+    await orders.refresh_expiry_jobs(session, service)
+    assert (
+        await session.scalar(select(Job.run_at).where(Job.dedupe_key == f"order:{order.id}:provision"))
+        == service.expire_at
+    )
+    assert await orders.release_queued(session, service.id) == 0

@@ -274,6 +274,7 @@ async def draft(
     package: int | None = None,
     start_at: datetime | None = None,
     fixed_start: bool = False,
+    follow_expiry: bool = False,
 ) -> Draft:
     from paurubot.core import own_panel, resale, usernames
 
@@ -339,6 +340,11 @@ async def draft(
     name = usernames.wanted(wanted_username) if kind == OrderKind.PURCHASE else None
     if name:
         d.params["wanted_username"] = name  # the customer's own service name (CAT-12)
+    if follow_expiry:
+        if not service or not service.expire_at or not fixed_start or kind != OrderKind.RENEW:
+            raise OrderError("renew_start_at_invalid")
+        start_at = service.expire_at
+        d.params["follow_expiry"] = True
     if fixed_start:
         if start_at is None:
             raise OrderError("renew_start_at_invalid")
@@ -859,6 +865,8 @@ async def queued_until(session: AsyncSession, order: Order) -> datetime | None:
         return None
     cutoff = utcnow() + timedelta(minutes=5)
     custom_start = _parse_start_at((order.params or {}).get("queued_start_at"))
+    if order.params.get("follow_expiry") and service.expire_at:
+        custom_start = service.expire_at
     if custom_start is not None:
         if order.params.get("fixed_start"):
             return custom_start if custom_start > utcnow() else None
@@ -991,3 +999,40 @@ async def release_holds(session: AsyncSession, order: Order) -> None:
             .where(DiscountCode.id == order.discount_code_id, DiscountCode.used_count > 0)
             .values(used_count=DiscountCode.used_count - 1)
         )
+
+
+async def refresh_expiry_jobs(session: AsyncSession, service: Service) -> None:
+    """Update unclaimed reservations only, using the panel's latest observed expiry."""
+    if not service.expire_at:
+        return
+    rows = await session.scalars(
+        select(Order)
+        .where(
+            Order.shop_id == service.shop_id,
+            Order.service_id == service.id,
+            Order.kind == OrderKind.RENEW,
+            Order.status == OrderStatus.PAID,
+            Order.params["follow_expiry"].as_boolean().is_(True),
+        )
+        .with_for_update(skip_locked=True)
+    )
+    for order in rows:
+        target = service.expire_at
+        if _parse_start_at(order.params.get("queued_until")) == target:
+            continue
+        changed = await session.execute(
+            update(Job)
+            .where(
+                Job.shop_id == service.shop_id,
+                Job.dedupe_key == f"order:{order.id}:provision",
+                Job.status == JobStatus.QUEUED,
+                Job.attempts == 0,
+            )
+            .values(run_at=target)
+        )
+        if affected(changed):
+            order.params = {
+                **order.params,
+                "queued_until": target.isoformat(),
+                "queued_start_at": target.isoformat(),
+            }
