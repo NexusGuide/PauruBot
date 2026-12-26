@@ -19,6 +19,8 @@ def gate(c: Customer, created: bool, enabled: bool) -> str | None:
             "submitted": int(utcnow().timestamp()),
         }
     state = (c.admission or {}).get("status")
+    if state == "declined":
+        return "admission_declined"
     return "admission_pending" if state == "pending" else None
 
 
@@ -38,7 +40,9 @@ async def waiting(db: AsyncSession, shop_id: int, after: int = 0) -> list[Custom
     )
 
 
-async def decide(db: AsyncSession, shop_id: int, cid: int, token: str, actor: int) -> bool:
+async def decide(
+    db: AsyncSession, shop_id: int, cid: int, token: str, actor: int, *, reason: str = ""
+) -> bool:
     c = await db.scalar(
         select(Customer)
         .where(Customer.id == cid, Customer.shop_id == shop_id)
@@ -50,6 +54,12 @@ async def decide(db: AsyncSession, shop_id: int, cid: int, token: str, actor: in
     data = c.admission or {}
     if data.get("status") != "pending" or data.get("token") != token:
         return False
-    c.admission = {**data, "status": "approved", "actor": actor, "decided": int(utcnow().timestamp())}
+    c.admission = {
+        **data,
+        "status": "declined" if reason else "approved",
+        "reason": reason,
+        "actor": actor,
+        "decided": int(utcnow().timestamp()),
+    }
     await db.flush()
     return True

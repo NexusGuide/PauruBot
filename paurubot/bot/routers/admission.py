@@ -70,3 +70,33 @@ async def decide(
             after={"telegram_id": message.from_user.id},
         )
     await message.answer(t("admit_done" if ok else "admit_invalid"))
+
+
+@router.message(Command("admitdeny"))
+async def deny(
+    message: Message,
+    command: CommandObject,
+    session: AsyncSession,
+    staff: StaffIdentity,
+    shop: Shop,
+    t: Texts,
+) -> None:
+    if not manager(staff) or not message.from_user:
+        return
+    args = (command.args or "").split(maxsplit=2)
+    if len(args) != 3 or not number(args[0]) or len(args[2]) > 160:
+        await message.answer("/admitdeny 123 token reason")
+        return
+    cid = number(args[0])
+    ok = await admission.decide(session, shop.id, cid, args[1], message.from_user.id, reason=args[2])
+    if ok:
+        await record(
+            session,
+            shop_id=shop.id,
+            actor=Actor("staff", staff.id),
+            action="admission.declined",
+            entity="customer",
+            entity_id=cid,
+            after={"reason": args[2], "telegram_id": message.from_user.id},
+        )
+    await message.answer(t("admit_denied" if ok else "admit_invalid"))

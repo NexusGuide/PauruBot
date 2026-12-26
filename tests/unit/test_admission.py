@@ -17,3 +17,14 @@ async def test_first_entry(session):
     assert await admission.decide(session, shop.id, c.id, token, 1)
     assert not await admission.decide(session, shop.id, c.id, token, 1)
     assert not admission.gate(c, False, True)
+
+
+async def test_decline(session):
+    shop = await factories.shop(session)
+    c = await factories.customer(session, shop)
+    admission.gate(c, True, True)
+    await session.flush()
+    token = c.admission["token"]
+    assert await admission.decide(session, shop.id, c.id, token, 1, reason="internal")
+    assert admission.gate(c, False, True) == "admission_declined"
+    assert not c.is_banned
