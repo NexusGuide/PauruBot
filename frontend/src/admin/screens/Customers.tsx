@@ -1136,6 +1136,12 @@ export function CustomerPage() {
                       </Select>
                     )}
                   </Field>
+                  {detail.indicators && (
+                    <div className="flex flex-wrap gap-2">
+                      <Badge tone={detail.indicators.days < 7 ? "wait" : "neutral"}>{locale === "fa" ? "سن حساب به روز" : "Account age in days"} · {detail.indicators.days}</Badge>
+                      <Badge tone={detail.indicators.rejected ? "loss" : "neutral"}>{locale === "fa" ? "رسیدهای ردشده" : "Rejected receipts"} · {detail.indicators.rejected}</Badge>
+                    </div>
+                  )}
                   <Field label={t("customer_risk")} hint={t("customer_risk_hint")}>
                     {(fid) => (
                       <Select id={fid} value={c.risk} onChange={(e) => void saveMarkers({ risk: e.target.value })}>

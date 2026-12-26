@@ -29,6 +29,7 @@ from paurubot.audit.log import record, snapshot
 from paurubot.core import confirm, customers, sub_links
 from paurubot.core import orders as orders_core
 from paurubot.core import settings as shop_settings
+from paurubot.core.customer_indicators import indicators
 from paurubot.db.models import (
     Customer,
     LedgerAccount,
@@ -366,6 +367,7 @@ async def customer_detail(
     cfg = await shop_settings.load(db, ctx.shop_id)
     return {
         "customer": plain(customer, CUSTOMER_FIELDS),
+        "indicators": await indicators(db, customer) if ctx.can("payments.review") else None,
         "balance": await wallet_balance(db, ctx.shop_id, customer.id),
         "total_spent": total_spent,
         "referrals": await customers.referral_count(db, customer.id),
