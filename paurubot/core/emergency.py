@@ -36,7 +36,7 @@ async def claim(
     cfg = await settings.load(db, shop_id)
     if not cfg.get("emergency_enabled"):
         return None
-    if automatic and (not cfg.get("emergency_auto") or cfg.get("emergency_price")):
+    if automatic and not cfg.get("emergency_auto"):
         return None
     s = await db.scalar(
         select(Service)
@@ -56,7 +56,10 @@ async def claim(
         or s.panel.shop_id != shop_id
         or s.panel.national_mode
         or not s.panel.is_active
-        or s.panel.kind not in (PanelKind.MARZBAN, PanelKind.PASARGUARD)
+        or s.panel.kind
+        not in (PanelKind.MARZBAN, PanelKind.PASARGUARD, PanelKind.MARZNESHIN, PanelKind.REMNAWAVE)
+        or (s.panel.kind == PanelKind.MARZNESHIN and not (s.panel.options or {}).get("service_ids"))
+        or (s.panel.kind == PanelKind.REMNAWAVE and not (s.panel.options or {}).get("squad_ids"))
     ):
         return None
     # Serialize eligibility checks and daily allocation across customers of this shop.
@@ -125,7 +128,12 @@ async def claim(
         "label": "emergency",
     }
     price = cfg["emergency_price"]
-    if price != confirmed or (automatic and price):
+    if automatic and price:
+        permit = (s.alerts_sent or {}).get("emergency_consent")
+        if permit != [cid, s.panel_id, s.plan_id, price, cfg["emergency_gb"], cfg["emergency_hours"]]:
+            return None
+        confirmed = price
+    if price != confirmed:
         return None
     if cfg.get("emergency_review"):
         if automatic:
@@ -164,6 +172,7 @@ async def claim(
                 await wallet.charge(db, shop_id, cid, price, order_id=order.id)
     except InsufficientFunds:
         return None
+    s.alerts_sent = {k: v for k, v in (s.alerts_sent or {}).items() if k != "emergency_consent"}
     s.emergency_review = None
     await queue.enqueue(
         db,
@@ -247,3 +256,33 @@ async def today(db: AsyncSession, shop_id: int) -> list[tuple[str, int, int]]:
         .order_by(Order.status)
     )
     return [(status.value, int(count), int(amount or 0)) for status, count, amount in rows]
+
+
+async def consent(db: AsyncSession, c: Customer, sid: int, terms: list[int]) -> bool:
+    s = await db.scalar(
+        select(Service)
+        .where(Service.id == sid, Service.shop_id == c.shop_id, Service.customer_id == c.id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    if not s:
+        return False
+    sent = dict(s.alerts_sent or {})
+    if not terms:
+        sent.pop("emergency_consent", None)
+    else:
+        cfg = await settings.load(db, c.shop_id, fresh=True)
+        if (
+            s.status != ServiceStatus.ACTIVE
+            or s.is_trial
+            or not cfg["emergency_enabled"]
+            or not cfg["emergency_auto"]
+            or cfg["emergency_review"]
+            or not cfg["emergency_price"]
+            or terms != [cfg["emergency_price"], cfg["emergency_gb"], cfg["emergency_hours"]]
+        ):
+            return False
+        sent["emergency_consent"] = [c.id, s.panel_id, s.plan_id, *terms]
+    s.alerts_sent = sent
+    await db.flush()
+    return True

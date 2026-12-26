@@ -1,6 +1,20 @@
 {
   "features": [
     {
+      "key": "emergency_packs",
+      "group": "sales",
+      "default": true,
+      "title_fa": "بسته اضطراری",
+      "title_en": "Emergency packs",
+      "desc_fa": "اجازه ارائه بسته در فروشگاه دارای پنل مستقل واجد شرایط",
+      "desc_en": "Allow emergency packs on eligible independent shop panels",
+      "setting_off": {
+        "emergency_enabled": false,
+        "emergency_auto": false
+      },
+      "stripped_permissions": []
+    },
+    {
       "key": "trials",
       "group": "sales",
       "default": true,

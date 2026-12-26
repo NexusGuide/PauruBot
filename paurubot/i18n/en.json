@@ -1145,6 +1145,8 @@
   "invite_payout_help": "Request, customer, card and amount in Toman. After manual payment /invitepayouts paid 123 confirm or to release funds /invitepayouts return 123 confirm",
   "invite_not_pending": "Pending request or approved card not found.",
   "invite_done": "Request resolved.",
+  "eauto_help": "One automatic wallet charge on exhaustion. Replace 123 with service ID. Amount in Toman, GB, hours\n/eauto 123 {price} {gb} {hours} confirm\nCancel /eauto 123 off",
+  "eauto_saved": "Automatic charge preference saved.",
   "adm_look_menu": "📋 Change menu mode",
   "adm_look_ask_emoji_add": "Send a message with premium emoji. From now on, wherever the bot sends the ordinary version of one, the premium one is shown.\n\nNote: a bot only shows premium emoji when you bought it a Fragment username; otherwise the ordinary emoji stays.",
   "adm_look_ask_start_set": "Send an emoji, sticker, GIF, video, voice message, video note, audio file or photo to show before the welcome message.",

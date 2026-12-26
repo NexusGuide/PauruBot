@@ -297,3 +297,30 @@ async def estats(message: Message, session: AsyncSession, t: Texts, shop: Shop, 
         "\n".join(t("rescue_stats", state=state, count=n, amount=a) for state, n, a in rows)
         or t("emergency_empty")
     )
+
+
+@router.message(Command("eauto"))
+async def auto_pack(
+    message: Message, command: CommandObject, session: AsyncSession, customer: Customer, t: Texts
+) -> None:
+    args = (command.args or "").split()
+    if (
+        len(args) in (2, 5)
+        and args[0].isdecimal()
+        and len(args[0]) <= 9
+        and (
+            args[1:] == ["off"]
+            or (
+                len(args) == 5
+                and args[-1] == "confirm"
+                and all(v.isdecimal() and len(v) <= 10 for v in args[1:4])
+            )
+        )
+    ):
+        ok = await emergency.consent(session, customer, int(args[0]), [int(v) for v in args[1:-1]])
+        await message.answer(t("eauto_saved" if ok else "emergency_unavailable"))
+        return
+    cfg = await settings.load(session, customer.shop_id)
+    await message.answer(
+        t("eauto_help", price=cfg["emergency_price"], gb=cfg["emergency_gb"], hours=cfg["emergency_hours"])
+    )

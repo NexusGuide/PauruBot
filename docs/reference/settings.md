@@ -454,7 +454,7 @@ Each shop's settings, changed in the admin panel under Settings (appearance ones
 | `emergency_daily` | int | 0 | Daily emergency pack limit. Zero disables the daily shop limit |
 | `emergency_plans` | list | [] | Eligible emergency plans. Empty allows all plans |
 | `emergency_price` | int | 0 | Emergency pack price. Zero is free. Paid claims require price confirmation |
-| `emergency_auto` | bool | false | Automatic free emergency pack. Free packs only, without a reserved renewal |
+| `emergency_auto` | bool | false | Automatic emergency pack. Paid packs require one-time /eauto consent. No queued renewal or staff review |
 | `emergency_review` | bool | false | Staff approval for emergency packs. Disables automatic grants. Customer claims again after approval |
 | `emergency_ttl` | int | 24 | Emergency approval window. 1 to 168 hours from submission |
 | `emergency_on_limit` | bool | true | Emergency on data exhaustion. Allow limited services |

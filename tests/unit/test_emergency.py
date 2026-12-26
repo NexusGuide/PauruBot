@@ -147,3 +147,75 @@ async def test_parked_scope(session):
     assert len(rows) == 1 and rows[0].source == "emergency"
     assert not await emergency.uncertain(session, shop.id + 1)
     assert not await emergency.uncertain(session, shop.id, rows[0].id)
+
+
+async def _pack_service(session, kind, **options):
+    shop = await factories.shop(session)
+    c = await factories.customer(session, shop)
+    panel = await factories.panel(session, shop, kind, **options)
+    s = Service(
+        shop_id=shop.id,
+        customer_id=c.id,
+        panel_id=panel.id,
+        panel_username="rescue",
+        status=ServiceStatus.LIMITED,
+    )
+    session.add(s)
+    await session.flush()
+    session.add(
+        Order(
+            shop_id=shop.id,
+            customer_id=c.id,
+            service_id=s.id,
+            kind=OrderKind.PURCHASE,
+            status=OrderStatus.COMPLETED,
+            amount=100,
+        )
+    )
+    await settings.set_many(session, shop.id, {"emergency_enabled": True})
+    await session.flush()
+    return s, c
+
+
+async def test_emergency_additional_panels(session):
+    from paurubot.db.models import PanelKind
+
+    for kind, options in [
+        (PanelKind.MARZNESHIN, {"service_ids": [4]}),
+        (PanelKind.REMNAWAVE, {"squad_ids": ["id"]}),
+        (PanelKind.MARZNESHIN, {}),
+    ]:
+        s, c = await _pack_service(session, kind, **options)
+        assert bool(await emergency.claim(session, c.shop_id, c.id, s.id)) == bool(options)
+
+
+async def test_auto_emergency_consent(session):
+    from paurubot.db.models import PanelKind
+    from paurubot.ledger import wallet
+    from paurubot.ledger.accounts import wallet_balance
+
+    s, c = await _pack_service(session, PanelKind.MARZBAN)
+    await settings.set_many(session, c.shop_id, {"emergency_auto": True, "emergency_price": 50})
+    await wallet.topup(session, c.shop_id, c.id, 100, provider="test", payment_id=901)
+    assert not await emergency.claim(session, c.shop_id, c.id, s.id, automatic=True)
+    s.status = ServiceStatus.ACTIVE
+    await session.flush()
+    assert not await emergency.consent(session, c, s.id, [51, 1, 24])
+    assert await emergency.consent(session, c, s.id, [50, 1, 24])
+    assert await emergency.consent(session, c, s.id, [])
+    assert "emergency_consent" not in s.alerts_sent
+    assert await emergency.consent(session, c, s.id, [50, 1, 24])
+    s.status = ServiceStatus.LIMITED
+    await session.flush()
+    assert await emergency.claim(session, c.shop_id, c.id, s.id, automatic=True)
+    assert await wallet_balance(session, c.shop_id, c.id) == 50
+    assert "emergency_consent" not in s.alerts_sent
+
+
+def test_emergency_parent_lock():
+    from paurubot.core import child_features
+
+    cfg = {"emergency_enabled": True, "emergency_auto": True}
+    child_features.apply_to_settings(cfg, {"emergency_packs": False})
+    assert not any(cfg.values())
+    assert "emergency_enabled" in child_features.locked_setting_keys({"emergency_packs": False})
