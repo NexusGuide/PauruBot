@@ -171,6 +171,22 @@ async def list_codes(
                 )
             )
         ).one()
+        totals = (
+            await db.execute(
+                select(DiscountRedemption.code_id, func.count(Order.id), func.sum(Order.amount))
+                .join(Order, Order.id == DiscountRedemption.order_id)
+                .where(
+                    DiscountRedemption.shop_id == ctx.shop_id,
+                    Order.shop_id == ctx.shop_id,
+                    Order.status == OrderStatus.COMPLETED,
+                    DiscountRedemption.code_id.in_([row.id for row in rows]),
+                )
+                .group_by(DiscountRedemption.code_id)
+            )
+        ).all()
+        by_code = {key: {"completed": count, "sales": int(amount or 0)} for key, count, amount in totals}
+        for item in result["items"]:
+            item["performance"] = by_code.get(item["id"], {"completed": 0, "sales": 0})
         result["summary"] = {"used": used, "completed": completed, "sales": int(sales)}
     return result
 

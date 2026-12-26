@@ -763,6 +763,7 @@ export function Discounts() {
           <span className="font-mono font-bold" dir="ltr">
             {c.code}
           </span>
+          {c.performance && <span>{t("codes_completed")} {money(c.performance.completed, locale)} · {t("codes_sales")} <Money amount={c.performance.sales} /></span>}
           {!c.is_active && <Badge>{t("inactive")}</Badge>}
           {c.sticky && <Badge tone="brand">{t("sticky")}</Badge>}
           {c.account_plan_ids && c.account_plan_ids.length > 0 && (

@@ -454,6 +454,7 @@ export interface PanelStats {
 }
 
 export interface Discount {
+  performance?: { completed: number; sales: number };
   id: number;
   code: string;
   kind: string;

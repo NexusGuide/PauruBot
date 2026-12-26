@@ -40,7 +40,10 @@ async def test_discount_summary(session):  # type: ignore[no-untyped-def]
     result = await list_codes(ctx, session, Page(limit=1))
     assert len(result["items"]) == 1 and result["total"] == 2
     assert result["summary"] == {"used": 1, "completed": 2, "sales": 300}
+    items = (await list_codes(ctx, session, Page()))["items"]
+    assert {r["code"]: r["performance"]["sales"] for r in items} == {"TEST": 300, "UNUSED": 0}
     ctx.scoped = True
+    assert all("performance" not in row for row in (await list_codes(ctx, session, Page()))["items"])
     assert "summary" not in await list_codes(ctx, session, Page())
     ctx.scoped = False
     ctx.can = lambda p: False
