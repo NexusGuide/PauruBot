@@ -572,11 +572,25 @@ async def rich_mode(message: Message, command: CommandObject, bot: Bot, t: Texts
 
     key = preference(bot.id, message.chat.id)
     arg = (command.args or "").strip().lower()
-    if arg == "on":
+    if arg == "convert":
+        from aiogram.exceptions import TelegramBadRequest
+
+        from paurubot.bot.rich_guide import media_content
+
+        src = message.reply_to_message
+        payload = media_content(src) if src and src.chat.id == message.chat.id else None
+        if payload:
+            try:
+                await bot.send_rich_message(message.chat.id, payload)
+                return
+            except TelegramBadRequest:
+                pass
+        await message.answer(t("rich_convert_help"))
+    elif arg == "on":
         await kv.mark(key, ttl=30 * 86400)
         await message.answer(t("ui_rich_screens_enabled_for_30_days"))
     elif arg == "off":
         await kv.unmark(key)
         await message.answer(t("ui_standard_screens_enabled"))
     else:
-        await message.answer("/rich on\n/rich off")
+        await message.answer("/rich on\n/rich off\n/rich convert")
