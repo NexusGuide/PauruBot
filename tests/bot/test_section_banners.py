@@ -6,11 +6,12 @@ from aiogram.exceptions import TelegramBadRequest
 from aiogram.methods import SendPhoto
 
 from paurubot import kv
-from paurubot.bot.callbacks import Menu, Wallet
+from paurubot.bot.callbacks import Admin, Menu, Wallet
 from paurubot.bot.routers import foxima
 from paurubot.core import settings
+from paurubot.foxima import ux
 from paurubot.foxima.ux import upsert_section_media
-from tests.bot.test_look_and_menu import UID, env  # noqa: F401
+from tests.bot.test_look_and_menu import OWNER, UID, env  # noqa: F401
 from tests.fakes.telegram import callback_update, message_update
 
 
@@ -62,3 +63,15 @@ async def test_cleanup(monkeypatch, prev):  # type: ignore[no-untyped-def]
         mark.assert_not_awaited()
     else:
         mark.assert_awaited_once_with(key, 172800, "12")
+
+
+async def test_section_preview(session, env) -> None:  # type: ignore[no-untyped-def]  # noqa: F811
+    send, fake = env["send"], env["fake"]
+    await send(message_update(OWNER, "/start"))
+    await ux.upsert_section_media(
+        session, shop_id=env["shop"].id, section_id="wallet", media_type="photo", file_id="wallet-photo"
+    )
+    await session.commit()
+    i = ux.MEDIA_SECTIONS.index("wallet")
+    await send(callback_update(OWNER, Admin(section="decor", action="play", id=i).pack()))
+    assert fake.last(SendPhoto).photo == "wallet-photo"
