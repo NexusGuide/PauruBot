@@ -112,3 +112,11 @@ def test_emergency_price():
     settings._check("emergency_price", 1000000000)
     with pytest.raises(settings.SettingError):
         settings._check("emergency_price", 1000000001)
+
+
+def test_window():
+    import pytest
+
+    for bad in (0, 169):
+        with pytest.raises(settings.SettingError):
+            settings._check("emergency_ttl", bad)

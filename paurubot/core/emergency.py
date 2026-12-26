@@ -135,7 +135,7 @@ async def claim(
                 "snapshot": snapshot,
                 "token": secrets.token_hex(6),
                 "state": "pending",
-                "until": int(now.timestamp()) + 86400,
+                "until": int(now.timestamp()) + cfg["emergency_ttl"] * 3600,
             }
             s.emergency_review = review
             await db.flush()
