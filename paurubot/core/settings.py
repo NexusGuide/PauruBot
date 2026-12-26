@@ -99,6 +99,7 @@ SPECS: dict[str, Spec] = {
     "catalog_discount_percent": Spec(int, 0, "growth"),
     "catalog_discount_until": Spec(str, "", "growth"),
     "catalog_discount_category_ids": Spec(list, [], "growth"),
+    "next_coupon_percent": Spec(int, 0, "growth"),
     "loyalty_enabled": Spec(bool, False, "growth"),
     "loyalty_tiers": Spec(list, [], "growth"),
     "wheel_enabled": Spec(bool, False, "growth"),
@@ -625,6 +626,8 @@ def _check(key: str, value: Any) -> None:
         raise SettingError("ticket_auto_close_days_invalid")
     if key == "auto_renew_lead_hours" and not 0 <= value <= 72:
         raise SettingError("auto_renew_lead_invalid")
+    if key.endswith("_coupon_percent") and not 0 <= value <= 90:
+        raise SettingError("event_coupon_invalid")
     if key == "catalog_discount_percent" and not 0 <= value <= 90:
         raise SettingError("catalog_discount_percent_invalid")
     if key == "catalog_discount_until" and value:

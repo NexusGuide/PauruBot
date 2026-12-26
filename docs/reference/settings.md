@@ -86,6 +86,7 @@ Each shop's settings, changed in the admin panel under Settings (appearance ones
 | `catalog_discount_percent` | int | 0 | Time-limited shop discount (%). On plan prices for customers; resellers keep their own prices. 0 is off |
 | `catalog_discount_until` | str | "" | Discount ends. Empty: until you turn it off |
 | `catalog_discount_category_ids` | list | [] | Only these categories |
+| `next_coupon_percent` | int | 0 | Next-order coupon after purchase or renewal. 0 disables issuance. 1–90% off, one use per private code, valid for 7 days |
 | `loyalty_enabled` | bool | false | Loyalty levels. Customers who spend more get a standing discount. Resellers keep their own discount |
 | `loyalty_tiers` | list | [] | Levels. Total spent on completed orders to reach each level, and its discount (up to 50%) |
 | `wheel_enabled` | bool | false | Lucky wheel. A Lucky wheel button in the bot gives a spin with a prize from the list below |

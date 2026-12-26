@@ -1220,6 +1220,16 @@ async def after_sale(session: AsyncSession, order: Order) -> None:
     customer = await session.get(Customer, order.customer_id)
     if customer is None:
         return
+    if (
+        cfg.get("next_coupon_percent")
+        and order.status == OrderStatus.COMPLETED
+        and order.amount > 0
+        and order.kind in {OrderKind.PURCHASE, OrderKind.RENEW}
+        and customer.shop_id == order.shop_id
+    ):
+        from paurubot.core.event_coupon import issue
+
+        await issue(session, customer, int(cfg["next_coupon_percent"]), f"next:{order.id}")
     if order.amount > 0 and order.kind not in {OrderKind.TRIAL, OrderKind.MOVE}:
         if (cfg.get("loyalty_enabled") or customer.tier_percent) and not customer.is_reseller:
             if await growth.refresh_tier(session, customer, cfg):
