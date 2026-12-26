@@ -74,10 +74,13 @@ SPECS: dict[str, Spec] = {
     # A newcomer must come with an inviter (a link or the inviter's code) before using the shop.
     "referral_required": Spec(bool, False, "growth"),
     "rebate_extra_days_percent": Spec(int, 0, "loyalty"),
+    "sale_gift_cap": Spec(int, 0, "loyalty"),
     "referral_percent": Spec(int, 10, "growth"),
     "rebate_min_days": Spec(int, 0, "loyalty"),
+    "sale_gift_min": Spec(int, 0, "loyalty"),
     "referral_min_order": Spec(int, 0, "growth"),
     "rebate_max_days": Spec(int, 0, "loyalty"),
+    "sale_gift_renew": Spec(bool, False, "loyalty"),
     "referral_daily_max": Spec(int, 0, "growth"),
     "referral_monthly_max": Spec(int, 0, "growth"),
     # Foxima parity, against fake invites: an invite counts only once the friend shared a phone
@@ -98,6 +101,7 @@ SPECS: dict[str, Spec] = {
     "referral_config_panel_id": Spec(int, None, "growth"),
     "welcome_coupon_percent": Spec(int, 0, "growth"),
     "rebate_first_only": Spec(bool, False, "loyalty"),
+    "sale_gift_valid": Spec(int, 0, "loyalty"),
     "start_gift_amount": Spec(int, 0, "growth"),
     "start_gift_referred_only": Spec(bool, True, "growth"),
     "club_unit": Spec(int, 0, "growth"),
@@ -109,11 +113,14 @@ SPECS: dict[str, Spec] = {
     "next_coupon_percent": Spec(int, 0, "growth"),
     "club_tiers": Spec(bool, False, "growth"),
     "rebate_purchase_percent": Spec(int, 0, "loyalty"),
+    "sale_gift_gb": Spec(int, 0, "loyalty"),
     "loyalty_enabled": Spec(bool, False, "growth"),
     "rebate_renew_percent": Spec(int, 0, "loyalty"),
+    "sale_gift_days": Spec(int, 0, "loyalty"),
     "loyalty_tiers": Spec(list, [], "growth"),
     "return_coupon_percent": Spec(int, 0, "growth"),
     "rebate_extra_volume_percent": Spec(int, 0, "loyalty"),
+    "sale_gift_days_first": Spec(bool, False, "loyalty"),
     "wheel_enabled": Spec(bool, False, "growth"),
     "wheel_min_balance": Spec(int, 0, "growth"),
     "wheel_every_hours": Spec(int, 24, "growth"),
@@ -624,6 +631,20 @@ def _check(key: str, value: Any) -> None:
     ):
         raise SettingError("bulk_buy_tiers_invalid")
     if key in {"rebate_min_days", "rebate_max_days"} and not 0 <= value <= 36500:
+        raise SettingError(f"{key}_invalid")
+    if (
+        key.startswith("sale_gift_")
+        and type(value) is int
+        and not 0
+        <= value
+        <= {
+            "sale_gift_gb": 100000,
+            "sale_gift_days": 3650,
+            "sale_gift_cap": 10000,
+            "sale_gift_min": 10**11,
+            "sale_gift_valid": 3650,
+        }.get(key, 0)
+    ):
         raise SettingError(f"{key}_invalid")
     if key == "delete_warn_days" and not 0 <= value <= 30:
         raise SettingError("delete_warn_days_invalid")

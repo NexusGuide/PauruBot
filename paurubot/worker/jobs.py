@@ -188,6 +188,24 @@ async def bulk_service(session: AsyncSession, job: queue.Claimed) -> None:
                 if data.get("gift_target"):
                     from paurubot.core.service_gifts import apply_fixed
 
+                    if data.get("gift_order"):
+                        from paurubot.db.models import OrderStatus
+
+                        sale = await session.scalar(
+                            select(Order)
+                            .where(
+                                Order.id == data["gift_order"],
+                                Order.customer_id == service.customer_id,
+                                Order.shop_id == service.shop_id,
+                                Order.status == OrderStatus.COMPLETED,
+                            )
+                            .with_for_update()
+                        )
+                        if not sale or service.customer_id != data["gift_owner"]:
+                            await queue.update_payload(
+                                session, job, {**data, "outcome": "skipped_ineligible"}
+                            )
+                            return
                     outcome = await apply_fixed(session, service, data["gift_target"])
                     await queue.update_payload(session, job, {**data, "outcome": outcome})
                 else:
