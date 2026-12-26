@@ -193,6 +193,7 @@ async def list_codes(
             "used": used,
             "completed": completed,
             "sales": int(sales),
+            "average": int(sales) // completed if completed else 0,
             "savings": int(savings),
             "buyers": int(buyers),
             "unused": total - used,

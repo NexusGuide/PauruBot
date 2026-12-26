@@ -43,6 +43,7 @@ async def test_discount_summary(session):  # type: ignore[no-untyped-def]
         "used": 1,
         "completed": 2,
         "sales": 300,
+        "average": 150,
         "savings": 20,
         "buyers": 1,
         "unused": 1,
