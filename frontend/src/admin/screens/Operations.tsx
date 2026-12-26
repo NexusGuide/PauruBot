@@ -44,6 +44,28 @@ interface JsonMap {
   [key: string]: unknown;
 }
 
+function OutageTags({ rows }: { rows: JsonMap[] }) {
+  const totals = new Map<string, number>();
+  for (const row of rows) {
+    const networks = Array.isArray(row.operators) ? row.operators : [];
+    for (const tag of new Set([row.province, ...networks])) {
+      if (typeof tag === "string" && tag) totals.set(tag, (totals.get(tag) ?? 0) + 1);
+    }
+  }
+  if (!totals.size) return null;
+  return (
+    <div className="my-2 flex flex-wrap gap-2 text-xs">
+      {[...totals].sort((a, b) => b[1] - a[1]).map(([label, count]) => (
+        <span key={label} className={rows.some((r) => r.province === label)
+          ? "rounded-full bg-sky-100 px-2 py-1 text-sky-900"
+          : "rounded-full bg-amber-100 px-2 py-1 text-amber-900"}>
+          <bdi>{label}</bdi>{rows.length > 1 && <strong> × {count}</strong>}
+        </span>
+      ))}
+    </div>
+  );
+}
+
 export function Operations() {
   const { locale, toast } = useSession();
   const isFa = locale === "fa";
@@ -770,6 +792,12 @@ export function Operations() {
         <div className="space-y-4">
           <Section title={isFa ? "گزارش قطعی سرویس‌ها (Service Disputes)" : "Service Outage Disputes"}>
             <div className="space-y-2 text-xs">
+              {disputes.length > 1 && (
+                <>
+                  <p>{isFa ? "استان و اپراتور در گزارش‌های این فهرست (حداکثر ۲۰۰ گزارش اخیر)" : "Provinces and networks in this list (up to 200 latest reports)"}</p>
+                  <OutageTags rows={disputes} />
+                </>
+              )}
               {disputes.length === 0 && <p className="text-[var(--muted)]">{isFa ? "موردی ثبت نشده است." : "No disputes."}</p>}
               {disputes.map((d) => (
                 <div key={String(d.id)} className="flex items-center justify-between rounded-lg bg-[var(--bg)] p-3">
@@ -777,7 +805,8 @@ export function Operations() {
                     <div className="font-semibold">
                       #{String(d.id)} — service #{String(d.service_id)} ({String(d.status)})
                     </div>
-                    <div className="text-[var(--muted)]">{String(d.reason ?? "")}</div>
+                    <OutageTags rows={[d]} />
+                    <div className="whitespace-pre-wrap break-words text-[var(--muted)]" dir="auto">{String(d.message ?? "")}</div>
                   </div>
                   {d.status === "open" && (
                     <Button
