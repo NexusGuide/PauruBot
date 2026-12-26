@@ -190,3 +190,31 @@ async def ecancel(
         return
     ok = await emergency.cancel(session, customer, number(args[0]), args[1])
     await message.answer(t("review_canceled" if ok else "emergency_unavailable"))
+
+
+@router.message(Command("estatus"))
+async def estatus(
+    message: Message, command: CommandObject, session: AsyncSession, customer: Customer, t: Texts
+) -> None:
+    from html import escape
+
+    sid = number((command.args or "").strip())
+    if not sid:
+        await message.answer("/estatus 123")
+        return
+    data = await session.scalar(
+        select(Service.emergency_review).where(
+            Service.id == sid, Service.shop_id == customer.shop_id, Service.customer_id == customer.id
+        )
+    )
+    if not data or data["snapshot"][0] != customer.id:
+        await message.answer(t("emergency_empty"))
+        return
+    left = data["until"] - int(utcnow().timestamp())
+    if left <= 0:
+        await message.answer(t("review_expired"))
+    elif data["state"] == "declined":
+        await message.answer(t("review_reason", reason=escape(data["reason"])))
+    else:
+        key = "review_ready" if data["state"] == "approved" else "review_open"
+        await message.answer(t(key, sid=sid, token=data["token"], minutes=(left + 59) // 60))

@@ -1,0 +1,1 @@
+{"review_expired":"Request expired.","review_reason":"Declined because\n{reason}","review_ready":"Approved for {minutes} more minutes.\n/emergency {sid}\n/ecancel {sid} {token}","review_open":"Pending for up to {minutes} more minutes.\n/ecancel {sid} {token}"}
