@@ -1,9 +1,16 @@
 """Non-spendable referral balances. The normal wallet keeps its unique customer FK."""
 
-from sqlalchemy import select
+from sqlalchemy import Select, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from paurubot.db.models import Customer, LedgerAccount, LedgerAccountKind, VerifiedCard
+from paurubot.db.models import (
+    Customer,
+    LedgerAccount,
+    LedgerAccountKind,
+    LedgerEntry,
+    LedgerJournal,
+    VerifiedCard,
+)
 from paurubot.ledger.accounts import _ensure
 from paurubot.ledger.posting import LedgerError, transfer
 
@@ -88,3 +95,58 @@ async def summary(session: AsyncSession, c: Customer) -> tuple[int, int, int]:
         .where(LedgerEntry.account_id.in_(holds), LedgerJournal.kind == "invite_paid")
     )
     return int(available or 0), int(pending or 0), -int(paid or 0)
+
+
+def pending_query(shop_id: int) -> Select[tuple[LedgerJournal, LedgerAccount]]:
+    return (
+        select(LedgerJournal, LedgerAccount)
+        .join(LedgerEntry, LedgerEntry.journal_id == LedgerJournal.id)
+        .join(LedgerAccount, LedgerAccount.id == LedgerEntry.account_id)
+        .where(
+            LedgerJournal.shop_id == shop_id,
+            LedgerJournal.kind == "invite_request",
+            LedgerAccount.shop_id == shop_id,
+            LedgerEntry.amount > 0,
+            LedgerAccount.balance > 0,
+            LedgerAccount.code.like("payout:%"),
+        )
+        .order_by(LedgerJournal.id)
+    )
+
+
+async def settle(session: AsyncSession, shop_id: int, jid: int, actor: int, paid: bool) -> None:
+    from paurubot.ledger.accounts import system_account
+
+    if not 0 < jid < 2**63:
+        raise LedgerError("invalid id")
+    row = (
+        await session.execute(
+            pending_query(shop_id)
+            .where(LedgerJournal.id == jid)
+            .with_for_update(of=LedgerJournal)
+            .execution_options(populate_existing=True)
+        )
+    ).one_or_none()
+    if not row:
+        raise LedgerError("request not pending")
+    request, hold = row
+    uid = int(hold.code.split(":")[1])
+    if paid:
+        card = await session.get(VerifiedCard, request.reference_id)
+        if not card or card.shop_id != shop_id or card.customer_id != uid or card.status != "approved":
+            raise LedgerError("card no longer approved")
+        dest = await system_account(session, shop_id, "bank")
+    else:
+        dest = await income(session, shop_id, uid)
+    await transfer(
+        session,
+        shop_id=shop_id,
+        source_id=hold.id,
+        target_id=dest.id,
+        amount=int(hold.balance),
+        kind="invite_paid" if paid else "invite_return",
+        reference_type="invite_request",
+        reference_id=jid,
+        actor=f"telegram:{actor}",
+        idempotency_key=f"invite-settle:{jid}",
+    )

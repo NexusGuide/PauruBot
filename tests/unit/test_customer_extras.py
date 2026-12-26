@@ -162,3 +162,17 @@ async def test_invite_summary(session, shop):
     c = await _earned(session, shop)
     await request_card(session, c, 6000, await _card(session, c), 11)
     assert await summary(session, c) == (4000, 6000, 0)
+
+
+@pytest.mark.parametrize("paid", [True, False])
+async def test_invite_settle(session, shop, paid):
+    from paurubot.ledger.invites import LedgerError, request_card, settle, summary
+
+    c = await _earned(session, shop)
+    jid = await request_card(session, c, 6000, await _card(session, c), 12)
+    with pytest.raises(LedgerError):
+        await settle(session, shop.id + 1, jid, 12, paid)
+    await settle(session, shop.id, jid, 12, paid)
+    assert await summary(session, c) == ((4000, 0, 6000) if paid else (10000, 0, 0))
+    with pytest.raises(LedgerError):
+        await settle(session, shop.id, jid, 12, not paid)
