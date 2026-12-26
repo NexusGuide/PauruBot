@@ -2335,6 +2335,8 @@
   "setting_wheel_games_prize": "Wallet prize for each game win (0 for free play)",
   "setting_return_coupon_percent": "Return coupon after 30 days of inactivity",
   "setting_return_coupon_percent_hint": "0 disables issuance. 1–90% off, one use per private code, valid for 7 days.",
+  "setting_rebate_extra_volume_percent": "Extra traffic cashback (%)",
+  "setting_rebate_extra_volume_percent_hint": "Regular customers only. 0 to 100 percent. Zero disables this reward.",
   "setting_wheel_enabled": "Lucky wheel",
   "setting_wheel_enabled_hint": "A Lucky wheel button in the bot gives a spin with a prize from the list below.",
   "prize_position": "Position (swap)",

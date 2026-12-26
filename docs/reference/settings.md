@@ -121,6 +121,14 @@ Each shop's settings, changed in the admin panel under Settings (appearance ones
 | `rebate_renew_percent` | int | 0 | Renewal cashback (%). Regular customers only. 0 to 100 percent. Zero disables this reward |
 | `score_system_enabled` | bool | false | Score system |
 
+## Loyalty
+
+| Key | Type | Default | Meaning |
+|---|---|---|---|
+| `rebate_purchase_percent` | int | 0 | Purchase cashback (%). Regular customers only. 0 to 100 percent. Zero disables this reward |
+| `rebate_extra_volume_percent` | int | 0 | Extra traffic cashback (%). Regular customers only. 0 to 100 percent. Zero disables this reward |
+| `score_system_enabled` | bool | false | Score system |
+
 ## Payments
 
 | Key | Type | Default | Meaning |

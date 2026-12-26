@@ -2335,6 +2335,8 @@
   "setting_wheel_games_prize": "جایزه هر برد در منوی بازی‌ها به تومان (۰ بدون جایزه)",
   "setting_return_coupon_percent": "درصد کوپن بازگشت پس از ۳۰ روز غیبت",
   "setting_return_coupon_percent_hint": "صفر خاموش، ۱ تا ۹۰ درصد. کد شخصی یک‌بارمصرف با اعتبار ۷ روز.",
+  "setting_rebate_extra_volume_percent": "درصد کش‌بک خرید حجم",
+  "setting_rebate_extra_volume_percent_hint": "برای مشتری عادی، از صفر تا ۱۰۰ درصد. صفر یعنی غیرفعال.",
   "setting_wheel_enabled": "گردونه شانس",
   "setting_wheel_enabled_hint": "دکمه‌ی «گردونه شانس» در ربات یک چرخش با یکی از جایزه‌های زیر می‌دهد.",
   "prize_position": "جایگاه (تعویض با خانهٔ انتخاب‌شده)",
