@@ -258,49 +258,65 @@ async def outage_configs(
     ):
         return
     action = callback_data.action
-    if action.startswith("pick"):
-        choices = {f"pick{i}": label for i, label in enumerate(data.get("labels", []))}
+    page = data.get("config_page", 0)
+    if action in {"pickPrev", "pickNext"}:
+        labels = data["labels"]
+        page += 1 if action == "pickNext" else -1
+        if not 0 <= page * 10 < len(labels):
+            return
+    elif action.startswith("pick"):
+        choices = {
+            f"pick{i}": label
+            for i, label in enumerate(data.get("labels", [])[page * 10 : page * 10 + 10], page * 10)
+        }
         if action != "pickSkip" and action not in choices:
             return
         await call.message.edit_text(t("fx_dispute_prompt"))
         await state.update_data(config=choices.get(action))
         await state.set_state(FoximaStates.service_dispute)
         return
-    svc = await session.scalar(
-        select(Service)
-        .join(Panel, Panel.id == Service.panel_id)
-        .where(
-            Service.shop_id == customer.shop_id,
-            Service.customer_id == customer.id,
-            Service.id == callback_data.id,
-            Service.deleted_at.is_(None),
-            Panel.national_mode.is_(False),
+    else:
+        page = 0
+        svc = await session.scalar(
+            select(Service)
+            .join(Panel, Panel.id == Service.panel_id)
+            .where(
+                Service.shop_id == customer.shop_id,
+                Service.customer_id == customer.id,
+                Service.id == callback_data.id,
+                Service.deleted_at.is_(None),
+                Panel.national_mode.is_(False),
+            )
         )
-    )
-    items: list[str] = []
-    if svc and svc.subscription_url:
-        try:
-            items = await lifecycle.links(session, svc)
-        except (PanelError, OSError, ValueError):
-            items = []
+        items: list[str] = []
+        if svc and svc.subscription_url:
+            try:
+                items = await lifecycle.links(session, svc)
+            except (PanelError, OSError, ValueError):
+                items = []
+        labels = []
+        for i, item in enumerate(items):
+            scheme = item.partition("://")[0].lower()
+            protocol = (
+                scheme
+                if scheme in {"vless", "vmess", "ss", "trojan", "hysteria2", "tuic", "wireguard"}
+                else "config"
+            )
+            label = f"#{i + 1} {protocol}"
+            labels.append(label)
     kb = InlineKeyboardBuilder()
-    labels = []
-    for i, item in enumerate(items[:96]):
-        scheme = item.partition("://")[0].lower()
-        protocol = (
-            scheme
-            if scheme in {"vless", "vmess", "ss", "trojan", "hysteria2", "tuic", "wireguard"}
-            else "config"
-        )
-        label = f"#{i + 1} {protocol}"
-        labels.append(label)
+    for i, label in enumerate(labels[page * 10 : page * 10 + 10], page * 10):
         kb.button(text=label, callback_data=FoximaCb(action=f"pick{i}", id=callback_data.id))
+    if page:
+        kb.button(text="◀", callback_data=FoximaCb(action="pickPrev", id=callback_data.id))
+    if (page + 1) * 10 < len(labels):
+        kb.button(text="▶", callback_data=FoximaCb(action="pickNext", id=callback_data.id))
     kb.button(text=t("outage_skip"), callback_data=FoximaCb(action="pickSkip", id=callback_data.id))
     kb.adjust(2)
     await call.message.edit_text(
         t("outage_config" if labels else "outage_missing"), reply_markup=kb.as_markup()
     )
-    await state.update_data(labels=labels)
+    await state.update_data(labels=labels, config_page=page)
     await state.set_state(FoximaStates.configs)
 
 

@@ -21,12 +21,12 @@ def test_optional_networks() -> None:
         DisputeCreateBody(message="abc", operators=["unknown"])
 
 
-@pytest.mark.parametrize("pick", ["networkDone", "pick0", "pickSkip"])
+@pytest.mark.parametrize("pick", ["networkDone", "pick0", "pickSkip", "pick100"])
 async def test_outage_flow(session, env, monkeypatch, pick):  # type: ignore[no-untyped-def]  # noqa: F811
     from unittest.mock import AsyncMock
 
     monkeypatch.setattr(
-        "paurubot.provisioning.lifecycle.links", AsyncMock(return_value=["vless://secret@example.com"])
+        "paurubot.provisioning.lifecycle.links", AsyncMock(return_value=["vless://secret@example.com"] * 101)
     )
     svc = await service(session, env)
     svc.subscription_url = "https://example.com/sub"
@@ -38,6 +38,8 @@ async def test_outage_flow(session, env, monkeypatch, pick):  # type: ignore[no-
     await send(callback_update(uid, FoximaCb(action="dispute", id=svc.id).pack()))
     prompt = (await ctx.get_data())["prompt"]
     end = ["configs", "pick99", pick] if pick != "networkDone" else [pick]
+    if pick == "pick100":
+        end = ["configs", "pick100"] + ["pickNext"] * 10 + ["pick0", "pick100"]
     for action in ("region7", "network0", "network1", "network2", "network1", *end):
         update = callback_update(uid, FoximaCb(action=action, id=svc.id).pack())
         object.__setattr__(update.callback_query.message, "message_id", prompt)
@@ -46,6 +48,10 @@ async def test_outage_flow(session, env, monkeypatch, pick):  # type: ignore[no-
     await send(message_update(uid, "x"))
     await send(message_update(uid, "no connection"))
     row = await session.scalar(select(ServiceDispute).where(ServiceDispute.service_id == svc.id))
-    assert row.message == ("[#1 vless]\n" if pick == "pick0" else "") + "no connection"
+    assert (
+        row.message
+        == ("[#1 vless]\n" if pick == "pick0" else "[#101 vless]\n" if pick == "pick100" else "")
+        + "no connection"
+    )
     assert row.province == "تهران"
     assert row.operators == [OPERATORS[0], OPERATORS[2]]
