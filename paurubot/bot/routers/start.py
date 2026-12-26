@@ -71,6 +71,7 @@ async def home(
     key: str = "welcome",
     *,
     trial_used: bool = False,
+    effect: str | None = None,
     **params: Any,
 ) -> None:
     if menu_mode(cfg) != "reply":
@@ -92,9 +93,15 @@ async def home(
     markup = menu(t, cfg, staff, trial_used=trial_used)
     body_text = append_watermark(t(key, **params), str(cfg.get("partner_watermark") or ""))
     try:
-        sent = await message.answer(body_text, reply_markup=markup)
+        sent = await message.answer(body_text, reply_markup=markup, message_effect_id=effect)
     except TelegramBadRequest:
-        sent = await message.answer(body_text, reply_markup=markup, parse_mode=None)
+        if effect:
+            try:
+                sent = await message.answer(body_text, reply_markup=markup)
+            except TelegramBadRequest:
+                sent = await message.answer(body_text, reply_markup=markup, parse_mode=None)
+        else:
+            sent = await message.answer(body_text, reply_markup=markup, parse_mode=None)
     # Only the plain menu is replaced. One that carries an outcome ("payment received", "added to
     # your account") stays in the chat, or the next menu would take the customer's record (AUD-7).
     if cfg.get("menu_cleanup") and message.chat.type == "private" and key == "welcome":
@@ -127,21 +134,37 @@ async def replace_home(chat_id: int, sent: Message) -> None:
             pass
 
 
-async def send_start_media(message: Message, cfg: dict[str, Any]) -> None:
+async def send_start_media(message: Message, cfg: dict[str, Any]) -> bool:
     """A sticker, GIF or picture before the welcome text (BOT-11)."""
     media = cfg.get("start_media") or {}
     file_id = str(media.get("file_id") or "")
-    if not file_id:
-        return
     try:
+        if media.get("type") in ("emoji", "custom_emoji"):
+            from paurubot.bot.welcome import send_emoji
+
+            await send_emoji(message, media)
+            return True
+        if not file_id:
+            return False
         if media.get("type") == "sticker":
             await message.answer_sticker(file_id)
         elif media.get("type") == "animation":
             await message.answer_animation(file_id)
+        elif media.get("type") == "video":
+            await message.answer_video(file_id)
+        elif media.get("type") == "voice":
+            await message.answer_voice(file_id)
+        elif media.get("type") == "video_note":
+            await message.answer_video_note(file_id)
+        elif media.get("type") == "audio":
+            await message.answer_audio(file_id)
         elif media.get("type") == "photo":
             await message.answer_photo(file_id)
+        else:
+            return False
+        return True
     except Exception:  # an expired file id must never block /start
-        pass
+        return False
 
 
 @router.callback_query(Menu.filter())
@@ -320,8 +343,15 @@ async def start(
     if arg.startswith("pay_failed_"):
         await home(message, t, cfg, staff, "payment_return_failed")
         return
-    await send_start_media(message, cfg)
-    await home(message, t, cfg, staff, trial_used=bool(data.get("trial_used")))
+    from paurubot.bot.welcome import EFFECTS, react
+
+    decorate = message.chat.type == "private" and cfg.get("start_decorations", True)
+    if decorate:
+        await react(message, cfg.get("start_reaction", ""), big=cfg.get("start_big_reaction", True))
+    if cfg.get("start_media_enabled", True):
+        await send_start_media(message, cfg)
+    effect = EFFECTS.get(cfg.get("start_effect", "")) if decorate else None
+    await home(message, t, cfg, staff, trial_used=bool(data.get("trial_used")), effect=effect)
     if welcome_gift:
         await message.answer(t("start_gift", amount=money(welcome_gift)))
     if arg.startswith("app_") and message.from_user and message.chat.type == "private":

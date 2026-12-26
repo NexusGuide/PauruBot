@@ -301,6 +301,13 @@ export function BotMenu() {
   const [cacheChat, setCacheChat] = useState<number | null>(null);
   const [persistent, setPersistent] = useState(false);
   const [restartRow, setRestartRow] = useState(false);
+  const [decorations, setDecorations] = useState(true);
+  const [bigReaction, setBigReaction] = useState(true);
+  const [mediaEnabled, setMediaEnabled] = useState(true);
+  const [reaction, setReaction] = useState("");
+  const [effect, setEffect] = useState("");
+  const [restartRow, setRestartRow] = useState(false);
+  const [persistent, setPersistent] = useState(false);
   const [menuMode, setMenuMode] = useState("reply");
   const [busy, run] = useAction();
   const writable = can("settings.write");
@@ -316,11 +323,24 @@ export function BotMenu() {
     setGuides((values.connection_guides as Guide[]) ?? []);
     setPersistent(Boolean(values.menu_persistent));
     setRestartRow(Boolean(values.menu_restart_row));
+    setDecorations(values.start_decorations !== false);
+    setBigReaction(values.start_big_reaction !== false);
+    setMediaEnabled(values.start_media_enabled !== false);
+    setReaction(String(values.start_reaction ?? ""));
+    setEffect(String(values.start_effect ?? ""));
+    setRestartRow(Boolean(values.keyboard_restart));
+    setPersistent(Boolean(values.keyboard_persistent));
     setMenuMode((values.menu_mode as string) || "reply");
   }, [data, values]);
 
   const dirty = useMemo(() => {
     if (!data) return false;
+    if (decorations !== (values.start_decorations !== false)) return true;
+    if (bigReaction !== (values.start_big_reaction !== false)) return true;
+    if (mediaEnabled !== (values.start_media_enabled !== false)) return true;
+    if (reaction !== (values.start_reaction ?? "") || effect !== (values.start_effect ?? "") ||
+      restartRow !== Boolean(values.keyboard_restart) ||
+      persistent !== Boolean(values.keyboard_persistent)) return true;
     const savedLayout = (values.menu_layout as Layout | undefined);
     const baseLayout = savedLayout && savedLayout.length ? savedLayout : DEFAULT_LAYOUT;
     const baseHelp = ((values.help_items as HelpItem[]) ?? []).map((h) => ({ title: h.title, text: h.text ?? "", url: h.url ?? "" }));
@@ -369,6 +389,13 @@ export function BotMenu() {
               menu_mode: menuMode,
               menu_persistent: persistent,
               menu_restart_row: restartRow,
+              start_decorations: decorations,
+              start_big_reaction: bigReaction,
+              start_media_enabled: mediaEnabled,
+              start_reaction: reaction,
+              start_effect: effect,
+              keyboard_restart: restartRow,
+              keyboard_persistent: persistent,
             },
           },
         }),
@@ -420,6 +447,28 @@ export function BotMenu() {
                   checked={persistent} onChange={setPersistent} disabled={!writable} />
                 <Toggle label={t("setting_menu_restart_row")} checked={restartRow}
                   onChange={setRestartRow} disabled={!writable} />
+              </div>
+              <div className="mb-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <label><input type="checkbox" checked={decorations} disabled={!writable}
+                  onChange={e => setDecorations(e.target.checked)} /> {t("setting_start_decorations")}</label>
+                <label><input type="checkbox" checked={bigReaction} disabled={!writable}
+                  onChange={e => setBigReaction(e.target.checked)} /> {t("setting_start_big_reaction")}</label>
+                <label><input type="checkbox" checked={mediaEnabled} disabled={!writable}
+                  onChange={e => setMediaEnabled(e.target.checked)} /> {t("setting_start_media_enabled")}</label>
+                {(["reaction", "effect"] as const).map(kind => (
+                  <Field key={kind} label={t("setting_start_" + kind)}>
+                    {id => <Select id={id} disabled={!writable} value={kind === "reaction" ? reaction : effect}
+                      onChange={e => (kind === "reaction" ? setReaction : setEffect)(e.target.value)}>
+                      <option value="">{t("welcome_off")}</option>
+                      {["🔥","👍","👎","❤️","🎉","💩",...(kind === "reaction" ? ["😍","👏","😁","🤩","💯","⚡"] : [])]
+                        .map(value => <option key={value} value={value}>{value}</option>)}
+                    </Select>}
+                  </Field>
+                ))}
+                <label><input type="checkbox" checked={restartRow} disabled={!writable}
+                  onChange={e => setRestartRow(e.target.checked)} /> {t("setting_keyboard_restart")}</label>
+                <label><input type="checkbox" checked={persistent} disabled={!writable}
+                  onChange={e => setPersistent(e.target.checked)} /> {t("setting_keyboard_persistent")}</label>
               </div>
               <LayoutEditor layout={layout} styles={styles} onLayout={setLayout} onStyles={setStyles} />
             </Section>

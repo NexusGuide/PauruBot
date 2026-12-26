@@ -1998,6 +1998,39 @@ def _look_kb(t: Texts, cfg: dict[str, Any]) -> InlineKeyboardMarkup:
     kb.button(text=t("adm_look_banner_set"), callback_data=Admin(section="look", action="banner_set"))
     kb.button(text=t("adm_look_banner_clear"), callback_data=Admin(section="look", action="banner_clear"))
     kb.button(text=t("section_picker"), callback_data=Admin(section="decor"))
+    for target in ("start", "banner"):
+        if cfg.get("start_media" if target == "start" else "buy_banner_file_id"):
+            kb.button(
+                text=t(f"preview_{target}"), callback_data=Admin(section="look", action=f"{target}_preview")
+            )
+    kb.button(
+        text=t("choose_reaction") + " · " + (cfg.get("start_reaction") or t("adm_off")),
+        callback_data=Admin(section="look", action="pick_reaction"),
+    )
+    kb.button(
+        text=t("choose_effect") + " · " + (cfg.get("start_effect") or t("adm_off")),
+        callback_data=Admin(section="look", action="pick_effect"),
+    )
+    kb.button(
+        text=t("toggle_start_decorations")
+        + " · "
+        + t("adm_on" if cfg.get("start_decorations", True) else "adm_off"),
+        callback_data=Admin(section="look", action="toggle_start_decorations"),
+    )
+    kb.button(
+        text=t("toggle_start_big_reaction")
+        + " · "
+        + t("adm_on" if cfg.get("start_big_reaction", True) else "adm_off"),
+        callback_data=Admin(section="look", action="toggle_start_big_reaction"),
+    )
+    kb.button(
+        text=t("toggle_start_media_enabled")
+        + " · "
+        + t("adm_on" if cfg.get("start_media_enabled", True) else "adm_off"),
+        callback_data=Admin(section="look", action="toggle_start_media_enabled"),
+    )
+    if cfg.get("start_effect") and cfg.get("start_decorations", True):
+        kb.button(text=t("try_effect"), callback_data=Admin(section="look", action="try_effect"))
     kb.button(text=t("adm_look_menu"), callback_data=Admin(section="look", action="menu"))
     kb.button(text=t("btn_back"), callback_data=Admin(section="home"))
     kb.adjust(1, 2, 1, 2, 2, 1, 1)
@@ -2035,6 +2068,86 @@ async def look(
 ) -> None:
     cfg = await shop_settings.load(session, shop.id, fresh=True)
     action = callback_data.action
+    from paurubot.bot.welcome import EFFECTS, REACTIONS
+
+    choices = {"reaction": ("", *REACTIONS), "effect": ("", *EFFECTS)}
+    for kind, options in choices.items():
+        key = "start_" + kind
+        if action == "pick_" + kind:
+            kb = InlineKeyboardBuilder()
+            for index, emoji in enumerate(options):
+                mark = "✓ " if cfg.get(key, "") == emoji else ""
+                kb.button(
+                    text=mark + (emoji or t("adm_off")),
+                    callback_data=Admin(section="look", action="set_" + kind, id=index),
+                )
+            kb.button(text=t("btn_back"), callback_data=Admin(section="look"))
+            kb.adjust(1, *([3] * ((len(options) - 1) // 3)), 1)
+            await call.answer()
+            await show(call, t(f"choose_{kind}"), kb.as_markup())
+            return
+        if action == "set_" + kind:
+            if not 0 <= callback_data.id < len(options):
+                await call.answer(t("preview_stale"), show_alert=True)
+                return
+            await _save_look(session, shop, staff, {key: options[callback_data.id]})
+            cfg = await shop_settings.load(session, shop.id, fresh=True)
+            break
+    if action == "try_effect":
+        effect = EFFECTS.get(cfg.get("start_effect", ""))
+        if not (
+            effect
+            and cfg.get("start_decorations", True)
+            and isinstance(call.message, Message)
+            and call.message.chat.type == "private"
+        ):
+            await call.answer(t("preview_stale"), show_alert=True)
+            return
+        await call.answer()
+        try:
+            await call.message.answer(t("try_effect"), message_effect_id=effect)
+        except Exception:
+            await call.message.answer(t("try_failed"))
+        return
+    if action in ("start_preview", "banner_preview") and isinstance(call.message, Message):
+        from paurubot.bot.routers.start import send_start_media
+
+        await call.answer()
+        preview = (
+            cfg
+            if action == "start_preview"
+            else {"start_media": {"type": "photo", "file_id": cfg.get("buy_banner_file_id")}}
+        )
+        if not await send_start_media(call.message, preview):
+            await call.message.answer(t("preview_failed"))
+        return
+    if action in ("start_clear", "banner_clear"):
+        import secrets
+
+        token = secrets.randbits(31) + 1
+        await state.clear()
+        await state.update_data(
+            clear_media=[
+                action,
+                token,
+                cfg.get("start_media" if action == "start_clear" else "buy_banner_file_id"),
+            ]
+        )
+        kb = InlineKeyboardBuilder()
+        kb.button(text=t("btn_confirm"), callback_data=Admin(section="look", action=action + "_ok", id=token))
+        kb.button(text=t("btn_back"), callback_data=Admin(section="look", action="cancel_delete"))
+        await call.answer()
+        await show(call, t(f"confirm_{action}"), kb.as_markup())
+        return
+    if action == "cancel_delete":
+        await state.clear()
+    if action in ("start_clear_ok", "banner_clear_ok"):
+        action = action.removesuffix("_ok")
+        current = cfg.get("start_media" if action == "start_clear" else "buy_banner_file_id")
+        if (await state.get_data()).get("clear_media") != [action, callback_data.id, current]:
+            await call.answer(t("preview_stale"), show_alert=True)
+            return
+        await state.clear()
     asks = {
         "emoji_add": AdminStates.premium_emoji,
         "start_set": AdminStates.start_media,
@@ -2047,6 +2160,12 @@ async def look(
             await call.message.answer(t(f"adm_look_ask_{action}"), reply_markup=keyboards.cancel(t))
         return
     changes: dict[str, Any] = {}
+    if action == "toggle_start_decorations":
+        changes["start_decorations"] = not cfg.get("start_decorations", True)
+    if action == "toggle_start_big_reaction":
+        changes["start_big_reaction"] = not cfg.get("start_big_reaction", True)
+    if action == "toggle_start_media_enabled":
+        changes["start_media_enabled"] = not cfg.get("start_media_enabled", True)
     if action == "emoji_toggle":
         changes["premium_emoji_enabled"] = not cfg.get("premium_emoji_enabled")
     elif action == "emoji_clear":
@@ -2107,13 +2226,23 @@ async def start_media_set(
     cfg: dict[str, Any],
     state: FSMContext,
 ) -> None:
-    media: dict[str, str] | None = None
-    if message.sticker:
+    from paurubot.bot.welcome import emoji_media
+
+    media = emoji_media(message)
+    if message.sticker and media is None:
         media = {"type": "sticker", "file_id": message.sticker.file_id}
     elif message.animation:
         media = {"type": "animation", "file_id": message.animation.file_id}
     elif message.photo:
         media = {"type": "photo", "file_id": message.photo[-1].file_id}
+    elif message.video:
+        media = {"type": "video", "file_id": message.video.file_id}
+    elif message.voice:
+        media = {"type": "voice", "file_id": message.voice.file_id}
+    elif message.video_note:
+        media = {"type": "video_note", "file_id": message.video_note.file_id}
+    elif message.audio:
+        media = {"type": "audio", "file_id": message.audio.file_id}
     if media is None:
         await message.answer(t("adm_look_media_expected"))
         return

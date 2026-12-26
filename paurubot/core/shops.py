@@ -42,4 +42,8 @@ async def create_shop(
     from paurubot.ledger.accounts import ensure_system_accounts
 
     await ensure_system_accounts(session, shop.id)
+    from paurubot.db.models import ShopSetting
+
+    session.add(ShopSetting(shop_id=shop.id, key="start_reaction", value="🔥"))
+    await session.flush()
     return shop
