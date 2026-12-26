@@ -190,6 +190,7 @@ async def ask_service_dispute(
 
 
 @router.callback_query(FoximaStates.region, FoximaCb.filter(F.action.startswith("region")))
+@router.callback_query(FoximaStates.configs, FoximaCb.filter(F.action == "backNetworks"))
 @router.callback_query(FoximaStates.networks, FoximaCb.filter(F.action.startswith("network")))
 async def outage_selection(call: CallbackQuery, callback_data: FoximaCb, state: FSMContext, t: Texts) -> None:
     data = await state.get_data()
@@ -207,6 +208,8 @@ async def outage_selection(call: CallbackQuery, callback_data: FoximaCb, state: 
         if action not in regions and action != "region99":
             return
         await state.update_data(province=regions.get(action))
+        await state.set_state(FoximaStates.networks)
+    elif action == "backNetworks":
         await state.set_state(FoximaStates.networks)
     elif action == "networkDone":
         await call.message.edit_text(t("fx_dispute_prompt"))
@@ -311,6 +314,7 @@ async def outage_configs(
         kb.button(text="◀", callback_data=FoximaCb(action="pickPrev", id=callback_data.id))
     if (page + 1) * 10 < len(labels):
         kb.button(text="▶", callback_data=FoximaCb(action="pickNext", id=callback_data.id))
+    kb.button(text=t("outage_back"), callback_data=FoximaCb(action="backNetworks", id=callback_data.id))
     kb.button(text=t("outage_skip"), callback_data=FoximaCb(action="pickSkip", id=callback_data.id))
     kb.adjust(2)
     await call.message.edit_text(

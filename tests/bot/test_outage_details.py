@@ -38,6 +38,8 @@ async def test_outage_flow(session, env, monkeypatch, pick):  # type: ignore[no-
     await send(callback_update(uid, FoximaCb(action="dispute", id=svc.id).pack()))
     prompt = (await ctx.get_data())["prompt"]
     end = ["configs", "pick99", pick] if pick != "networkDone" else [pick]
+    if pick == "pickSkip":
+        end = ["configs", "backNetworks", "configs", "pickSkip"]
     if pick == "pick100":
         end = ["configs", "pick100"] + ["pickNext"] * 10 + ["pick0", "pick100"]
     for action in ("region7", "network0", "network1", "network2", "network1", *end):
