@@ -157,7 +157,7 @@ Each shop's settings, changed in the admin panel under Settings (appearance ones
 | `ticket_reopen_days` | int | 0 | Reopen on customer reply within days (0 off, maximum 90) |
 | `ticket_window_minutes` | int | 10 | Message window in minutes (1–1440) |
 | `ticket_files_enabled` | bool | true | Allow customer attachments |
-| `ticket_file_mb` | int | 4 | Customer attachment size (1–4 MiB) |
+| `ticket_file_mb` | int | 4 | Customer attachments (1–20 MiB in Telegram, web capped at 4) |
 | `ticket_auto_close_days` | int | 0 | Auto-close answered tickets. When you answered a ticket and the customer wrote nothing for this many days, it closes by itself. A ticket where the customer waits on you never closes by itself. 0 turns it off (0–365 days) |
 | `ticket_reminder_minutes` | int | 0 | Unanswered ticket reminder (minutes). Remind staff about open customer tickets waiting longer than this many minutes (0 disables) |
 | `ticket_single_alert` | bool | false | One alert per open ticket. Avoid repeated staff DMs on consecutive customer messages until staff replies |

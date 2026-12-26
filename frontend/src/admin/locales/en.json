@@ -6,7 +6,7 @@
   "setting_ticket_message_limit": "Messages per customer per window (0 off, up to 100)",
   "setting_ticket_window_minutes": "Message window in minutes (1–1440)",
   "setting_ticket_files_enabled": "Allow customer attachments",
-  "setting_ticket_file_mb": "Customer attachment size (1–4 MiB)",
+  "setting_ticket_file_mb": "Customer attachments (1–20 MiB in Telegram, web capped at 4)",
   "err_ticket_rule_invalid": "Ticket rule is out of range.",
   "account": "My account",
   "account_audience_hint": "Who sees and buys this plan. 'Admin accounts for resellers only' in Settings still applies to every plan.",

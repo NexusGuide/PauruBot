@@ -6,7 +6,7 @@
   "setting_ticket_message_limit": "سقف پیام هر مشتری در بازه (۰ خاموش، تا ۱۰۰)",
   "setting_ticket_window_minutes": "بازه شمارش پیام به دقیقه (۱ تا ۱۴۴۰)",
   "setting_ticket_files_enabled": "اجازه پیوست برای مشتری",
-  "setting_ticket_file_mb": "حداکثر حجم پیوست مشتری (۱ تا ۴ مگابایت)",
+  "setting_ticket_file_mb": "پیوست مشتری در تلگرام (۱ تا ۲۰ مگابایت، سقف وب ۴)",
   "err_ticket_rule_invalid": "مقدار خارج از محدوده مجاز تیکت است.",
   "account": "حساب من",
   "account_audience_hint": "چه کسانی این پلن را ببینند و بخرند. «اکانت ادمین فقط برای نماینده‌ها» در تنظیمات همچنان برای همه‌ی پلن‌ها اعمال می‌شود.",

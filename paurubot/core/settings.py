@@ -619,7 +619,7 @@ def _check(key: str, value: Any) -> None:
         "ticket_message_limit": (0, 100),
         "ticket_reopen_days": (0, 90),
         "ticket_window_minutes": (1, 1440),
-        "ticket_file_mb": (1, 4),
+        "ticket_file_mb": (1, 20),
     }
     if key in bounds and not bounds[key][0] <= value <= bounds[key][1]:
         raise SettingError("ticket_rule_invalid")

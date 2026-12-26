@@ -28,7 +28,11 @@ async def test_ticket_controls(session: Any) -> None:
     with pytest.raises(tickets.TicketError, match="ticket_file_too_large"):
         await tickets.check_submission(session, person, {"ticket_file_mb": 1}, size=1048577)
     with pytest.raises(settings.SettingError):
-        settings._check("ticket_file_mb", 5)
+        settings._check("ticket_file_mb", 21)
+    settings._check("ticket_file_mb", 20)
+    await tickets.check_submission(session, person, {"ticket_file_mb": 20}, size=20 * 1024**2)
+    with pytest.raises(tickets.TicketError, match="ticket_file_too_large"):
+        await tickets.check_submission(session, person, {"ticket_file_mb": 20}, size=20 * 1024**2 + 1)
 
 
 async def test_reopen_window(session: Any) -> None:
