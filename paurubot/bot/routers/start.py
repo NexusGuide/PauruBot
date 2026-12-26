@@ -304,9 +304,11 @@ async def start(
         return
     from paurubot.bot.welcome import EFFECTS, react
 
-    await react(message, cfg.get("start_reaction", ""))
+    decorate = message.chat.type == "private" and cfg.get("start_decorations", True)
+    if decorate:
+        await react(message, cfg.get("start_reaction", ""))
     await send_start_media(message, cfg)
-    effect = EFFECTS.get(cfg.get("start_effect", "")) if message.chat.type == "private" else None
+    effect = EFFECTS.get(cfg.get("start_effect", "")) if decorate else None
     await home(message, t, cfg, staff, trial_used=bool(data.get("trial_used")), effect=effect)
     if welcome_gift:
         await message.answer(t("start_gift", amount=money(welcome_gift)))

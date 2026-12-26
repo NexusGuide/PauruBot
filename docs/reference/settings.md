@@ -195,6 +195,7 @@ Each shop's settings, changed in the admin panel under Settings (appearance ones
 | `buy_banner_file_id` | str | "" | — |
 | `menu_mode` | str | "reply" | — |
 | `start_reaction` | str | "" | Start reaction |
+| `start_decorations` | bool | true | Start reactions and effects |
 | `start_effect` | str | "" | Welcome effect |
 | `keyboard_restart` | bool | false | Show a restart row on the reply keyboard |
 | `keyboard_persistent` | bool | false | Keep keyboard open |

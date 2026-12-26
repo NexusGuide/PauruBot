@@ -1253,6 +1253,7 @@
   "menu_editor_hint": "Drag buttons around, or tap one to move it, colour it or give it an emoji. Buy and Services always stay.",
   "menu_layout": "Main menu layout",
   "setting_start_reaction": "Start reaction",
+  "setting_start_decorations": "Start reactions and effects",
   "setting_start_effect": "Welcome effect",
   "setting_keyboard_restart": "Show a restart row on the reply keyboard",
   "setting_keyboard_persistent": "Keep keyboard open",

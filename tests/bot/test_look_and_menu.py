@@ -485,3 +485,27 @@ async def test_pick_effect(session, env) -> None:  # type: ignore[no-untyped-def
     for i, expected in [(-1, "🔥"), (0, "")]:
         await send(callback_update(OWNER, Admin(section="look", action="set_effect", id=i).pack()))
         assert (await shop_settings.load(session, env["shop"].id, fresh=True))["start_effect"] == expected
+
+
+async def test_start_decorations(session, env) -> None:  # type: ignore[no-untyped-def]
+    from aiogram.methods import SetMessageReaction
+
+    send, fake = env["send"], env["fake"]
+    await send(message_update(OWNER, "/start"))
+    await shop_settings.set_many(
+        session,
+        env["shop"].id,
+        {
+            "start_reaction": "🔥",
+            "start_effect": "🎉",
+            "start_media": {"type": "sticker", "file_id": "stored"},
+        },
+    )
+    await session.commit()
+    await send(callback_update(OWNER, Admin(section="look", action="toggle_start_decorations").pack()))
+    cfg = await shop_settings.load(session, env["shop"].id, fresh=True)
+    assert cfg["start_decorations"] is False and cfg["start_reaction"] == "🔥"
+    fake.reset()
+    await send(message_update(UID, "/start"))
+    assert not any(isinstance(item, SetMessageReaction) for item in fake.calls)
+    assert fake.last(SendMessage).message_effect_id is None

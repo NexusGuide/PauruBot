@@ -1003,6 +1003,7 @@
   "adm_media_animation": "GIF",
   "choose_reaction": "Start reaction",
   "choose_effect": "Welcome effect",
+  "toggle_start_decorations": "Start reactions and effects",
   "adm_media_photo": "photo",
   "adm_menu_reply": "keyboard",
   "adm_menu_inline": "glass buttons",

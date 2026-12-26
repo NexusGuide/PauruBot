@@ -1253,6 +1253,7 @@
   "menu_editor_hint": "دکمه‌ها رو بکشید و جابه‌جا کنید، یا روی یه دکمه بزنید تا جاش، رنگش و ایموجیش رو تغییر بدید. «خرید» و «سرویس‌ها» همیشه می‌مونن.",
   "menu_layout": "چیدمان منوی اصلی",
   "setting_start_reaction": "واکنش به استارت",
+  "setting_start_decorations": "واکنش و افکت شروع",
   "setting_start_effect": "افکت خوشامدگویی",
   "setting_keyboard_restart": "ردیف شروع مجدد در کیبورد",
   "setting_keyboard_persistent": "کیبورد همیشه باز",
