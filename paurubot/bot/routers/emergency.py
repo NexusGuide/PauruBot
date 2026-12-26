@@ -286,3 +286,14 @@ async def erecheck(
     )
     result = await lifecycle.reconcile_purchase(session, oid)
     await message.answer(t("rescue_outcome", oid=oid, result=result))
+
+
+@router.message(Command("estats"), StaffOnly("services.write"))
+async def estats(message: Message, session: AsyncSession, t: Texts, shop: Shop, staff: StaffIdentity) -> None:
+    if not manager(staff):
+        return
+    rows = await emergency.today(session, shop.id)
+    await message.answer(
+        "\n".join(t("rescue_stats", state=state, count=n, amount=a) for state, n, a in rows)
+        or t("emergency_empty")
+    )

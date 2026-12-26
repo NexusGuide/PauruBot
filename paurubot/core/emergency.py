@@ -234,3 +234,14 @@ async def uncertain(db: AsyncSession, shop_id: int, after: int = 0) -> list[Orde
             .limit(11)
         )
     )
+
+
+async def today(db: AsyncSession, shop_id: int) -> list[tuple[str, int, int]]:
+    midnight = utcnow().astimezone(get_settings().tz).replace(hour=0, minute=0, second=0, microsecond=0)
+    rows = await db.execute(
+        select(Order.status, func.count(Order.id), func.sum(Order.amount))
+        .where(Order.shop_id == shop_id, Order.source == "emergency", Order.paid_at >= midnight)
+        .group_by(Order.status)
+        .order_by(Order.status)
+    )
+    return [(status.value, int(count), int(amount or 0)) for status, count, amount in rows]

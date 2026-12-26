@@ -55,6 +55,8 @@ async def test_claim(session):
     assert not await emergency.approve(session, shop.id, s.id, receipt[0])
     result = await emergency.claim(*args, confirmed=50)
     assert result and result.amount == 50
+    assert await emergency.today(session, shop.id) == [("paid", 1, 50)]
+    assert not await emergency.today(session, shop.id + 1)
     assert not await emergency.claim(*args, confirmed=50)
     assert result and result.params["origin_service"] == s.id
     assert not await emergency.claim(*args)
