@@ -8,7 +8,8 @@ from paurubot.audit.log import Actor, record
 from paurubot.bot.context import StaffIdentity
 from paurubot.bot.utils import StaffOnly
 from paurubot.core import emergency, settings
-from paurubot.db.models import Customer, Order, Shop, StaffRole
+from paurubot.db.base import utcnow
+from paurubot.db.models import Customer, Order, Service, ServiceStatus, Shop, StaffRole
 from paurubot.i18n import Texts
 
 router = Router(name="emergency")
@@ -109,3 +110,41 @@ async def approve(
             after={"telegram_id": message.from_user.id if message.from_user else None},
         )
     await message.answer(t("rescue_done" if ok else "emergency_unavailable"))
+
+
+@router.message(Command("einbox"), StaffOnly("services.write"))
+async def einbox(
+    message: Message,
+    command: CommandObject,
+    session: AsyncSession,
+    t: Texts,
+    shop: Shop,
+    staff: StaffIdentity,
+) -> None:
+    if not manager(staff):
+        return
+    after = number((command.args or "").strip())
+    r = Service.emergency_review
+    rows = list(
+        await session.scalars(
+            select(Service)
+            .where(
+                Service.shop_id == shop.id,
+                Service.id > after,
+                Service.status.in_([ServiceStatus.EXPIRED, ServiceStatus.LIMITED]),
+                r["state"].as_string() == "pending",
+                r["until"].as_integer() > int(utcnow().timestamp()),
+                r["snapshot"][0].as_integer() == Service.customer_id,
+            )
+            .order_by(Service.id)
+            .limit(11)
+        )
+    )
+    lines = []
+    for s in rows[:10]:
+        data = s.emergency_review or {}
+        cid, _, _, _, price, gb, hours = data["snapshot"]
+        lines.append(t("review_row", sid=s.id, cid=cid, price=price, gb=gb, hours=hours, token=data["token"]))
+    if len(rows) > 10:
+        lines.append(f"/einbox {rows[9].id}")
+    await message.answer("\n".join(lines) or t("emergency_empty"))
