@@ -66,6 +66,14 @@ jobs:
         run: ruff check paurubot tests && ruff format --check paurubot tests
       - name: types
         run: mypy paurubot
+      - name: Rust development runtime and PostgreSQL contracts
+        if: github.ref == 'refs/heads/dev' && matrix.python == '3.12'
+        env:
+          CARGO_PROFILE_DEV_DEBUG: "0"
+        run: |
+          rustup toolchain install 1.90.0 --profile minimal --component clippy,rustfmt
+          RUSTUP_TOOLCHAIN=1.90.0 bash scripts/check_rust.sh
+          echo 'PAURU_RUST_CORE=1' >> "$GITHUB_ENV"
       - name: security suite
         run: |
           set -o pipefail
