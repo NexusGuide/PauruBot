@@ -104,7 +104,11 @@ def days_left(expire_at: datetime | None, now: datetime | None = None) -> int | 
 
 def processing_key(params: dict[str, object] | None) -> tuple[str, dict[str, str]]:
     """Locale key (and its values) telling the customer what happens to a paid order next."""
+    if params and params.get("volume_only") and params.get("queued"):
+        return "renew_volume_wait", {}
     until = (params or {}).get("queued_until")
     if (params or {}).get("queued") and until:
-        return "renew_queued", {"date": jdate(datetime.fromisoformat(str(until)), with_time=True)}
+        return ("renew_fixed" if (params or {}).get("fixed_start") else "renew_queued"), {
+            "date": jdate(datetime.fromisoformat(str(until)), with_time=True)
+        }
     return "order_processing", {}

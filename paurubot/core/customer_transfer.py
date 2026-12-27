@@ -140,6 +140,19 @@ async def transfer_customer(session: AsyncSession, customer_id: int, target_shop
     for model in _CUSTOMER_ROWS:
         await session.execute(update(model).where(model.customer_id == customer.id).values(shop_id=target.id))
     customer.shop_id = target.id
+    # Point history stays with its originating shop.
+    from paurubot.db.models.growth import ClubEntry
+
+    customer.club_points = int(
+        await session.scalar(
+            select(ClubEntry.balance)
+            .where(ClubEntry.shop_id == target.id, ClubEntry.customer_id == customer.id)
+            .order_by(ClubEntry.id.desc())
+            .limit(1)
+        )
+        or 0
+    )
+    customer.bonus_spins = 0
     # Referrer IDs are shop-local; do not leave a cross-shop graph behind.
     customer.referrer_id = None
     await session.flush()

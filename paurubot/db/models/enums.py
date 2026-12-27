@@ -27,9 +27,11 @@ class PanelKind(enum.StrEnum):
     GUARD = "guard"
     HIDDIFY = "hiddify"
     WGDASHBOARD = "wgdashboard"
+    SUI = "sui"
     WGMATE = "wgmate"
     MIKROTIK = "mikrotik"
     IBSNG = "ibsng"
+    JOVADPANEL = "jovadpanel"
 
 
 class UsernameMethod(enum.StrEnum):
@@ -104,6 +106,7 @@ class PaymentPurpose(enum.StrEnum):
 
 
 class LedgerAccountKind(enum.StrEnum):
+    REFERRAL = "referral"
     WALLET = "wallet"
     REVENUE = "revenue"
     GATEWAY = "gateway"

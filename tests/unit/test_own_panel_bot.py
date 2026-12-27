@@ -169,6 +169,30 @@ async def test_disconnect_stops_the_bot_and_keeps_its_records(session, env) -> N
     assert child.id not in [s.id for s, _ in await resale.bots(session)]
 
 
+async def test_partner_bot_is_polled_like_any_other_child(session) -> None:  # type: ignore[no-untyped-def]
+    """A partner bot has neither reseller_profile_id nor own_account_id; it must still be served."""
+    from paurubot.db.models import Shop
+
+    parent = await factories.shop(session, "Main")
+    owner = await factories.customer(session, parent, telegram_id=72001)
+    child = Shop(
+        parent_id=parent.id,
+        title="Partner",
+        bot_token_enc=encrypt("bot-token", "720002:AAH-partner-bot-token-for-tests-only-x"),
+        bot_user_id=720002,
+        bot_username="partner_bot",
+        own_mode="partner_panels",
+        own_owner_customer_id=owner.id,
+        status=ShopStatus.ACTIVE,
+    )
+    session.add(child)
+    await session.commit()
+    assert child.id in [s.id for s, _ in await resale.bots(session)]
+    child.status = ShopStatus.SUSPENDED
+    await session.commit()
+    assert child.id not in [s.id for s, _ in await resale.bots(session)]
+
+
 async def test_own_bot_messages_go_through_its_own_bot(session, env, monkeypatch) -> None:  # type: ignore[no-untyped-def]
     child = await own_panel.connect(session, env["account"], TOKEN, verify=False)
     await session.commit()

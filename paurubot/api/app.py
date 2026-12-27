@@ -143,8 +143,10 @@ def create_app() -> FastAPI:
             return JSONResponse({"status": "not_ready"}, status_code=503)
         return JSONResponse({"status": "ready", "version": __version__})
 
+    from paurubot.api import install_brand
     from paurubot.api.routes import auth, setup
 
+    app.include_router(install_brand.router)
     app.include_router(setup.router)
     app.include_router(auth.router)
     from paurubot.api.routes import register_optional

@@ -75,6 +75,32 @@ async def card_sms(shop_id: int, request: Request, db: DB) -> dict[str, str]:
     if item.is_test:
         return {"status": "test"}
     result = await bank_sms.match(db, shop_id, item)
+    if result.outcome in {"unmatched", "ambiguous"}:
+        from sqlalchemy import select as _select
+
+        from paurubot.db.models.foxima import CardSmsDeposit
+
+        fingerprint = bank_sms.fingerprint(shop_id, item)
+        existing = await db.scalar(
+            _select(CardSmsDeposit.id).where(
+                CardSmsDeposit.shop_id == shop_id,
+                CardSmsDeposit.fingerprint == fingerprint,
+            )
+        )
+        if existing is None:
+            from sqlalchemy.exc import IntegrityError
+
+            row = CardSmsDeposit(
+                shop_id=shop_id,
+                fingerprint=fingerprint,
+                amount_rial=int(result.deposit.amount_rial) if result.deposit else 0,
+                text=bank_sms.normalize(item.text)[:500],
+            )
+            try:
+                async with db.begin_nested():
+                    db.add(row)
+            except IntegrityError:
+                db.expunge(row)  # a concurrent forwarder stored the same SMS first
     if result.outcome in REPORTED:
         await queue.enqueue(
             db,

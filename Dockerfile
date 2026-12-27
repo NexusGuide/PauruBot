@@ -35,8 +35,9 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/* \
     && useradd --system --uid 10001 --home /app paurubot
 WORKDIR /app
-COPY --from=python-deps /wheels /wheels
-RUN pip install --no-index --find-links=/wheels /wheels/* && rm -rf /wheels
+# Mount build artifacts so compressed wheels never enter a runtime layer.
+RUN --mount=type=bind,from=python-deps,source=/wheels,target=/wheels \
+    pip install --no-compile --no-index --find-links=/wheels /wheels/*
 COPY --chown=paurubot:paurubot pyproject.toml alembic.ini README.md ./
 COPY --chown=paurubot:paurubot migrations ./migrations
 COPY --chown=paurubot:paurubot paurubot ./paurubot

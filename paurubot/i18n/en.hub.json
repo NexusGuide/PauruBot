@@ -1,4 +1,6 @@
 {
+  "adm_feat_cardpay_enabled": "CardPay",
+  "adm_feat_bbc_enabled": "BezanBeCard",
   "adm_hub_features": "⚙️ Feature status",
   "adm_hub_users": "👥 User lists",
   "adm_hub_stats": "📊 Period stats",
@@ -52,6 +54,7 @@
   "adm_feat_zarinpal_enabled": "Zarinpal",
   "adm_feat_nowpayments_enabled": "NowPayments",
   "adm_feat_plisio_enabled": "Plisio",
+  "adm_feat_zibal_enabled": "Zibal",
   "adm_feat_aqayepardakht_enabled": "Aqayepardakht",
   "adm_feat_tetra98_enabled": "Tetra98",
   "adm_feat_variza_enabled": "Variza",

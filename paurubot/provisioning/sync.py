@@ -67,7 +67,24 @@ async def evaluate_alerts(
         # A renewal was already paid for; it runs now instead of at the planned end date (SVC-02).
         return []
     if await orders.has_queued(session, service.id):
+        await orders.refresh_expiry_jobs(session, service)
+        if service.status == ServiceStatus.LIMITED or (
+            bool(getattr(service, "data_limit", 0)) and service.used_bytes >= service.data_limit
+        ):
+            await orders.release_volume(session, service.id)
         return []
+
+    if (
+        lapsed_now
+        and previous == ServiceStatus.ACTIVE
+        and cfg.get("emergency_enabled")
+        and cfg.get("emergency_auto")
+    ):
+        from paurubot.core import emergency
+
+        await session.flush()
+        await emergency.claim(session, service.shop_id, service.customer_id, service.id, automatic=True)
+        sent.pop("emergency_consent", None)
 
     def once(kind: str, marker: str, payload: dict[str, object]) -> None:
         if sent.get(kind) == marker:
@@ -78,6 +95,10 @@ async def evaluate_alerts(
         jobs.append(payload)
 
     if service.status == ServiceStatus.ACTIVE:
+        online = getattr(service, "online_at", None)
+        if sent.get("_waiting_connection") and (service.used_bytes or online):
+            sent.pop("_waiting_connection")
+            once("connected", "1", {})
         if service.data_limit:
             remaining = max(0, service.data_limit - service.used_bytes)
             if alert_policy.is_low_volume(
@@ -95,10 +116,10 @@ async def evaluate_alerts(
                 total_seconds=alert_policy.service_period_seconds(service),
                 warn_time_pct=alert_policy.warn_time_percent(cfg),
             ):
-                once("expiring", period, {"days": max(1, int(seconds // 86400) + 1)})
+                once("expiring", period, {"days": max(1, math.ceil(seconds / 86400))})
         nudge = int(cfg.get("first_use_nudge_hours") or 0)
         created = getattr(service, "created_at", None)
-        if nudge > 0 and not service.used_bytes and created is not None:
+        if nudge > 0 and not service.used_bytes and not online and created is not None:
             # Bought but never connected: one nudge with the connection guide (settings › reminders).
             age = (datetime.now(UTC) - created).total_seconds()
             if nudge * 3600 <= age <= nudge * 3600 + 7 * 86400:
@@ -423,7 +444,7 @@ async def _cleanup_one(session: AsyncSession, shop_id: int, service_id: int, rul
     if service is None:
         return False
     # Decide again on the locked, current row: it may have been renewed since the page was read.
-    if not rule.deletable(service):
+    if (service.pause_state or {}).get("until") or not rule.deletable(service):
         await session.commit()
         return False
     await delete_service(session, service, "expired")
@@ -484,6 +505,28 @@ async def _each_under_lease(
     return done
 
 
+async def _delete_trial_one(session: AsyncSession, shop_id: int, service_id: int, rule: CleanupRule) -> bool:
+    """Delete a trial service that is older than the shop's test-cleanup window."""
+    service = await _locked_lapsed(session, shop_id, service_id)
+    if service is None or not service.is_trial or service.created_at is None:
+        await session.commit()
+        return False
+    if service.created_at > rule.cutoff:
+        await session.commit()
+        return False
+    await delete_service(session, service, "trial_cleanup")
+    await queue.enqueue(
+        session,
+        "notify",
+        "service_alert",
+        {"service_id": service.id, "alert": "deleted"},
+        shop_id=shop_id,
+        dedupe_key=f"alert:{service.id}:deleted",
+    )
+    await session.commit()
+    return True
+
+
 async def cleanup_expired(session: AsyncSession, shop_id: int) -> int:
     """Delete services that stayed expired or exhausted longer than the shop allows.
 
@@ -494,8 +537,29 @@ async def cleanup_expired(session: AsyncSession, shop_id: int) -> int:
     """
     cfg = await shop_settings.load(session, shop_id)
     days = int(cfg.get("delete_expired_after_days") or 0)
-    if days <= 0:
+    trial_days = int(cfg.get("test_cleanup_days") or 0)
+    if days <= 0 and trial_days <= 0:
         return 0
+    deleted = 0
+    if trial_days > 0:
+        trial_rule = CleanupRule(utcnow(), trial_days, 0)
+        trials = list(
+            await session.scalars(
+                select(Service.id)
+                .where(
+                    Service.shop_id == shop_id,
+                    Service.is_trial.is_(True),
+                    Service.status != ServiceStatus.DELETED,
+                    Service.created_at <= trial_rule.cutoff,
+                )
+                .order_by(Service.id)
+                .limit(CLEANUP_BATCH)
+            )
+        )
+        await session.commit()
+        deleted += await _each_under_lease(session, shop_id, trials, trial_rule, _delete_trial_one)
+    if days <= 0:
+        return deleted
     rule = CleanupRule(utcnow(), days, max(0, min(30, int(cfg.get("delete_warn_days") or 0))))
     if rule.warn_days:
         soon = rule.now + timedelta(days=rule.warn_days)
@@ -523,4 +587,4 @@ async def cleanup_expired(session: AsyncSession, shop_id: int) -> int:
         stale = stale.where(Service.is_trial.is_(True) | warned_enough)
     service_ids = list(await session.scalars(stale.order_by(Service.id).limit(CLEANUP_BATCH)))
     await session.commit()
-    return await _each_under_lease(session, shop_id, service_ids, rule, _cleanup_one)
+    return deleted + await _each_under_lease(session, shop_id, service_ids, rule, _cleanup_one)

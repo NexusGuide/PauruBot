@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import timedelta
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -22,6 +23,7 @@ from paurubot.api.admin_common import (
 from paurubot.api.confirmations import ConfirmFields, challenge, guard
 from paurubot.api.deps import DB, StaffContext, require
 from paurubot.audit.log import record
+from paurubot.db.base import utcnow
 from paurubot.db.models import (
     AccountPlan,
     Order,
@@ -280,6 +282,39 @@ async def list_payments(
     return {"items": items, "total": total}
 
 
+async def receipt_matches(db: DB, source: Payment, minutes: int) -> list[dict[str, Any]]:
+    now = utcnow()
+    rows = await db.scalars(
+        select(Payment)
+        .where(
+            Payment.shop_id == source.shop_id,
+            Payment.id != source.id,
+            Payment.amount == source.amount,
+            Payment.currency == source.currency,
+            Payment.status.in_([PaymentStatus.PENDING, PaymentStatus.VERIFYING]),
+            Payment.created_at.between(now - timedelta(minutes=minutes), now),
+            (Payment.expires_at.is_(None) | (Payment.expires_at > now)),
+        )
+        .order_by(Payment.created_at.desc(), Payment.id.desc())
+        .limit(20)
+    )
+    return [
+        {"id": p.id, "customer": p.customer.staff_label, "created_at": p.created_at, "provider": p.provider}
+        for p in rows
+    ]
+
+
+@router.get("/payments/{payment_id}/matches")
+async def payment_matches(
+    payment_id: int,
+    ctx: Annotated[StaffContext, Depends(require("payments.read"))],
+    db: DB,
+    minutes: Annotated[int, Query(ge=1, le=1440)] = 120,
+) -> dict[str, Any]:
+    source = await owned(db, Payment, payment_id, ctx)
+    return {"items": await receipt_matches(db, source, minutes)}
+
+
 @router.get("/payments/{payment_id}/receipt")
 async def receipt_image(
     payment_id: int, ctx: Annotated[StaffContext, Depends(require("payments.read"))], db: DB
@@ -456,6 +491,9 @@ async def refund_order(
         db, order.shop_id, order.customer_id, order.amount, order_id=order.id, actor=f"staff:{ctx.staff.id}"
     )
     order.status = OrderStatus.REFUNDED
+    from paurubot.core.sale_points import reverse
+
+    await reverse(db, order)
     await record(
         db,
         shop_id=ctx.shop_id,
@@ -637,3 +675,52 @@ async def mark_delivered(
     )
     await db.commit()
     return {"order": plain(order, ORDER_FIELDS)}
+
+
+class ReceiptBatch(BaseModel):
+    ids: list[int] = Field(min_length=1, max_length=25)
+    hours: int = Field(ge=1, le=8760)
+    apply: bool = False
+
+
+def old_receipt(payment: Payment, hours: int) -> bool:
+    from datetime import datetime, timedelta
+
+    from paurubot.db.base import utcnow
+
+    if (
+        payment.provider != "card"
+        or payment.status != PaymentStatus.VERIFYING
+        or not payment.receipt_file_id
+        or payment.claim_token
+        or payment.lease_until
+        or payment.paid_at
+        or payment.fulfilled_at
+        or payment.provider_tx_id
+    ):
+        return False
+    try:
+        submitted = datetime.fromisoformat(str((payment.meta or {}).get("receipt_at")))
+        return submitted <= utcnow() - timedelta(hours=hours)
+    except (ValueError, TypeError):
+        return False
+
+
+@router.post("/payments/batch/old-receipts")
+async def old_receipts(
+    body: ReceiptBatch, ctx: Annotated[StaffContext, Depends(require("payments.review"))], db: DB
+) -> dict[str, list[int]]:
+    if ctx.scoped or not ctx.can("payments.read"):
+        raise HTTPException(403, "forbidden")
+    query = (
+        select(Payment).where(Payment.shop_id == ctx.shop_id, Payment.id.in_(body.ids)).order_by(Payment.id)
+    )
+    if body.apply:
+        query = query.with_for_update(skip_locked=True)
+    ids = []
+    for payment in (await db.scalars(query)).all():
+        if old_receipt(payment, body.hours):
+            if body.apply:
+                await reject(payment.id, RejectBody(reason=""), ctx, db)
+            ids.append(payment.id)
+    return {"ids": ids}

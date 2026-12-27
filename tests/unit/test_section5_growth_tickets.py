@@ -98,12 +98,12 @@ def test_release_holds_only_decrements_when_deleted():
     session = AsyncMock()
     session.execute = AsyncMock(return_value=SimpleNamespace(rowcount=0))
     asyncio.run(orders.release_holds(session, order))
-    assert session.execute.await_count == 1  # did NOT decrement used_count when nothing deleted
+    assert session.execute.await_count == 2  # stock release + redemption lookup, no used_count decrement
 
     session2 = AsyncMock()
     session2.execute = AsyncMock(return_value=SimpleNamespace(rowcount=1))
     asyncio.run(orders.release_holds(session2, order))
-    assert session2.execute.await_count == 2  # decremented used_count once
+    assert session2.execute.await_count == 3  # decremented used_count once
 
 
 def test_set_referrer_rejects_banned_and_two_node_cycle():
@@ -156,7 +156,7 @@ def test_ticket_reopen():
 def test_pending_start_roundtrip_and_onboarding():
     store: dict[str, str] = {}
 
-    async def fake_set(key: str, value: str, *, ttl: int = 0) -> None:
+    async def fake_set(key: str, value: str, **_: object) -> None:
         store[key] = value
 
     async def fake_get(key: str) -> str | None:
@@ -165,11 +165,12 @@ def test_pending_start_roundtrip_and_onboarding():
     async def fake_delete(key: str) -> None:
         store.pop(key, None)
 
-    with (
-        patch("paurubot.cache.kv.set", AsyncMock(side_effect=fake_set)),
-        patch("paurubot.cache.kv.get", AsyncMock(side_effect=fake_get)),
-        patch("paurubot.cache.kv.delete", AsyncMock(side_effect=fake_delete)),
-    ):
+    redis = SimpleNamespace(
+        set=AsyncMock(side_effect=fake_set),
+        get=AsyncMock(side_effect=fake_get),
+        delete=AsyncMock(side_effect=fake_delete),
+    )
+    with patch("paurubot.kv.get_redis", lambda: redis):
         asyncio.run(referral.remember_pending_start(1, 42, 777777))
         pending, ref_id = asyncio.run(referral.take_pending_start(1, 42))
         assert pending is True

@@ -1,3 +1,4 @@
+import type { ShopTheme } from "@shared/shopTheme";
 import type { Announcement, AnnouncementPage } from "@shared/announcements";
 import { ticketListPath, type TicketFilters } from "./ticket-pages";
 import { request } from "@shared/http";
@@ -30,8 +31,16 @@ export interface Me {
     support: string | null;
     languages: string[];
     /** The shop's own look (REF-08); missing from older servers. */
-    brand?: { accent: string | null; logo: boolean; notice: string | null };
+    allow_mode?: boolean;
+    allow_palette?: boolean;
+    brand?: { choices?: (ShopTheme & { name: string })[]; theme?: ShopTheme; accent: string | null; hex?: string | null; logo: boolean; notice: string | null };
   };
+  /** True on the main shop: this customer may apply to become a partner (0.1.3). */
+  partner_apply?: boolean;
+  /** The shop shows a reseller badge next to the customer's name (0.1.2). */
+  reseller_badge?: boolean;
+  /** USDT/TRX in Toman when the shop turns the ticker on. */
+  rates?: { usdt: number; trx: number } | null;
   trial: {
     available: boolean;
     reason: string | null;
@@ -40,7 +49,16 @@ export interface Me {
     gb: number;
     mb?: number;
     choose_panel?: boolean;
-    panels?: { id: number; name: string; location: string | null; flag: string | null }[];
+    panels?: {
+      id: number;
+      name: string;
+      location: string | null;
+      flag: string | null;
+      days?: number;
+      hours?: number;
+      gb?: number;
+      mb?: number;
+    }[];
   };
   referral: {
     enabled: boolean;
@@ -107,12 +125,18 @@ export interface TicketMessage {
   reaction?: "up" | "down" | null;
 }
 export interface TicketList {
+  intake?: boolean;
+  body_max?: number;
   items: Ticket[];
   departments: { id: number; title: string }[];
   filter_departments?: { id: number; title: string }[];
   next_before: number | null;
 }
 export interface TicketThreadData {
+  can_reopen?: boolean;
+  files_enabled?: boolean;
+  file_mb?: number;
+  body_max?: number;
   ticket: Ticket;
   messages: TicketMessage[];
   next_before: number | null;
@@ -183,6 +207,85 @@ export interface OwnShop {
   plans: { active: number; total: number };
   card: OwnCard | null;
   features: OwnFeatures;
+  /** Partner mode only: commission, floors and the money summary (0.1.3). */
+  partner?: OwnPartner | null;
+}
+
+export interface PartnerSummary {
+  sold_orders: number;
+  sold_gb: number;
+  gross_sales: number;
+  floor_total: number;
+  earned_share: number;
+  pending_share: number;
+  available_share: number;
+  reversed_share: number;
+  settled_total: number;
+  remaining_payable: number;
+  remaining_balance: number;
+}
+
+export interface OwnPartner {
+  commission_mode: "percent" | "markup" | string;
+  commission_percent: number;
+  min_price_per_gb: number;
+  min_price_per_day: number;
+  allow_unlimited_gb: boolean;
+  min_unlimited_gb_price: number;
+  allow_unlimited_days: boolean;
+  min_unlimited_days_price: number;
+  allowed_gateways: string[];
+  allow_trials: boolean;
+  hold_sales: boolean;
+  panels: {
+    panel_id: number;
+    name: string;
+    groups: { id: string; title: string }[];
+    min_price_per_gb: number;
+    min_price_per_day: number;
+  }[];
+  summary: PartnerSummary;
+}
+
+export interface PartnerPayoutRequest {
+  id: number;
+  amount: number;
+  method: string;
+  destination: string;
+  status: string;
+  reference: string;
+  admin_note: string;
+  created_at: string;
+}
+
+export interface PartnerPayouts {
+  min_payout_amount: number;
+  settlement_hold_days: number;
+  payout_destination: { method?: string; value?: string; holder?: string } | Record<string, never>;
+  summary: PartnerSummary;
+  items: PartnerPayoutRequest[];
+}
+
+export interface PartnerTicket {
+  id: number;
+  subject: string;
+  priority: string;
+  status: string;
+  related_order_id: number | null;
+  related_service_id: number | null;
+  updated_at: string;
+}
+
+export interface PartnerTicketMessage {
+  id: number;
+  author_type: string;
+  body: string;
+  created_at: string;
+}
+
+export interface PartnerTicketThread {
+  ticket: PartnerTicket;
+  messages: PartnerTicketMessage[];
 }
 
 export interface OwnPlan {
@@ -310,7 +413,7 @@ export interface AccountRenewal {
   /** False when the plan is not renewable (or no longer sold). */
   allowed: boolean;
   plain: boolean;
-  packages: { days: number; gb: number; price: number }[];
+  packages: { days: number; gb: number; price: number; users?: number }[];
   custom: boolean;
   /** Whether the plan has a traffic quota, so a custom renewal also asks for GB. */
   quota: boolean;
@@ -330,6 +433,7 @@ export interface AccountList {
 }
 
 export interface Service {
+  volume_muted?: boolean;
   national_mode?: boolean;
   id: number;
   label: string;
@@ -394,7 +498,7 @@ export interface MyDiscounts {
   standing_percent: number;
   reseller: boolean;
   tier: { title: string; percent: number } | null;
-  next_tier: { title: string; percent: number; remaining: number } | null;
+  next_tier: { points?: boolean; title: string; percent: number; remaining: number } | null;
   codes: MyCode[];
 }
 
@@ -416,6 +520,7 @@ export interface Order {
   base_price: number;
   reseller_discount: number;
   code_discount: number;
+  surprise?: boolean;
   amount: number;
   service_id: number | null;
   plan_id: number | null;
@@ -427,15 +532,17 @@ export interface Order {
     credit?: number;
     label?: string;
     custom?: { gb: number; days: number };
+    volume_only?: boolean;
     queued?: boolean;
     queued_until?: string;
     queued_start_at?: string;
+    fixed_start?: boolean;
     account_plan_id?: number;
     account_id?: number;
     gb?: number;
     users?: number;
     days?: number;
-    renew?: { days: number; gb: number; package?: number };
+    renew?: { days: number; gb: number; package?: number; users?: number };
     /** An admin account order whose plan takes discount codes. */
     discounts?: boolean;
   };
@@ -521,6 +628,30 @@ export const api = {
   ownSavePayment: (body: { number: string; holder: string; order_expire_minutes: number }) =>
     send<{ card: OwnCard; order_expire_minutes: number }>("PUT", "/own/payment", body),
   ownSaveFeatures: (body: OwnFeatures) => send<{ features: OwnFeatures }>("PUT", "/own/features", body),
+  ownPayouts: () => get<PartnerPayouts>("/own/payout-requests"),
+  ownRequestPayout: (body: {
+    amount: number;
+    method: string;
+    destination: string;
+    holder_name: string;
+  }) => post<{ id: number; amount: number; status: string }>("/own/payout-requests", body),
+  ownSavePayoutDestination: (body: { method: string; value: string; holder: string }) =>
+    send<{ payout_destination: { method?: string; value?: string; holder?: string } }>(
+      "PUT",
+      "/own/payout-destination",
+      body,
+    ),
+  ownPartnerTickets: () => get<{ items: PartnerTicket[] }>("/own/partner-tickets"),
+  ownPartnerTicket: (id: number) => get<PartnerTicketThread>(`/own/partner-tickets/${id}`),
+  ownOpenPartnerTicket: (body: {
+    subject: string;
+    body: string;
+    priority: string;
+    related_order_id?: number | null;
+    related_service_id?: number | null;
+  }) => post<{ id: number; subject: string; status: string; priority: string }>("/own/partner-tickets", body),
+  ownReplyPartnerTicket: (id: number, body: string) =>
+    post<{ id: number; status: string }>(`/own/partner-tickets/${id}/reply`, { body }),
   announcements: (before?: number, unread = false) => get<AnnouncementPage>(`/announcements?unread=${unread}${before ? `&before=${before}` : ""}`),
   announcementState: (id: number, action: "seen" | "read") => post<{ item: Announcement }>(`/announcements/${id}/state`, { action }),
   cardVerification: () => get<unknown>("/cards/verification"),
@@ -577,6 +708,10 @@ export const api = {
     renew_package?: number;
     location_id?: number;
     start_at?: string;
+    volume_only?: boolean;
+    fixed_start?: boolean;
+    follow_expiry?: boolean;
+    combined_start?: boolean;
   }) => post<{ order: Order; balance: number; due: number }>("/orders", body),
   resellerDesk: (days: number) => get<ResellerDesk>(`/reseller/desk?days=${days}`),
   renewMany: (ids: number[]) =>
@@ -624,7 +759,7 @@ export const api = {
     request<UsageHistory>(`/api/webapp/services/${id}/usage?days=${days}`, { headers: auth(), signal }),
   autoRenew: (id: number) => get<unknown>(`/services/${id}/auto-renew`),
   setAutoRenew: (id: number, body: AutoRenewBody) => post<unknown>(`/services/${id}/auto-renew`, body),
-  links: (id: number) => get<{ links: string[] }>(`/services/${id}/links`),
+  links: (id: number) => get<{ links: string[]; telegram_proxies?: Record<string, string> }>(`/services/${id}/links`),
   revoke: (id: number) => post<{ service: Service }>(`/services/${id}/revoke`),
   myDiscounts: (orderId?: number) => get<MyDiscounts>(`/discounts${orderId ? `?order_id=${orderId}` : ""}`),
   claimReferral: () => post<{ order_id: number; cash: boolean; config: ReferralConfig | null }>("/referral/claim"),
@@ -633,6 +768,7 @@ export const api = {
   cancelService: (id: number, reason?: string) => post<{ refund: number; pending?: boolean; request_id?: number }>(`/services/${id}/cancel`, reason ? { reason } : {}),
   moveOptions: (id: number) =>
     get<{ price: number; targets: { location_id: number; title: string; flag: string | null }[] }>(`/services/${id}/move`),
+  volumeAlert: (id: number, muted: boolean) => post<{ service: Service }>(`/services/${id}/volume-alert`, { alerts_muted: muted }),
   rename: (id: number, label: string) => post<{ service: Service }>(`/services/${id}/rename`, { label }),
   trial: (panelId?: number) => post<{ order: Order }>("/trial", panelId ? { panel_id: panelId } : undefined),
   staffDashboard: () => get<StaffDashboard>("/staff/dashboard"),
@@ -646,18 +782,58 @@ export const api = {
   },
   wheel: () => get<WheelInfo>("/wheel"),
   spinWheel: () => post<WheelSpinResult>("/wheel/spin"),
+  wheelTargets: (spin: number, after: number) => get<{ ids: number[]; more: boolean }>(`/wheel/targets?spin_id=${spin}&after=${after}`),
+  claimWheel: (spin_id: number, service_id: number) => post<{ order_id: number }>("/wheel/claim", { spin_id, service_id }),
   lottery: () => get<{ lottery: LotteryInfo | null }>("/lottery"),
   joinLottery: () => post<{ ok: boolean; joined: boolean; already_joined: boolean }>("/lottery/join"),
+  partnerApplication: () => get<{ application: PartnerApplication | null }>("/partner-apply"),
+  applyPartner: (body: {
+    contact_info: string;
+    channel_or_brand: string;
+    expected_monthly_sales: string;
+    note: string;
+  }) => post<{ id: number; status: string; can_submit_token: boolean }>("/partner-apply", body),
+  completePartner: (body: { token: string; title: string; install_id?: string }) =>
+    post<{ ok: boolean; shop_id: number; bot_username: string | null; title: string }>(
+      "/partner-apply/complete",
+      body,
+    ),
+  partnerInstall: (installId: string) => get<PartnerInstallStatus>(`/partner-install/${installId}`),
 };
+
+export interface PartnerInstallStatus {
+  status: "running" | "done" | "failed";
+  steps: Record<string, string>;
+  percent: number;
+  error: string | null;
+  shop_id: number | null;
+  bot_username: string | null;
+}
+
+export interface PartnerApplication {
+  id: number;
+  status: "pending" | "approved" | "rejected" | string;
+  can_submit_token: boolean;
+  contact_info: string;
+  channel_or_brand: string;
+  expected_monthly_sales: string;
+  admin_note: string;
+  created_shop_id: number | null;
+  bot_username: string | null;
+  bot_title: string | null;
+  created_at: string;
+}
 
 export interface WheelPrize {
   label: string;
-  kind: "wallet" | "discount_percent" | "discount_fixed" | "none";
+  kind: "wallet" | "volume" | "days" | "service" | "discount_percent" | "discount_fixed" | "none" | "points" | "respin" | "nothing" | "discount";
   value: number;
   weight?: number;
 }
 
 export interface WheelInfo {
+  min_balance?: number;
+  bonus_spins?: number;
   enabled: boolean;
   style: "wheel" | "dice" | "slot" | string;
   buyers_only: boolean;
@@ -671,6 +847,8 @@ export interface WheelInfo {
 }
 
 export interface WheelSpinResult {
+  spin_id?: number;
+  bonus_spins?: number;
   index: number;
   prize: WheelPrize;
   code: string | null;

@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta
 
 import pytest
-from sqlalchemy import update
+from sqlalchemy import select, update
 
 from paurubot.core import auto_renew, catalog, orders, resale, trials
 from paurubot.core import settings as shop_settings
@@ -15,6 +15,7 @@ from paurubot.db.models import (
     Location,
     Order,
     OrderKind,
+    Panel,
     Plan,
     Service,
     ServiceStatus,
@@ -42,6 +43,57 @@ def test_renewal_policy_carry_queued_preserves_extend_carry() -> None:
         rp.policy_for(OrderKind.RENEW, "extend_carry", queued=True, carry_queued=False)
         == rp.MODE_POLICIES["extend_reset"]
     )
+
+
+def test_target_for_reads_queued_start_at_and_carries_only_before_expiry() -> None:
+    now = datetime.now(UTC)
+    service = Service(
+        status=ServiceStatus.ACTIVE,
+        expire_at=now + timedelta(days=10),
+        data_limit=20 * GB,
+        used_bytes=8 * GB,
+    )
+    plan = Plan(days=30, data_gb=50)
+    order = Order(kind=OrderKind.RENEW, params={"queued_start_at": (now + timedelta(days=2)).isoformat()})
+    early = lifecycle._target_for(service, order, plan, "extend_carry", queued=True)
+    assert early["policy"]["volume"] == "append" and early["reset"] is False
+
+    order.params = {"queued_start_at": (now + timedelta(days=20)).isoformat()}
+    late = lifecycle._target_for(service, order, plan, "extend_carry", queued=True)
+    assert late["policy"]["volume"] == "reset" and late["reset"] is True
+
+
+async def test_reset_non_buyers_covers_reseller_bot_trial_grants(session) -> None:  # type: ignore[no-untyped-def]
+    from paurubot.core.shops import create_shop
+    from paurubot.db.models import ResellerProfile, TrialGrant
+
+    owner = await factories.shop(session, "Owner")
+    reseller = await factories.customer(session, owner)
+    profile = ResellerProfile(shop_id=owner.id, customer_id=reseller.id)
+    session.add(profile)
+    await session.flush()
+    child = await create_shop(session, "Child", parent_id=owner.id)
+    child.reseller_profile_id = profile.id
+    buyer = await factories.customer(session, owner)
+    trial_customer = await factories.customer(session, child)
+    session.add_all(
+        [
+            TrialGrant(shop_id=owner.id, customer_id=buyer.id, generation=1, status="issued"),
+            TrialGrant(shop_id=child.id, customer_id=trial_customer.id, generation=1, status="issued"),
+        ]
+    )
+    await session.flush()
+
+    preview = await trials.reset_preview(session, owner.id)
+    assert preview["all"] == 2 and preview["non_buyers"] == 2
+    reset, generation = await trials.reset_non_buyers(session, owner.id)
+    assert (reset, generation) == (2, 1)
+    grants = list(
+        await session.scalars(
+            select(TrialGrant).where(TrialGrant.customer_id.in_([buyer.id, trial_customer.id]))
+        )
+    )
+    assert len(grants) == 2 and all(grant.generation < 0 for grant in grants)
 
 
 def test_settle_service_preserves_on_hold_when_expire_unchanged() -> None:
@@ -207,7 +259,7 @@ async def test_location_plans_visible_for_service_and_cross_location_blocked(ses
 async def test_auto_renew_defers_instead_of_stopping_during_national_mode(session) -> None:  # type: ignore[no-untyped-def]
     shop = await factories.shop(session)
     panel = await factories.panel(session, shop)
-    plan = await factories.plan(session, shop, panel=panel, price=100_000)
+    plan = await factories.plan(session, shop, panel, price=100_000)
     customer = await factories.customer(session, shop)
     service = Service(
         shop_id=shop.id,
@@ -216,7 +268,7 @@ async def test_auto_renew_defers_instead_of_stopping_during_national_mode(sessio
         plan_id=plan.id,
         panel_username="auto_nat",
         status=ServiceStatus.ACTIVE,
-        expire_at=datetime.now(UTC) + timedelta(hours=12),
+        expire_at=datetime.now(UTC) + timedelta(minutes=30),
         data_limit=10 * GB,
         used_bytes=9 * GB,
         auto_renew={"mode": "renew", "plan_id": plan.id},
@@ -229,3 +281,119 @@ async def test_auto_renew_defers_instead_of_stopping_during_national_mode(sessio
     outcome = await auto_renew.run_service(session, service.id)
     assert outcome == "national_mode"
     assert not (service.auto_renew or {}).get("stopped")
+
+
+async def test_one_trial_per_panel_until_every_panel_is_used(session) -> None:  # type: ignore[no-untyped-def]
+    shop = await factories.shop(session, "Panel trials")
+    first = await factories.panel(session, shop)
+    second = await factories.panel(session, shop)
+    await shop_settings.set_many(
+        session,
+        shop.id,
+        {
+            "trial_panel_ids": [first.id, second.id],
+            "trial_choose_panel": True,
+            "trial_once_per_panel": True,
+        },
+    )
+    customer = await factories.customer(session, shop)
+    await session.commit()
+
+    assert [panel.id for panel in await trials.options(session, customer)] == [first.id, second.id]
+    order = await trials.request(session, customer, panel_id=first.id)
+    assert order.params["panel_id"] == first.id
+    assert await trials.eligibility(session, customer) is None
+    assert [panel.id for panel in await trials.options(session, customer)] == [second.id]
+
+    with pytest.raises(trials.TrialError, match="trial_already_used"):
+        await trials.request(session, customer, panel_id=first.id)
+    second_order = await trials.request(session, customer, panel_id=second.id)
+    assert second_order.params["panel_id"] == second.id
+    assert await trials.eligibility(session, customer) == "trial_already_used"
+    assert await trials.options(session, customer) == []
+
+
+async def test_a_shop_can_still_allow_only_one_trial_in_total(session) -> None:  # type: ignore[no-untyped-def]
+    shop = await factories.shop(session, "One trial shop")
+    first = await factories.panel(session, shop)
+    second = await factories.panel(session, shop)
+    await shop_settings.set_many(
+        session,
+        shop.id,
+        {
+            "trial_panel_ids": [first.id, second.id],
+            "trial_once_per_panel": False,
+        },
+    )
+    customer = await factories.customer(session, shop)
+    await session.commit()
+
+    await trials.request(session, customer, panel_id=first.id)
+    assert await trials.eligibility(session, customer) == "trial_already_used"
+    assert await trials.options(session, customer) == []
+
+
+def test_panel_trial_limits_override_the_shop_as_a_set() -> None:
+    rules = {"trial_days": 3, "trial_hours": 0, "trial_gb": 2, "trial_mb": 0}
+    assert trials.panel_trial_limits(rules, Panel(options={})) == {
+        "days": 3,
+        "hours": 0,
+        "gb": 2,
+        "mb": 0,
+    }
+    assert trials.panel_trial_limits(rules, Panel(options={"trial_hours": 24, "trial_mb": 500})) == {
+        "days": 0,
+        "hours": 24,
+        "gb": 0,
+        "mb": 500,
+    }
+    assert trials.panel_trial_limits(rules, Panel(options={"trial_days": 7, "trial_gb": 5})) == {
+        "days": 7,
+        "hours": 0,
+        "gb": 5,
+        "mb": 0,
+    }
+    assert trials.panel_trial_limits(rules, Panel(options={"trial_hours": 12, "trial_gb": 3})) == {
+        "days": 0,
+        "hours": 12,
+        "gb": 3,
+        "mb": 0,
+    }
+
+
+async def test_a_trial_order_uses_the_panel_trial_limits(session) -> None:  # type: ignore[no-untyped-def]
+    shop = await factories.shop(session, "Panel trial limits")
+    panel = await factories.panel(session, shop)
+    panel.options = {**(panel.options or {}), "trial_days": 4, "trial_mb": 700}
+    await shop_settings.set_many(
+        session,
+        shop.id,
+        {"trial_panel_ids": [panel.id], "trial_days": 1, "trial_gb": 1},
+    )
+    customer = await factories.customer(session, shop)
+    await session.commit()
+
+    order = await trials.request(session, customer)
+    assert order.params["panel_id"] == panel.id
+    assert order.params["days"] == 4
+    assert order.params["mb"] == 700
+    assert "hours" not in order.params
+
+
+async def test_owner_trials_toggle(session, monkeypatch):
+    from paurubot.config import get_settings
+
+    shop = await factories.shop(session)
+    panel = await factories.panel(session, shop, trial_daily_quota=1)
+    c = await factories.customer(session, shop)
+    other = await factories.customer(session, shop)
+    monkeypatch.setattr(get_settings(), "owner_telegram_ids", [c.telegram_id])
+    await shop_settings.set_many(session, shop.id, {"trial_panel_ids": [panel.id], "trial_daily_quota": 1})
+    await trials.request(session, c, panel_id=panel.id)
+    assert await trials.eligibility(session, c) is not None
+    await shop_settings.set_many(session, shop.id, {"trial_owner_unlimited": True})
+    assert not await trials.has_used_current(session, c)
+    assert await trials.eligibility(session, other) == "trial_quota_reached"
+    await trials.request(session, c, panel_id=panel.id)
+    await shop_settings.set_many(session, shop.id, {"trial_owner_unlimited": False})
+    assert await trials.eligibility(session, c) is not None

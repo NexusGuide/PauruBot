@@ -71,6 +71,7 @@ export interface Paged<T> {
 }
 
 export interface Me {
+  timezone?: string;
   id: number;
   shop_id: number;
   username: string;
@@ -78,6 +79,8 @@ export interface Me {
   role: string;
   permissions: string[];
   csrf_token: string;
+  home_shop_id?: number;
+  acting_shop?: { id: number; title: string; bot_username: string | null } | null;
 }
 
 export interface PanelHealth {
@@ -101,6 +104,9 @@ export interface Dashboard {
   pending_receipts?: number;
   open_tickets?: number;
   series?: { day: string; revenue: number; orders: number }[];
+  range?: string;
+  range_series?: { bucket: string; revenue: number; orders: number }[];
+  categories?: { name: string; revenue: number; orders: number }[];
   panels?: PanelHealth[];
   host?: {
     cpu_percent: number | null;
@@ -292,6 +298,7 @@ export interface CustomerResellerSummary {
 }
 
 export interface CustomerDetail {
+  indicators?: { days: number; rejected: number } | null;
   customer: Customer;
   balance: number;
   total_spent?: number;
@@ -449,6 +456,7 @@ export interface PanelStats {
 }
 
 export interface Discount {
+  performance?: { completed: number; sales: number };
   id: number;
   code: string;
   kind: string;
@@ -739,6 +747,8 @@ export interface RenewPackage {
   days: number;
   gb: number;
   price: number;
+  /** Raise the account's user cap to this; 0/absent keeps the plan's cap. */
+  users?: number;
 }
 
 export interface PanelAccountRow {

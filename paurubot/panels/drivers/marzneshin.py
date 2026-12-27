@@ -199,3 +199,29 @@ class MarzneshinDriver(TokenApiDriver):
         except PanelNotFound:
             return None
         return self.parse_user(data)
+
+    async def create_admin(
+        self,
+        username: str,
+        password: str,
+        *,
+        is_sudo: bool = False,
+        note: str = "",
+    ) -> dict[str, Any]:
+        payload = {
+            "username": username,
+            "password": password,
+            "is_sudo": bool(is_sudo),
+            "enabled": True,
+        }
+        return dict(await self.call("POST", "/api/admins", json=payload) or {})
+
+    async def modify_admin(self, username: str, **fields: Any) -> dict[str, Any]:
+        payload: dict[str, Any] = {}
+        if "status" in fields:
+            payload["enabled"] = fields["status"] != "disabled"
+        if "password" in fields and fields["password"]:
+            payload["password"] = str(fields["password"])
+        if not payload:
+            return {}
+        return dict(await self.call("PUT", f"/api/admins/{seg(username)}", json=payload) or {})

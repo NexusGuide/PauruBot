@@ -45,7 +45,7 @@ class Report:
 
 
 def summary(extract: Extract) -> dict[str, Any]:
-    by_panel: dict[str, int] = {}
+    by_panel: dict[str, int] = dict.fromkeys(extract.panels, 0) if extract.source == "ddbot" else {}
     for service in extract.services:
         by_panel[service.panel_key] = by_panel.get(service.panel_key, 0) + 1
     return {

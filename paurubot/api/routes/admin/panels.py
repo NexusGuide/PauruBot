@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from typing import Annotated, Any
+import secrets
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field, HttpUrl
@@ -74,6 +75,10 @@ SAFE_OPTION_KEYS = {
     "group",
     "sync_concurrency",  # usage-sync reads in flight on this panel; never above the driver's (SEC-F27)
     "trial_daily_quota",  # trials this panel gives in any 24 hours; the next panel takes over (F-20)
+    "trial_days",  # per-panel trial duration, overriding the shop trial
+    "trial_hours",  # hour-based per-panel trial duration; > 0 overrides trial_days
+    "trial_gb",  # per-panel trial volume, overriding the shop trial
+    "trial_mb",  # sub-GB per-panel trial volume; > 0 overrides trial_gb
     "trial_group_ids",  # per-panel PasarGuard groups used exclusively for trial accounts
     "trial_service_ids",  # per-panel Marzneshin/Rebecca/Guard services for trial accounts
     "trial_squad_ids",  # per-panel Remnawave internal squads for trial accounts
@@ -97,6 +102,7 @@ TOKEN_PANELS = {
     PanelKind.GUARD,
     PanelKind.HIDDIFY,
     PanelKind.WGDASHBOARD,
+    PanelKind.SUI,
     PanelKind.WGMATE,
 }
 
@@ -150,6 +156,15 @@ def _clean_options(options: dict[str, Any]) -> dict[str, Any]:
     quota = options.get("trial_daily_quota")
     if quota is not None and (type(quota) is not int or not 0 <= quota <= 1_000_000):
         raise HTTPException(status_code=422, detail="trial_daily_quota_invalid")
+    for numeric_key, maximum in (
+        ("trial_days", 3_650),
+        ("trial_hours", 720),
+        ("trial_gb", 102_400),
+        ("trial_mb", 102_400),
+    ):
+        number = options.get(numeric_key)
+        if number is not None and (type(number) is not int or not 0 <= number <= maximum):
+            raise HTTPException(status_code=422, detail=f"{numeric_key}_invalid")
     for int_list_key in ("trial_group_ids", "trial_service_ids"):
         raw_ids = options.get(int_list_key)
         if raw_ids is not None and (
@@ -295,6 +310,18 @@ async def update_panel(panel_id: int, body: PanelBody, ctx: Writer, db: DB) -> d
     return panel_out(panel)
 
 
+@router.get("/panels/{panel_id}/options")
+async def panel_options(panel_id: int, ctx: Writer, db: DB) -> dict[str, Any]:
+    """Live groups, inbounds or services of one panel, without running a full health check."""
+    panel = await owned(db, Panel, panel_id, ctx)
+    try:
+        driver = await registry.driver_for(panel)
+        options = [{"id": option.id, "title": option.title} for option in await driver.list_options()]
+    except PanelError as exc:
+        return {"ok": False, "error": str(exc)[:255], "options": []}
+    return {"ok": True, "options": options}
+
+
 @router.post("/panels/{panel_id}/test")
 async def test_panel(panel_id: int, ctx: Writer, db: DB) -> dict[str, Any]:
     panel = await owned(db, Panel, panel_id, ctx)
@@ -364,6 +391,11 @@ async def pin_certificate(
     return panel_out(panel)
 
 
+def _webhook_secret(kind: PanelKind) -> str:
+    """Remnawave requires exactly 64 alphanumeric characters; the others take a URL-safe token."""
+    return secrets.token_hex(32) if kind == PanelKind.REMNAWAVE else new_token(24)
+
+
 @router.post("/panels/{panel_id}/webhook")
 async def rotate_webhook(
     panel_id: int, ctx: Annotated[StaffContext, Depends(require("panels.secrets"))], db: DB
@@ -377,7 +409,7 @@ async def rotate_webhook(
         PanelKind.REMNAWAVE,
     }:
         raise HTTPException(status_code=400, detail="webhooks_not_supported")
-    secret = new_token(24)
+    secret = _webhook_secret(panel.kind)
     panel.webhook_secret_enc = secretbox.encrypt("webhook", secret)
     await record(
         db,
@@ -393,6 +425,28 @@ async def rotate_webhook(
     return {"secret": secret, "url": f"{base}/api/webhooks/panel/{panel.id}"}
 
 
+USER_ORDERS = {
+    "newest": {"sort": "-created_at"},
+    "expiry": {"sort": "expire", "status": "active"},
+    "usage": {"sort": "-used_traffic"},
+    "name": {"sort": "username"},
+}
+
+
+async def read_users(driver: PasarGuardDriver, params: dict[str, Any], order: str) -> dict[str, Any]:
+    query = {**params, **USER_ORDERS[order]}
+    try:
+        return {"data": await driver.admin_read("users", query), "fallback": False}
+    except PanelError as exc:
+        if exc.status != 422:
+            raise
+    # Retain the active-only filter even on older servers.
+    return {
+        "data": await driver.admin_read("users", {k: v for k, v in query.items() if k != "sort"}),
+        "fallback": True,
+    }
+
+
 @router.get("/panels/{panel_id}/pasarguard/{resource}")
 async def pasarguard_view(
     panel_id: int,
@@ -402,6 +456,7 @@ async def pasarguard_view(
     offset: int = 0,
     limit: int = 50,
     search: str | None = None,
+    order: Literal["newest", "expiry", "usage", "name"] | None = None,
 ) -> dict[str, Any]:
     """Read-only window into PasarGuard admin data (PNL-01)."""
     if resource not in ADMIN_READ_PATHS:
@@ -413,6 +468,11 @@ async def pasarguard_view(
         driver = await registry.driver_for(panel)
         if not isinstance(driver, PasarGuardDriver):
             raise HTTPException(status_code=400, detail="not_pasarguard")
+        if order and resource == "users":
+            params: dict[str, Any] = {"offset": max(0, offset), "limit": max(1, min(limit, 200))}
+            if search:
+                params["search"] = search
+            return await read_users(driver, params, order)
         data = await driver.admin_read(
             resource, {"offset": offset, "limit": min(limit, 200), "search": search}
         )

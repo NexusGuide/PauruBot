@@ -5,7 +5,7 @@ import { useApp } from "../state";
 import { Button, Panel } from "../ui";
 import { decodePreview, fresh, previewTime, type Preview, type Snapshot } from "./model";
 
-export function RenewalPreview({ order, onReady }: { order: Order; onReady: (id: number | null) => void }) {
+export function RenewalPreview({ order, onReady, onExpiry }: { onExpiry?: (date: string | null) => void; order: Order; onReady: (id: number | null) => void }) {
   const { t, locale } = useApp();
   const [data, setData] = useState<Preview | null>(null);
   const [failed, setFailed] = useState(false);
@@ -16,12 +16,12 @@ export function RenewalPreview({ order, onReady }: { order: Order; onReady: (id:
     const abort = new AbortController();
     let active = true;
     let timer: ReturnType<typeof setTimeout> | undefined;
-    onReady(null); setData(null); setLoading(true); setFailed(false); setExpired(false);
+    onReady(null); onExpiry?.(null); setData(null); setLoading(true); setFailed(false); setExpired(false);
     api.renewalPreview(order.id, abort.signal).then((raw) => {
       if (!active) return;
       const value = decodePreview(raw, order);
       if (!fresh(value)) throw Error("renewal_preview_expired");
-      setData(value); onReady(order.id);
+      setData(value); onExpiry?.(value.before.expire_at); onReady(order.id);
       timer = setTimeout(() => {
         if (active) { onReady(null); setExpired(true); }
       }, Math.min(60_000, Date.parse(value.valid_until) - Date.now()));
@@ -56,7 +56,7 @@ export function RenewalPreview({ order, onReady }: { order: Order; onReady: (id:
           <p>{t(value.resets_usage ? "renew_preview_reset" : "renew_preview_keep_usage")}</p>
         </>}
         {view(value.before, t("renew_preview_before"))}
-        {value.after ? view(value.after, t("renew_preview_after")) : <p className="mt-3">{t("renew_preview_queued", { date: previewTime(value.queued_until!, locale) })}</p>}
+        {value.timing === "volume" ? <p>{t("volume_wait", { id: value.service_id })}</p> : value.after ? view(value.after, t("renew_preview_after")) : <p className="mt-3">{t(order.params.fixed_start ? "fixed_receipt" : "renew_preview_queued", { date: previewTime(value.queued_until!, locale) })}</p>}
         <p className="app-hint mt-3 text-sm">{t("renew_preview_notice")}</p>
       </>}
     </div>

@@ -44,6 +44,11 @@ class Shop(Base, UpdatedMixin):
     own_account_id: Mapped[int | None] = mapped_column(
         ForeignKey("panel_accounts.id", ondelete="SET NULL", use_alter=True), unique=True
     )
+    # "own_panel" (purchased PasarGuard admin) or "partner_panels" (parent panels + parent gateways)
+    own_mode: Mapped[str | None] = mapped_column(String(24))
+    own_owner_customer_id: Mapped[int | None] = mapped_column(
+        ForeignKey("customers.id", ondelete="SET NULL", use_alter=True)
+    )
 
 
 class ShopSetting(Base):
@@ -80,6 +85,7 @@ class Customer(Base, TimestampMixin):
     __table_args__ = (
         UniqueConstraint("shop_id", "telegram_id"),
         Index("ix_customers_shop_created", "shop_id", "created_at"),
+        Index("ix_customers_referrer", "referrer_id", postgresql_where=text("referrer_id IS NOT NULL")),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -90,6 +96,7 @@ class Customer(Base, TimestampMixin):
     locale: Mapped[str | None] = mapped_column(String(8))
     phone: Mapped[str | None] = mapped_column(String(20))
     is_banned: Mapped[bool] = mapped_column(Boolean, default=False)
+    admission: Mapped[dict[str, Any] | None] = mapped_column(JSON(none_as_null=True))
     ban_reason: Mapped[str | None] = mapped_column(String(255))
     trial_generation: Mapped[int | None] = mapped_column(Integer)
     terms_accepted_version: Mapped[int | None] = mapped_column(Integer)
@@ -118,7 +125,10 @@ class Customer(Base, TimestampMixin):
     hidden_panel_ids: Mapped[list[int]] = mapped_column(JSON, default=list, server_default="[]")
     last_seen_at: Mapped[datetime | None] = mapped_column()
     blocked_bot_at: Mapped[datetime | None] = mapped_column()
+    broadcast_unreachable: Mapped[bool] = mapped_column(default=False, server_default="false")
     # Loyalty (GRW-02): lifetime spend on completed orders and the tier discount it earns.
+    club_points: Mapped[int] = mapped_column(default=0, server_default="0")
+    bonus_spins: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     total_spent: Mapped[int] = mapped_column(default=0, server_default="0")
     tier_percent: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     # set while a customer exists only as a web guest (CAT-08); the key to their purchase page
@@ -327,3 +337,15 @@ class ResellerApplication(Base, TimestampMixin):
     )
     reviewed_by_staff_id: Mapped[int | None] = mapped_column(ForeignKey("staff.id", ondelete="SET NULL"))
     reviewed_at: Mapped[datetime | None] = mapped_column()
+
+
+class CreditMonth(Base):
+    __tablename__ = "credit_months"
+    __table_args__ = (UniqueConstraint("profile_id", "cutoff", name="uq_credit_month"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    profile_id: Mapped[int] = mapped_column(ForeignKey("reseller_profiles.id", ondelete="CASCADE"))
+    cutoff: Mapped[datetime]
+    due: Mapped[datetime]
+    amount: Mapped[int]
+    remaining: Mapped[int]
+    noticed: Mapped[int] = mapped_column(Integer, default=-1)

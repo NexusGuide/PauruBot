@@ -204,10 +204,33 @@ async def _prepare_bot():  # type: ignore[no-untyped-def]
     return bot
 
 
-def polling_options() -> dict[str, Any]:
+async def polling_options() -> dict[str, Any]:
     """Updates are handled as tasks, a bounded number at once across every polled bot, so a burst
-    queues instead of exhausting the Redis and database pools."""
-    return {"handle_as_tasks": True, "tasks_concurrency_limit": get_settings().bot_update_concurrency}
+    queues instead of exhausting the Redis and database pools.
+
+    The limit is the root shop's `worker_update_concurrency` when set, else the environment.
+    """
+    import logging
+
+    limit = get_settings().bot_update_concurrency
+    try:
+        from sqlalchemy import select
+
+        from paurubot.core import settings as shop_settings
+        from paurubot.db.models import Shop
+        from paurubot.db.session import session_scope
+
+        async with session_scope() as session:
+            root = await session.scalar(
+                select(Shop.id).where(Shop.parent_id.is_(None)).order_by(Shop.id).limit(1)
+            )
+            if root is not None:
+                value = int((await shop_settings.load(session, root))["worker_update_concurrency"] or 0)
+                if value > 0:
+                    limit = value
+    except Exception:  # the bot must start even when the database is not ready yet
+        logging.getLogger(__name__).warning("worker concurrency setting unavailable", exc_info=True)
+    return {"handle_as_tasks": True, "tasks_concurrency_limit": limit}
 
 
 @command("bot", "run the Telegram bot with long polling")
@@ -229,7 +252,7 @@ async def bot(_: argparse.Namespace) -> int:
                 telegram_bot,
                 *extra,
                 allowed_updates=dispatcher.resolve_used_update_types(),
-                **polling_options(),
+                **await polling_options(),
             )
         finally:
             for extra_bot in extra:
@@ -427,7 +450,9 @@ async def restore_cmd(args: argparse.Namespace) -> int:
 
 def _import_args(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("file", help="MySQL dump (.sql) or SQLite database of the old bot")
-    parser.add_argument("--source", choices=["mirza", "faoxima", "wizwiz"], help="detected when omitted")
+    parser.add_argument(
+        "--source", choices=["mirza", "faoxima", "wizwiz", "ddbot"], help="detected when omitted"
+    )
     parser.add_argument(
         "--map",
         action="append",

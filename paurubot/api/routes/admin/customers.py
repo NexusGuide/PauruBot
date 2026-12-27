@@ -29,6 +29,7 @@ from paurubot.audit.log import record, snapshot
 from paurubot.core import confirm, customers, sub_links
 from paurubot.core import orders as orders_core
 from paurubot.core import settings as shop_settings
+from paurubot.core.customer_indicators import indicators
 from paurubot.db.models import (
     Customer,
     LedgerAccount,
@@ -366,6 +367,7 @@ async def customer_detail(
     cfg = await shop_settings.load(db, ctx.shop_id)
     return {
         "customer": plain(customer, CUSTOMER_FIELDS),
+        "indicators": await indicators(db, customer) if ctx.can("payments.review") else None,
         "balance": await wallet_balance(db, ctx.shop_id, customer.id),
         "total_spent": total_spent,
         "referrals": await customers.referral_count(db, customer.id),
@@ -593,9 +595,12 @@ async def list_services(
     panel_id: int | None = None,
     customer_id: int | None = None,
     plan_id: int | None = None,
+    retention: Literal["held", "permanent", "temporary", "normal"] | None = None,
     sort: str | None = Depends(sort_params),
 ) -> dict[str, Any]:
-    filters = ServiceFilter(q=q, status=status, panel_id=panel_id, customer_id=customer_id, plan_id=plan_id)
+    filters = ServiceFilter(
+        q=q, retention=retention, status=status, panel_id=panel_id, customer_id=customer_id, plan_id=plan_id
+    )
     stmt = await _filtered_services(db, ctx, filters)
     stmt = apply_sort(stmt, sort, SERVICE_SORT, Service.id)
     rows, total = await paginate(db, stmt, page)
@@ -604,6 +609,7 @@ async def list_services(
 
 
 class ServiceFilter(BaseModel):
+    retention: Literal["held", "permanent", "temporary", "normal"] | None = None
     q: str = Field(default="", max_length=512)
     status: ServiceStatus | None = None
     panel_id: int | None = None
@@ -630,6 +636,17 @@ async def _filtered_services(db: DB, ctx: StaffContext, f: ServiceFilter) -> Sel
         stmt = stmt.where(Service.status == f.status)
     else:
         stmt = stmt.where(Service.status != ServiceStatus.DELETED)
+    if f.retention:
+        permanent = Service.cleanup_exempt.is_(True)
+        temporary = (
+            Service.cleanup_exempt.is_(False)
+            & Service.keep_until.is_not(None)
+            & (Service.keep_until > datetime.now(UTC))
+        )
+        held = permanent | temporary
+        stmt = stmt.where(
+            {"held": held, "permanent": permanent, "temporary": temporary, "normal": ~held}[f.retention]
+        )
     if f.panel_id:
         stmt = stmt.where(Service.panel_id == f.panel_id)
     if f.customer_id:
@@ -662,7 +679,20 @@ async def service_detail(
             await lifecycle.refresh(db, service)
         except PanelError as exc:
             raise HTTPException(status_code=502, detail="panel_error") from exc
-    return {"service": service_out(service, await shop_settings.load(db, ctx.shop_id))}
+    from paurubot.core.orders import can_change
+    from paurubot.db.models import Shop
+
+    username = await db.scalar(select(Shop.bot_username).where(Shop.id == service.shop_id))
+    link = None
+    if (
+        username
+        and not service.is_trial
+        and service.status != ServiceStatus.DELETED
+        and can_change(service, "renew")
+        and (service.panel is None or (service.panel.options or {}).get("allow_renewals") is not False)
+    ):
+        link = f"https://t.me/{username.lstrip('@')}?start=renew_{service.id}"
+    return {"service": service_out(service, await shop_settings.load(db, ctx.shop_id)), "renew_link": link}
 
 
 class ServiceAction(ConfirmFields):
@@ -793,9 +823,12 @@ class KeepBody(BaseModel):
 
     days: int = Field(default=0, ge=0, le=3650)
     forever: bool = False
+    extend: bool = False
 
     @model_validator(mode="after")
     def _one(self) -> KeepBody:
+        if self.extend and not self.days:
+            raise ValueError("An extension needs a positive duration")
         if self.days and self.forever:
             raise ValueError("days or forever, not both")
         return self
@@ -810,10 +843,16 @@ async def service_keep(
 ) -> dict[str, Any]:
     """Hold a lapsed service back from the cleanup; an empty body goes back to the shop's rule."""
     service = await scoped_service(db, service_id, ctx)
+    await db.refresh(service, ["keep_until", "cleanup_exempt"], with_for_update=True)
+    start = datetime.now(UTC)
+    if body.extend:
+        if service.cleanup_exempt or service.keep_until is None or service.keep_until <= start:
+            raise HTTPException(status_code=409, detail="keep_not_temporary")
+        start = service.keep_until
     fields = ["keep_until", "cleanup_exempt"]
     before = snapshot(service, fields)
     service.cleanup_exempt = body.forever
-    service.keep_until = datetime.now(UTC) + timedelta(days=body.days) if body.days else None
+    service.keep_until = start + timedelta(days=body.days) if body.days else None
     service.cleanup_warned_at = None  # a new date: the customer is warned again before it
     await record(
         db,
@@ -1335,13 +1374,15 @@ async def quick_renew(
 
 @router.get("/customers/{customer_id}/photo")
 async def customer_photo(
-    customer_id: int, ctx: Annotated[StaffContext, Depends(require("customers.read"))], db: DB
+    customer_id: int,
+    ctx: Annotated[StaffContext, Depends(require("customers.read"))],
+    db: DB,
+    refresh: bool = False,
 ) -> Any:
     """The customer's Telegram profile picture, through the shop's bot (ClockBot parity)."""
-    import io
-
     from fastapi.responses import Response
 
+    from paurubot.core import profile_photo
     from paurubot.notifications import telegram
 
     customer = await owned(db, Customer, customer_id, ctx)
@@ -1349,16 +1390,11 @@ async def customer_photo(
     if bot is None or customer.telegram_id <= 0:
         raise HTTPException(status_code=404, detail="not_found")
     try:
-        photos = await bot.get_user_profile_photos(customer.telegram_id, limit=1)
-        if not photos.photos:
+        image = await profile_photo.get(bot, customer.shop_id, customer.telegram_id, refresh=refresh)
+        if not image:
             raise HTTPException(status_code=404, detail="not_found")
-        largest = photos.photos[0][-1]
-        buffer = io.BytesIO()
-        await bot.download(largest.file_id, destination=buffer)
     except HTTPException:
         raise
     except Exception as exc:  # the customer hid it, or Telegram is unreachable
         raise HTTPException(status_code=404, detail="not_found") from exc
-    return Response(
-        buffer.getvalue(), media_type="image/jpeg", headers={"Cache-Control": "private, max-age=3600"}
-    )
+    return Response(image, media_type="image/jpeg", headers={"Cache-Control": "private, no-store"})

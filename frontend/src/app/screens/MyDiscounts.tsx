@@ -30,7 +30,7 @@ export function MyDiscounts() {
       })}
     </p>}
     {data.next_tier && <p className="text-xs text-[var(--hint)]">
-      {t("my_discounts_next", {
+      {t(data.next_tier.points ? "my_discounts_next_points" : "my_discounts_next", {
         title: data.next_tier.title, percent: money(data.next_tier.percent, locale),
         amount: money(data.next_tier.remaining, locale),
       })}

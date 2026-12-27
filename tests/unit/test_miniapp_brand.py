@@ -36,7 +36,7 @@ async def test_staff_set_a_preset_accent_and_a_clean_notice(session) -> None:  #
         )
         headers = {"x-csrf-token": login.json()["csrf_token"]}
         bad = await client.put(
-            "/api/admin/settings", json={"values": {"miniapp_accent": "#ff0000"}}, headers=headers
+            "/api/admin/settings", json={"values": {"miniapp_accent": "red"}}, headers=headers
         )
         assert bad.status_code == 422 and bad.json()["error"] == "miniapp_accent_invalid"
         notice = "  Open   today\n\nuntil 22:00 " + "x" * 400
@@ -51,17 +51,40 @@ async def test_staff_set_a_preset_accent_and_a_clean_notice(session) -> None:  #
     assert cfg["miniapp_notice"].startswith("Open today until 22:00 x") and len(cfg["miniapp_notice"]) == 300
 
 
+async def test_a_free_hex_accent_is_accepted(session) -> None:  # type: ignore[no-untyped-def]
+    from paurubot.core import brand
+    from tests import factories
+
+    shop = await factories.shop(session)
+    await shop_settings.set_many(session, shop.id, {"miniapp_accent": "#FF0000"})
+    cfg = await shop_settings.load(session, shop.id, fresh=True)
+    assert brand.view(cfg) == {"accent": None, "hex": "#ff0000", "logo": False, "notice": None}
+    assert brand.valid_accent("#00ff00") and brand.clean_accent("#00FF00") == "#00ff00"
+    assert not brand.valid_accent("red") and not brand.valid_accent("#f00")
+
+
 async def test_the_mini_app_gets_the_brand_and_the_bot_photo(app_env, monkeypatch) -> None:  # type: ignore[no-untyped-def]
     client, shop = app_env["client"], app_env["shop"]
     me = (await client.get("/api/webapp/me", headers=h(9101))).json()
-    assert me["shop"]["brand"] == {"accent": None, "logo": False, "notice": None}
+    assert me["shop"]["allow_mode"] is True and me["shop"]["allow_palette"] is False
+    assert me["shop"]["brand"] == {"accent": None, "hex": None, "logo": False, "notice": None}
     assert (await client.get("/api/webapp/brand/logo", headers=h(9101))).status_code == 404
     from paurubot.db.session import session_scope
 
     async with session_scope() as s:
         await shop_settings.set_many(
-            s, shop.id, {"miniapp_accent": "rose", "miniapp_logo": True, "miniapp_notice": "Hi"}
+            s,
+            shop.id,
+            {
+                "miniapp_accent": "rose",
+                "miniapp_logo": True,
+                "miniapp_notice": "Hi",
+                "miniapp_allow_mode": False,
+                "miniapp_allow_palette": True,
+            },
         )
+    updated = (await client.get("/api/webapp/me", headers=h(9101))).json()
+    assert updated["shop"]["allow_mode"] is False and updated["shop"]["allow_palette"] is True
     await kv.get_redis().delete(f"brand-logo:{shop.id}")
     asked = []
 
@@ -83,7 +106,7 @@ async def test_the_mini_app_gets_the_brand_and_the_bot_photo(app_env, monkeypatc
 
     monkeypatch.setattr(notify_telegram, "bot_for", bot_for)
     me = (await client.get("/api/webapp/me", headers=h(9101))).json()
-    assert me["shop"]["brand"] == {"accent": "rose", "logo": True, "notice": "Hi"}
+    assert me["shop"]["brand"] == {"accent": "rose", "hex": None, "logo": True, "notice": "Hi"}
     for _ in range(2):
         logo = await client.get("/api/webapp/brand/logo", headers=h(9101))
         assert (
@@ -99,3 +122,17 @@ def test_every_preset_has_a_palette(value: str) -> None:
 
     css = (Path(__file__).resolve().parents[2] / "frontend/src/app/app.css").read_text()
     assert not value or css.count(f'[data-accent="{value}"]') == 3  # light, dark by system, dark by choice
+
+
+def test_library_choice_opt_in():
+    from paurubot.core import brand
+
+    colors = dict(bg="#abcdef", surface="#eeeeee", text="#333333", accent="#aaaaaa")
+    item = dict(name="Sea", light=colors, dark=colors, radius=12, opacity=90)
+    library = dict(active=-1, themes=[item])
+    cfg = {"miniapp_themes": library}
+    assert "choices" not in brand.view(cfg)
+    assert brand.view({**cfg, "miniapp_theme_choice": True})["choices"] == [item]
+    assert "choices" not in brand.view(
+        {"miniapp_theme_choice": True, "miniapp_themes": {"active": 5, "themes": []}}
+    )

@@ -1,4 +1,5 @@
 {
+  "btn_renew_deficit": "Top up {amount}",
   "btn_auto_renew": "🔁 Auto-renew",
   "btn_auto_renew_on": "🔁 Auto-renew: on",
   "btn_auto_renew_off": "🔁 Auto-renew: off",

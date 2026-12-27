@@ -127,8 +127,12 @@ def ref(service: Service) -> PanelRef:
     return PanelRef(service.panel_username, dict(service.panel_data or {}))
 
 
-def apply_panel_user(service: Service, info: PanelUser) -> None:
-    service.used_bytes = info.used_bytes
+def apply_panel_user(service: Service, info: PanelUser, *, coefficient: float = 1.0) -> None:
+    counted = int(info.used_bytes * coefficient) if coefficient != 1.0 else info.used_bytes
+    if service.status == ServiceStatus.ON_HOLD and not service.used_bytes and not service.online_at:
+        # A panel may switch to active before its traffic counters catch up.
+        service.alerts_sent = {**(service.alerts_sent or {}), "_waiting_connection": True}
+    service.used_bytes = counted
     if info.limits_known:
         service.data_limit = info.data_limit
         service.expire_at = info.expire_at
@@ -148,7 +152,7 @@ def apply_panel_user(service: Service, info: PanelUser) -> None:
         service.panel_data = merged
     status = STATUS_MAP.get(info.status, ServiceStatus.ACTIVE)
     if status == ServiceStatus.ACTIVE:
-        if info.data_limit and info.used_bytes >= info.data_limit:
+        if info.data_limit and service.used_bytes >= info.data_limit:
             status = ServiceStatus.LIMITED
         elif info.expire_at and info.expire_at <= datetime.now(UTC):
             status = ServiceStatus.EXPIRED
@@ -289,6 +293,8 @@ async def _create_service(session: AsyncSession, order: Order) -> Service:
                 options[dst] = override
     elif params.get("custom"):
         custom = params["custom"]
+        if order.source == "emergency":
+            trial_hours = int(params["hours"])
         days, data_gb, ip_limit = int(custom.get("days") or 0), int(custom.get("gb") or 0), 0
     else:
         assert plan is not None
@@ -394,7 +400,18 @@ def _target_for(
 ) -> dict[str, object]:
     """Absolute end state of a modification, computed once so retries are idempotent."""
     try:
-        carry_queued = bool(queued and (order.params or {}).get("start_at"))
+        raw_start = (order.params or {}).get("queued_start_at")
+        try:
+            queued_start = datetime.fromisoformat(raw_start) if isinstance(raw_start, str) else None
+        except ValueError:
+            queued_start = None
+        if queued_start is not None and queued_start.tzinfo is None:
+            queued_start = None
+        carry_queued = bool(
+            queued
+            and queued_start is not None
+            and (service.expire_at is None or queued_start < service.expire_at)
+        )
         policy = renewal_policy.policy_for(
             order.kind,
             mode,
@@ -424,6 +441,13 @@ async def _modify_service(session: AsyncSession, order: Order) -> Service:
         await session.get(Service, order.service_id, populate_existing=True) if order.service_id else None
     )
     if service is None or service.status == ServiceStatus.DELETED:
+        raise ProvisionError("service_not_found")
+    if order.source == "wheel" and (
+        service.shop_id != order.shop_id
+        or service.customer_id != order.customer_id
+        or service.disabled_reason
+        or (service.pause_state or {}).get("until")
+    ):
         raise ProvisionError("service_not_found")
     panel = await session.get(Panel, service.panel_id)
     assert panel is not None
@@ -592,7 +616,7 @@ def _settle_service(
     )
     service.status = ServiceStatus.ON_HOLD if keep_on_hold else ServiceStatus.ACTIVE
     service.disabled_reason = None
-    service.alerts_sent = {}
+    service.alerts_sent = {"_volume_muted_by": service.customer_id} if service.volume_muted else {}
 
 
 # --- reconciliation of parked renewals ------------------------------------------------------
@@ -1086,9 +1110,14 @@ async def _fulfill(session: AsyncSession, order_id: int) -> Service | None:
     from paurubot.core.resellers import pay_commission
 
     await pay_commission(session, order)
+    from paurubot.core import partner_bots as _partner_bots
+
+    await _partner_bots.record_partner_order(session, order, panel_id=getattr(service, "panel_id", None))
     await after_sale(session, order)
     from paurubot.worker import queue
+    from paurubot.worker.config_files import schedule
 
+    await schedule(session, order)
     if order.params.get("batch"):
         await batch_progress(session, order)  # one message for the whole batch (CAT-07)
     else:
@@ -1138,14 +1167,43 @@ async def _deliver_stock(session: AsyncSession, order: Order) -> None:
     from paurubot.worker import queue
 
     item = await stock.take(session, order)
+    shelf_item = None
+    if item is None:
+        # The plan's own stock ran dry: fall back to the mapped national shelf (Foxima parity),
+        # pour its payload into the plan's stock and take it like any other unit.
+        plan_id = (order.params or {}).get("stock_plan_id") or order.plan_id
+        plan = await session.get(Plan, plan_id) if plan_id else None
+        if plan is not None:
+            from paurubot.foxima import services_ext as fx_svc
+
+            shelf_item = await fx_svc.dispense_from_national_shelf(
+                session,
+                order.shop_id,
+                source_panel_id=plan.panel_id,
+                category_id=plan.category_id,
+                customer_id=order.customer_id,
+            )
+            if shelf_item is not None:
+                await stock.add(session, plan, shelf_item.payload)
+                item = await stock.take(session, order)
+                if item is None:
+                    # A duplicate already in stock was sold: keep the shelf unit for next time.
+                    shelf_item.status = "available"
+                    shelf_item.assigned_customer_id = None
+                    shelf_item.delivered_at = None
     if item is None:
         await session.commit()
         raise ProvisionError("out_of_stock")
     order.status = OrderStatus.COMPLETED
     order.completed_at = utcnow()
     order.params = {**(order.params or {}), "stock_item_id": item.id}
+    if shelf_item is not None:
+        order.params["national_shelf_item_id"] = shelf_item.id
     await reward_referrer(session, order)
     await pay_commission(session, order)
+    from paurubot.core import partner_bots as _partner_bots
+
+    await _partner_bots.record_partner_order(session, order, panel_id=None)
     await after_sale(session, order)
     if order.params.get("batch"):
         await batch_progress(session, order)
@@ -1168,10 +1226,29 @@ async def after_sale(session: AsyncSession, order: Order) -> None:
     from paurubot.worker import queue
 
     cfg = await shop_settings.load(session, order.shop_id)
+    from paurubot.core.sale_points import award
+
+    await award(session, order, int(cfg.get("club_unit") or 0))
+    from paurubot.core import rebates
+
+    await rebates.award(session, order, cfg)
     customer = await session.get(Customer, order.customer_id)
     if customer is None:
         return
+    if (
+        cfg.get("next_coupon_percent")
+        and order.status == OrderStatus.COMPLETED
+        and order.amount > 0
+        and order.kind in {OrderKind.PURCHASE, OrderKind.RENEW}
+        and customer.shop_id == order.shop_id
+    ):
+        from paurubot.core.event_coupon import issue
+
+        await issue(session, customer, int(cfg["next_coupon_percent"]), f"next:{order.id}")
     if order.amount > 0 and order.kind not in {OrderKind.TRIAL, OrderKind.MOVE}:
+        from paurubot.core.sale_gifts import issue as issue_sale_gift
+
+        await issue_sale_gift(session, order, customer, cfg)
         if (cfg.get("loyalty_enabled") or customer.tier_percent) and not customer.is_reseller:
             if await growth.refresh_tier(session, customer, cfg):
                 await queue.enqueue(
@@ -1197,6 +1274,37 @@ async def after_sale(session: AsyncSession, order: Order) -> None:
                 {"order_id": order.id},
                 shop_id=order.shop_id,
                 dedupe_key=f"order:{order.id}:trust",
+            )
+
+    # Foxima's own trust queue: only when the shop set a channel id for it, so a shop using the
+    # TrustChannel rows above never posts twice.
+    if cfg.get("trust_channel_id"):
+        from paurubot.core.formatting import esc, money
+        from paurubot.db.models import Plan, Shop
+        from paurubot.foxima import ux as fx_ux
+        from paurubot.notifications import log_reports
+
+        event = {
+            OrderKind.PURCHASE: "new_sub",
+            OrderKind.RENEW: "renewal",
+            OrderKind.EXTRA_VOLUME: "extra_gb",
+            OrderKind.EXTRA_DAYS: "extra_days",
+        }.get(order.kind)
+        if event is not None and order.amount > 0:
+            plan = await session.get(Plan, order.plan_id) if order.plan_id else None
+            shop = await session.get(Shop, order.shop_id)
+            t = await log_reports.shop_texts(session, order.shop_id)
+            await fx_ux.enqueue_trust_event(
+                session,
+                shop_id=order.shop_id,
+                cfg=cfg,
+                event_kind=event,
+                text=t(
+                    "fx_trust_event",
+                    plan=esc(plan.title if plan else "—"),
+                    amount=money(order.amount),
+                ),
+                bot_username=str(shop.bot_username or "") if shop else "",
             )
 
 
@@ -1301,7 +1409,8 @@ async def refresh(session: AsyncSession, service: Service) -> PanelUser | None:
         service.deleted_at = utcnow()
         service.delete_reason = "missing on panel"
     else:
-        apply_panel_user(service, info)
+        cfg = await shop_settings.load(session, service.shop_id)
+        apply_panel_user(service, info, coefficient=shop_settings.usage_coefficient(cfg))
         from paurubot.core import usage_history
 
         await usage_history.observe(session, service, info, source="poll")
@@ -1316,7 +1425,10 @@ async def set_enabled(
     panel = await session.get(Panel, service.panel_id)
     assert panel is not None
     info = await (await driver_for(panel)).update_user(ref(service), enabled=enabled)
-    apply_panel_user(service, info)
+    if (service.pause_state or {}).get("until"):
+        service.pause_state = None
+    cfg = await shop_settings.load(session, service.shop_id)
+    apply_panel_user(service, info, coefficient=shop_settings.usage_coefficient(cfg))
     if enabled:
         service.disabled_reason = None
     else:
@@ -1329,7 +1441,8 @@ async def revoke(session: AsyncSession, service: Service) -> None:
     panel = await session.get(Panel, service.panel_id)
     assert panel is not None
     info = await (await driver_for(panel)).revoke_subscription(ref(service))
-    apply_panel_user(service, info)
+    cfg = await shop_settings.load(session, service.shop_id)
+    apply_panel_user(service, info, coefficient=shop_settings.usage_coefficient(cfg))
     service.sub_token = new_sub_token()  # the old branded link must stop working too
     await session.flush()
 
@@ -1344,7 +1457,11 @@ async def links(session: AsyncSession, service: Service) -> list[str]:
         if item is None:
             return []
         return [p.text for p in manual_stock.parts(item) if p.data is None]
-    return await (await driver_for(panel)).fetch_links(service.subscription_url)
+    from paurubot.panels.config_links import visible_links
+    from paurubot.panels.registry import delivery_of
+
+    links = await (await driver_for(panel)).fetch_links(service.subscription_url)
+    return visible_links(links) if delivery_of(panel.kind) == "subscription" else links
 
 
 async def extend(session: AsyncSession, service: Service, *, days: int = 0, gb: int = 0) -> None:

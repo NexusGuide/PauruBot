@@ -29,6 +29,7 @@ from paurubot.payments.base import Checkout, PaymentError, PaymentProvider
 from paurubot.payments.bonus import bonus_for
 from paurubot.payments.providers.card import CardProvider
 from paurubot.payments.providers.crypto import PROVIDERS as CRYPTO_PROVIDERS
+from paurubot.payments.providers.foxima_gateways import FOXIMA_GATEWAYS
 from paurubot.payments.providers.gateways import GATEWAYS
 from paurubot.payments.providers.invoices import NowPaymentsProvider, PlisioProvider
 from paurubot.payments.providers.stars import StarsProvider
@@ -46,6 +47,7 @@ PROVIDERS: dict[str, PaymentProvider] = {
     "nowpayments": NowPaymentsProvider(),
     "plisio": PlisioProvider(),
     **GATEWAYS,
+    **FOXIMA_GATEWAYS,
 }
 OPEN_STATUSES = (PaymentStatus.CREATED, PaymentStatus.PENDING, PaymentStatus.VERIFYING)
 LEASE_SECONDS = 120
@@ -61,10 +63,20 @@ def provider(name: str) -> PaymentProvider:
 
 
 async def available(session: AsyncSession, shop_id: int, customer: Customer | None = None) -> list[str]:
-    cfg = await shop_settings.load(session, shop_id)
-    names = [name for name, prov in PROVIDERS.items() if await prov.enabled(cfg)]
+    from paurubot.core import partner_bots
+
+    cfg, allowed = await partner_bots.effective_payment_cfg(session, shop_id)
+    if allowed is not None:
+        names = [name for name, prov in PROVIDERS.items() if name in allowed and await prov.enabled(cfg)]
+    else:
+        names = [name for name, prov in PROVIDERS.items() if await prov.enabled(cfg)]
     if customer is not None and customer.card_trust == "blocked":
         names = [name for name in names if name != "card"]  # PAY-17
+    if customer is not None and "card" in names:
+        from paurubot.core import card_rules
+
+        if await card_rules.deny_reason(session, shop_id, customer.id):
+            names = [name for name in names if name != "card"]
     return names
 
 
@@ -161,10 +173,18 @@ async def _prepare(
     storage_key: str | None = None,
 ) -> tuple[Payment, dict[str, Any]]:
     """Validate and flush a payment without making a provider creation request."""
-    cfg = await shop_settings.load(session, customer.shop_id)
+    from paurubot.core import partner_bots
+
+    cfg, allowed = await partner_bots.effective_payment_cfg(session, customer.shop_id, provider_name)
     prov = provider(provider_name)
-    if not await prov.enabled(cfg):
+    if (allowed is not None and provider_name not in allowed) or not await prov.enabled(cfg):
         raise PaymentError("method_disabled")
+    if provider_name == "card":
+        from paurubot.core import card_rules
+
+        deny = await card_rules.deny_reason(session, customer.shop_id, customer.id)
+        if deny:
+            raise PaymentError(deny)
     low, high = await topup_bounds(session, customer)
     if amount <= 0 or amount > high or (order is None and amount < low):
         raise PaymentError("amount_out_of_range", low=low, high=high)
@@ -395,11 +415,19 @@ def review_filter() -> ColumnElement[bool]:
             Payment.status == PaymentStatus.VERIFYING,
             or_(Payment.provider == "card", Payment.meta["late_tx"].as_string().is_not(None)),
         ),
-        and_(Payment.status == PaymentStatus.DISPUTED, Payment.meta["disputed_tx"].as_string().is_not(None)),
+        and_(
+            Payment.status == PaymentStatus.DISPUTED,
+            or_(
+                Payment.meta["disputed_tx"].as_string().is_not(None),
+                Payment.failure_reason == "rial_order_mismatch",
+            ),
+        ),
     )
 
 
 def awaiting_review(payment: Payment) -> bool:
+    if payment.status == PaymentStatus.DISPUTED and payment.failure_reason == "rial_order_mismatch":
+        return True
     if disputed_credit(payment) is not None:
         return True
     return payment.status == PaymentStatus.VERIFYING and manually_reviewable(payment)
@@ -531,8 +559,19 @@ async def verify(session: AsyncSession, payment_id: int, params: dict[str, Any])
     )
     if payment.status not in OPEN_STATUSES and not late:
         return payment.status == PaymentStatus.PAID
-    cfg = await shop_settings.load(session, payment.shop_id)
+    from paurubot.core import partner_bots
+
+    cfg, allowed = await partner_bots.effective_payment_cfg(session, payment.shop_id, payment.provider)
+    if allowed is not None and payment.provider not in allowed:
+        return False
     result = await prov.verify(payment, cfg, params)
+    if result.detail == "rial_order_mismatch":
+        await session.execute(
+            update(Payment)
+            .where(Payment.id == payment_id, Payment.status.in_([*OPEN_STATUSES, PaymentStatus.EXPIRED]))
+            .values(status=PaymentStatus.DISPUTED, failure_reason=result.detail)
+        )
+        return False
     if result.paid and result.provider_tx_id and late:
         # The gateway confirms the money arrived after our deadline: still the customer's money.
         reopened = await session.execute(
@@ -584,6 +623,26 @@ async def fulfill_one(session: AsyncSession, payment_id: int) -> Fulfilled | Non
 
     payment = await session.get(Payment, payment_id, populate_existing=True)
     assert payment is not None
+    # Keep the same profile-before-wallet lock order as periodic metered billing.
+    credit_profile = None
+    if (
+        payment.purpose == PaymentPurpose.TOPUP
+        and not payment.order_id
+        and await shop_settings.get(session, payment.shop_id, "credit_monthly")
+    ):
+        from paurubot.db.models import ResellerProfile
+
+        credit_profile = await session.scalar(
+            select(ResellerProfile)
+            .where(
+                ResellerProfile.shop_id == payment.shop_id,
+                ResellerProfile.customer_id == payment.customer_id,
+                ResellerProfile.billing_debt > 0,
+                ResellerProfile.billing_mode.in_(["usage", "hourly"]),
+            )
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
     await wallet.topup(
         session,
         payment.shop_id,
@@ -596,6 +655,21 @@ async def fulfill_one(session: AsyncSession, payment_id: int) -> Fulfilled | Non
     if payment.purpose == PaymentPurpose.TOPUP:
         cfg = await shop_settings.load(session, payment.shop_id)
         bonus = bonus_for(cfg.get("topup_bonus_rules"), payment.provider, payment.amount)
+        rate = cfg.get("rebate_topup_percent", 0)
+        if type(rate) is int and 0 < rate <= 100 and not payment.order_id:
+            from paurubot.db.models import Customer as Buyer
+
+            buyer = await session.get(Buyer, payment.customer_id)
+            cash = payment.amount * rate // 100
+            if cash > 0 and buyer and buyer.shop_id == payment.shop_id and not buyer.is_reseller:
+                await wallet.reward(
+                    session,
+                    payment.shop_id,
+                    buyer.id,
+                    cash,
+                    key=f"payment:{payment.id}:cashback",
+                    memo=f"Top-up cashback #{payment.id}",
+                )
         if bonus > 0:
             await wallet.reward(
                 session,
@@ -605,6 +679,10 @@ async def fulfill_one(session: AsyncSession, payment_id: int) -> Fulfilled | Non
                 key=f"payment:{payment.id}:bonus",
                 memo=f"bonus for payment #{payment.id}",
             )
+    if credit_profile and credit_profile.credit_limit > 0:
+        from paurubot.core import resellers
+
+        await resellers.settle_debt(session, credit_profile)
     settled, error = False, None
     if payment.order_id:
         try:
@@ -682,6 +760,12 @@ async def poll_gateways(session: AsyncSession) -> int:
             confirmed += 1
             await fulfill_one(session, payment_id)
     return confirmed
+
+
+def exact_rial(payment: Payment) -> int | None:
+    if payment.provider in {"bbc", "cardpay"} and payment.provider_currency == "IRR":
+        return payment.provider_amount
+    return None
 
 
 def amount_to_pay(payment: Payment) -> int:

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, Mock, patch
 
 import pytest
 
@@ -95,6 +95,7 @@ async def test_debt_collect_is_deterministic_and_records_snapshot() -> None:
     start = datetime(2026, 11, 26, 10, 0, tzinfo=UTC)
     profile = SimpleNamespace(id=4, shop_id=1, customer_id=20, billing_debt=50_000)
     session = AsyncMock()
+    session.add = Mock()
     seen_keys: list[str] = []
 
     async def fake_collect(_s, prof, amount: int, key: str) -> int:
@@ -157,6 +158,37 @@ async def test_pay_commission_counts_subreseller_dedicated_bot_sale() -> None:
 
 
 @pytest.mark.asyncio
+async def test_pay_commission_gives_no_margin_on_a_subreseller_trial_fee() -> None:
+    parent = SimpleNamespace(id=1, shop_id=1, customer_id=10, is_current=True, discount_percent=30)
+    child = SimpleNamespace(
+        id=2, shop_id=1, customer_id=20, parent_id=1, is_current=True, discount_percent=10
+    )
+    order = SimpleNamespace(
+        id=100,
+        shop_id=42,
+        customer_id=500,
+        plan_id=None,
+        kind=OrderKind.TRIAL,
+        base_price=0,
+        reseller_discount=0,
+        amount=0,
+        params={"resale_profile": 2, "wholesale": 20_000},
+    )
+    session = AsyncMock()
+
+    async def fake_get(model, obj_id):
+        if model.__name__ == "ResellerProfile":
+            return child if obj_id == 2 else parent
+        return None
+
+    session.get = AsyncMock(side_effect=fake_get)
+    with patch.object(resellers.wallet, "commission", AsyncMock()) as comm:
+        paid = await resellers.pay_commission(session, order)
+    assert paid == 0
+    comm.assert_not_awaited()
+
+
+@pytest.mark.asyncio
 async def test_check_purchase_blocks_upgrade_over_max_total_gb() -> None:
     profile = SimpleNamespace(
         id=8,
@@ -194,7 +226,14 @@ async def test_account_auto_renew_skips_banned_and_national_mode() -> None:
         data_limit=0,
         used_bytes=0,
         auto_renew={"enabled": True},
-        plan=SimpleNamespace(is_active=True, renew_price=10_000, renew_packages=[]),
+        plan=SimpleNamespace(
+            is_active=True,
+            renewable=True,
+            renew_packages_enabled=False,
+            renew_custom_enabled=False,
+            renew_price=10_000,
+            renew_packages=[],
+        ),
     )
 
     def make_session(customer, panel):
@@ -338,6 +377,23 @@ async def test_bot_logs_merges_filters_and_redacts_for_reseller() -> None:
     csv_bytes = resale.bot_logs_csv(res)
     assert b"502 Bad Gateway" in csv_bytes
     assert b"panel_timeout" in csv_bytes
+    assert b"' =HYPERLINK" in resale.bot_logs_csv(
+        {
+            "items": [
+                {
+                    "at": "2026-11-26T10:00:00+00:00",
+                    "category": "orders",
+                    "level": "info",
+                    "title": ' =HYPERLINK("https://evil","x")',
+                    "status": "completed",
+                    "actor": "customer",
+                    "detail": "",
+                    "amount": 0,
+                    "error": None,
+                }
+            ]
+        }
+    )
 
     session.scalars = AsyncMock(side_effect=[[order], [payment], [job], [audit]])
     res_self = await resale.bot_logs(session, shop, category="audit", staff=False)

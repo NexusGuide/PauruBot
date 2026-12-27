@@ -1,0 +1,5 @@
+{
+  "partner_approved_notice": "✅ Your partner application was approved!\nOpen the «Partner bot setup» section and send your bot token (from @BotFather) plus the shop title; your bot is created automatically.",
+  "partner_trial_paused": "⚠️ Free trials paused on partner bot #{shop}: {trials} trials against {paid} paid orders.",
+  "partner_quota_alert": "⚠️ Partner bot #{shop} reached the panel quota warning (users: {users}% | traffic: {gb}%)."
+}

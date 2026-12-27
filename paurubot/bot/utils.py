@@ -35,6 +35,16 @@ async def show(
     event: Message | CallbackQuery, text: str, markup: InlineKeyboardMarkup | None = None, **kwargs: Any
 ) -> None:
     """Edit the pressed message in place when possible, else send a new one."""
+    from paurubot.bot.rich_ui import render
+
+    target = event.message if isinstance(event, CallbackQuery) else event
+    options = kwargs.pop("rich_options", {})
+    if (
+        isinstance(target, Message)
+        and not kwargs
+        and await render(target, isinstance(event, CallbackQuery), text, markup, options)
+    ):
+        return
     if isinstance(event, CallbackQuery):
         message = event.message
         if isinstance(message, Message):

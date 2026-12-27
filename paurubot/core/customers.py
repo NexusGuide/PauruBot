@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from sqlalchemy import ColumnElement, func, or_, select
+from sqlalchemy import ColumnElement, func, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -20,6 +20,18 @@ async def upsert_from_telegram(
     locale: str | None = None,
 ) -> tuple[Customer, bool]:
     """Race-safe get-or-create: concurrent first messages from one user create a single row."""
+    # Returning visitors need a last-seen write anyway. Fetch the updated row
+    # directly and retain the conflict-safe insert below for concurrent first visits.
+    existing = await session.scalar(
+        update(Customer)
+        .where(Customer.shop_id == shop_id, Customer.telegram_id == telegram_id)
+        .values(username=username, first_name=first_name, last_seen_at=utcnow(), blocked_bot_at=None)
+        .returning(Customer)
+        .execution_options(populate_existing=True, synchronize_session=False)
+    )
+    if existing is not None:
+        return existing, False
+
     stmt = (
         insert(Customer)
         .values(
@@ -106,21 +118,30 @@ async def sync_services_with_ban(session: AsyncSession, customer: Customer, bann
 
     if not await shop_settings.get(session, customer.shop_id, "ban_disables_services"):
         return 0
-    stmt = select(Service.id).where(Service.customer_id == customer.id)
+    stmt = select(Service.id).where(Service.customer_id == customer.id, Service.shop_id == customer.shop_id)
     if banned:
         stmt = stmt.where(
             Service.status.in_([ServiceStatus.ACTIVE, ServiceStatus.ON_HOLD, ServiceStatus.LIMITED])
         )
     else:
-        stmt = stmt.where(Service.status == ServiceStatus.DISABLED, Service.disabled_reason == "ban")
+        stmt = stmt.where(
+            Service.status == ServiceStatus.DISABLED, Service.disabled_reason.in_(["ban", "shop_hold"])
+        )
     ids = list(await session.scalars(stmt))
-    stamp = utcnow().strftime("%Y%m%d%H%M%S")
+    from uuid import uuid4
+
+    stamp = uuid4().hex
     for service_id in ids:
         await queue.enqueue(
             session,
             "bulk",
             "service",
-            {"service_id": service_id, "action": "disable" if banned else "enable", "reason": "ban"},
+            {
+                "service_id": service_id,
+                "action": "disable" if banned else "enable",
+                "reason": "ban",
+                "owner": customer.id,
+            },
             shop_id=customer.shop_id,
             dedupe_key=f"ban:{service_id}:{int(banned)}:{stamp}",
         )
@@ -151,3 +172,23 @@ async def referral_count(session: AsyncSession, customer_id: int) -> int:
     return int(
         await session.scalar(select(func.count(Customer.id)).where(Customer.referrer_id == customer_id)) or 0
     )
+
+
+async def reconcile_ban(session: AsyncSession, service: Service, owner: int | None, disable: bool) -> bool:
+    """Check current ownership and intent after acquiring the panel-operation lease."""
+    if owner is not None and owner != service.customer_id:
+        return False
+    banned = await session.scalar(
+        select(Customer.is_banned).where(
+            Customer.id == service.customer_id, Customer.shop_id == service.shop_id
+        )
+    )
+    if banned is None or banned != disable:
+        return False
+    if disable:
+        return not service.disabled_reason and service.status in {
+            ServiceStatus.ACTIVE,
+            ServiceStatus.LIMITED,
+            ServiceStatus.ON_HOLD,
+        }
+    return service.disabled_reason in {"ban", "shop_hold"}

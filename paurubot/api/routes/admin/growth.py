@@ -23,6 +23,8 @@ from paurubot.db.models import (
     GiftCode,
     GiftRedemption,
     JobStatus,
+    Order,
+    OrderStatus,
 )
 from paurubot.worker import queue
 
@@ -149,7 +151,54 @@ async def list_codes(
         select(DiscountCode).where(DiscountCode.shop_id == ctx.shop_id).order_by(DiscountCode.id.desc()),
         page,
     )
-    return {"items": [await _code_out(db, c) for c in rows], "total": total}
+    result: dict[str, Any] = {"items": [await _code_out(db, c) for c in rows], "total": total}
+    if ctx.can("orders.read") and not ctx.scoped:
+        used, completed, buyers, savings, sales = (
+            await db.execute(
+                select(
+                    func.count(func.distinct(DiscountRedemption.code_id)),
+                    func.count(Order.id),
+                    func.count(func.distinct(Order.customer_id)),
+                    func.coalesce(func.sum(DiscountRedemption.amount), 0),
+                    func.coalesce(func.sum(Order.amount), 0),
+                )
+                .select_from(DiscountRedemption)
+                .join(Order, Order.id == DiscountRedemption.order_id)
+                .join(DiscountCode, DiscountCode.id == DiscountRedemption.code_id)
+                .where(
+                    DiscountRedemption.shop_id == ctx.shop_id,
+                    DiscountCode.shop_id == ctx.shop_id,
+                    Order.shop_id == ctx.shop_id,
+                    Order.status == OrderStatus.COMPLETED,
+                )
+            )
+        ).one()
+        totals = (
+            await db.execute(
+                select(DiscountRedemption.code_id, func.count(Order.id), func.sum(Order.amount))
+                .join(Order, Order.id == DiscountRedemption.order_id)
+                .where(
+                    DiscountRedemption.shop_id == ctx.shop_id,
+                    Order.shop_id == ctx.shop_id,
+                    Order.status == OrderStatus.COMPLETED,
+                    DiscountRedemption.code_id.in_([row.id for row in rows]),
+                )
+                .group_by(DiscountRedemption.code_id)
+            )
+        ).all()
+        by_code = {key: {"completed": count, "sales": int(amount or 0)} for key, count, amount in totals}
+        for item in result["items"]:
+            item["performance"] = by_code.get(item["id"], {"completed": 0, "sales": 0})
+        result["summary"] = {
+            "used": used,
+            "completed": completed,
+            "sales": int(sales),
+            "average": int(sales) // completed if completed else 0,
+            "savings": int(savings),
+            "buyers": int(buyers),
+            "unused": total - used,
+        }
+    return result
 
 
 @router.post("/discounts")
@@ -397,6 +446,66 @@ async def _check_audience(db: DB, shop_id: int, body: BroadcastBody) -> dict[str
     return {}
 
 
+class ButtonSetBody(BaseModel):
+    name: str = Field(min_length=1, max_length=64)
+    buttons: list[dict[str, str]] = Field(min_length=1, max_length=6)
+
+
+Sender = Annotated[StaffContext, Depends(require("broadcast.send"))]
+
+
+async def _button_sets(db: DB, shop_id: int, *, write: bool = False) -> list[dict[str, Any]]:
+    from paurubot.db.models import Shop, ShopSetting
+
+    if write:
+        await db.scalar(select(Shop.id).where(Shop.id == shop_id).with_for_update())
+    value = await db.scalar(
+        select(ShopSetting.value).where(
+            ShopSetting.shop_id == shop_id, ShopSetting.key == "broadcast_button_sets"
+        )
+    )
+    return list(value or [])
+
+
+async def _save_sets(db: DB, shop_id: int, items: list[dict[str, Any]]) -> None:
+    from sqlalchemy.dialects.postgresql import insert
+
+    from paurubot.db.models import ShopSetting
+
+    stmt = insert(ShopSetting).values(shop_id=shop_id, key="broadcast_button_sets", value=items)
+    await db.execute(stmt.on_conflict_do_update(index_elements=["shop_id", "key"], set_={"value": items}))
+
+
+@router.get("/broadcast-button-sets")
+async def button_sets(ctx: Sender, db: DB) -> list[dict[str, Any]]:
+    return await _button_sets(db, ctx.shop_id)
+
+
+@router.post("/broadcast-button-sets")
+async def add_button_set(body: ButtonSetBody, ctx: Sender, db: DB) -> dict[str, Any]:
+    from paurubot.core.broadcasts import valid_button
+
+    if not body.name.strip() or not all(valid_button(b) for b in body.buttons):
+        raise HTTPException(status_code=422, detail="bad_button")
+    items = await _button_sets(db, ctx.shop_id, write=True)
+    name = body.name.strip()
+    if len(items) >= 100 or any(item["name"].casefold() == name.casefold() for item in items):
+        raise HTTPException(status_code=409, detail="button_set_conflict")
+    item = {"id": secrets.token_hex(12), "name": name, "buttons": body.buttons}
+    await _save_sets(db, ctx.shop_id, [*items, item])
+    return item
+
+
+@router.delete("/broadcast-button-sets/{set_id}")
+async def remove_button_set(set_id: str, ctx: Sender, db: DB) -> dict[str, bool]:
+    items = await _button_sets(db, ctx.shop_id, write=True)
+    kept = [entry for entry in items if entry["id"] != set_id]
+    if len(items) == len(kept):
+        raise HTTPException(status_code=404, detail="not_found")
+    await _save_sets(db, ctx.shop_id, kept)
+    return {"ok": True}
+
+
 @router.get("/broadcasts")
 async def list_broadcasts(
     ctx: Annotated[StaffContext, Depends(require("broadcast.send"))],
@@ -480,7 +589,7 @@ async def send_test_broadcast(
     if bot is None:
         raise HTTPException(status_code=502, detail="telegram_unavailable")
     try:
-        await telegram.deliver(handlers.broadcast_copier(bot, draft)(int(chat_id)))
+        await telegram.deliver((await handlers.prepared_copier(db, bot, draft))(int(chat_id)))
     except telegram.Undeliverable as exc:
         raise HTTPException(status_code=422, detail="no_telegram") from exc
     except Exception as exc:
@@ -685,7 +794,25 @@ async def list_gifts(
     rows, total = await paginate(
         db, select(GiftCode).where(GiftCode.shop_id == ctx.shop_id).order_by(GiftCode.id.desc()), page
     )
-    return {"items": [plain(c, GIFT_FIELDS) for c in rows], "total": total}
+    import re
+
+    from paurubot.db.base import utcnow
+    from paurubot.db.models import Shop
+
+    username = await db.scalar(select(Shop.bot_username).where(Shop.id == ctx.shop_id))
+    items = []
+    for c in rows:
+        item = plain(c, GIFT_FIELDS)
+        if (
+            username
+            and c.is_active
+            and (c.expires_at is None or c.expires_at > utcnow())
+            and (c.max_uses is None or c.used_count < c.max_uses)
+            and re.fullmatch(r"[A-Za-z0-9_-]{4,32}", c.code)
+        ):
+            item["start_link"] = f"https://t.me/{username.lstrip('@')}?start=gift_{c.code}"
+        items.append(item)
+    return {"items": items, "total": total}
 
 
 @router.post("/gift-codes")
@@ -842,7 +969,6 @@ async def gift_redemptions(
 
 # ---------------------------------------------------------------- lotteries (GRW-04)
 
-Sender = Annotated[StaffContext, Depends(require("broadcast.send"))]
 LOTTERY_FIELDS = [
     "id",
     "title",
@@ -1088,6 +1214,8 @@ async def referral_leaderboard(
     limit: int = Query(default=50, ge=1, le=200),
 ) -> dict[str, Any]:
     """Top referrers by invited friends, qualified purchases, commission earned, and free configs."""
+    if ctx.scoped:
+        raise HTTPException(status_code=403, detail="forbidden")
     from paurubot.db.base import utcnow
     from paurubot.db.models import (
         LedgerAccount,
@@ -1211,3 +1339,42 @@ async def referral_leaderboard(
         },
         "items": items,
     }
+
+
+@router.get("/broadcasts/{broadcast_id}/failures")
+async def broadcast_failures(
+    broadcast_id: int, ctx: Sender, db: DB, page: Annotated[Page, Depends(page_params)]
+) -> dict[str, Any]:
+    from paurubot.db.models.ops import BroadcastRecipient as Recipient
+
+    row = await owned(db, Broadcast, broadcast_id, ctx)
+    stmt = (
+        select(Recipient)
+        .where(Recipient.broadcast_id == row.id, Recipient.reason != "target")
+        .order_by(Recipient.customer_id)
+    )
+    rows, total = await paginate(db, stmt, page)
+    return {"items": [{"customer_id": r.customer_id, "reason": r.reason} for r in rows], "total": total}
+
+
+@router.post("/broadcasts/{broadcast_id}/retry")
+async def retry_broadcast(
+    broadcast_id: int, group: Literal["failed", "unknown", "both"], ctx: Sender, db: DB
+) -> dict[str, int]:
+    from paurubot.core.broadcast_retry import create_retry
+
+    source = await owned(db, Broadcast, broadcast_id, ctx)
+    retry = await create_retry(db, source, ctx.staff.id, group)
+    if retry is None:
+        raise HTTPException(status_code=409, detail="broadcast_retry_unavailable")
+    await record(
+        db,
+        shop_id=ctx.shop_id,
+        actor=ctx.actor,
+        action="broadcast.retry",
+        entity="broadcast",
+        entity_id=retry.id,
+        after={"source": source.id, "group": group},
+    )
+    await db.commit()
+    return {"id": retry.id}

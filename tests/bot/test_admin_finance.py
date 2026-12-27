@@ -371,3 +371,17 @@ async def test_disabling_unsafe_existing_policy_is_never_blocked(session, env): 
     target = await setting_preview(env, "card_auto_approve", False)
     await env["send"](callback_update(OWNER, target))
     assert not (await shop_settings.load(session, env["shop"].id, fresh=True))["card_auto_approve"]
+
+
+def test_existing_payment_button_indices() -> None:
+    from paurubot.bot.routers import admin_config
+
+    assert ui.GATEWAYS[8] == "abangateway"
+    assert ui.GATEWAYS[13] == "aqayepardakht"
+    assert ui.KEYS[13] == "aqayepardakht_enabled"
+    assert admin_config.CONFIG_KEYS.index("zibal_enabled") > admin_config.CONFIG_KEYS.index(
+        "atlaspay_api_key"
+    )
+    assert ui.KEYS[14] == "card_random_tail"
+    assert ui.KEYS[35] == "card_accounts"
+    assert admin_config.CONFIG_KEYS.index("bbc_enabled") > admin_config.CONFIG_KEYS.index("atlaspay_api_key")

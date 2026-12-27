@@ -111,3 +111,173 @@ def test_settings_validation_for_new_section2_specs() -> None:
         settings._check("qr_background_url", "http://cdn.example.com/qr.png")
     with pytest.raises(settings.SettingError):
         settings._check("qr_caption", "x" * 801)
+
+
+@pytest.mark.asyncio
+async def test_cancellation_refund_override_needs_wallet_adjust() -> None:
+    from fastapi import HTTPException
+
+    from paurubot.api.routes.admin.cancellations import Decision, decide_cancellation
+
+    ctx = SimpleNamespace(scoped=False, can=lambda permission: False)
+    with pytest.raises(HTTPException) as exc:
+        await decide_cancellation(1, Decision(approve=True, refund_amount=5_000), ctx, AsyncMock())
+    assert exc.value.status_code == 403
+
+
+async def test_fixed_renewal_waits_on_early_exhaustion(session, monkeypatch):  # type: ignore[no-untyped-def]
+    from paurubot.core.formatting import processing_key
+    from paurubot.db.models import Order, OrderStatus, Service
+    from tests import factories
+
+    shop = await factories.shop(session)
+    customer = await factories.customer(session, shop)
+    panel = await factories.panel(session, shop)
+    now = orders.utcnow()
+    target = now + timedelta(days=3)
+    svc = Service(
+        shop_id=shop.id,
+        customer_id=customer.id,
+        panel_id=panel.id,
+        panel_username="reserve",
+        status=ServiceStatus.ACTIVE,
+        expire_at=now + timedelta(days=1),
+        data_limit=100,
+        used_bytes=100,
+    )
+    session.add(svc)
+    await session.flush()
+    monkeypatch.setattr(orders.shop_settings, "get", AsyncMock(return_value=True))
+    order = Order(
+        shop_id=shop.id,
+        customer_id=customer.id,
+        service_id=svc.id,
+        kind=OrderKind.RENEW,
+        status=OrderStatus.PAID,
+        amount=500,
+        params={"fixed_start": True, "queued_start_at": target.isoformat()},
+    )
+    session.add(order)
+    await session.flush()
+    assert await orders.queued_until(session, order) == target
+    await orders.enqueue_provision(session, order)
+    assert processing_key(order.params)[0] == "renew_fixed"
+    assert await orders.release_queued(session, svc.id) == 0
+    assert not await orders.has_queued(session, svc.id)
+    order.params = {"queued": True}
+    await session.flush()
+    assert await orders.release_queued(session, svc.id) == 1
+    assert await orders.has_queued(session, svc.id)
+
+
+async def test_follow_expiry(session, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    from sqlalchemy import select
+
+    from paurubot.db.models import Job, Order, OrderStatus, Service
+    from tests import factories
+
+    shop = await factories.shop(session)
+    customer = await factories.customer(session, shop)
+    panel = await factories.panel(session, shop)
+    end = orders.utcnow() + timedelta(days=3)
+    service = Service(
+        shop_id=shop.id,
+        customer_id=customer.id,
+        panel_id=panel.id,
+        panel_username="changing",
+        status=ServiceStatus.LIMITED,
+        expire_at=end,
+        data_limit=50,
+        used_bytes=50,
+    )
+    session.add(service)
+    await session.flush()
+    monkeypatch.setattr(orders.shop_settings, "get", AsyncMock(return_value=True))
+    order = Order(
+        shop_id=shop.id,
+        customer_id=customer.id,
+        service_id=service.id,
+        kind=OrderKind.RENEW,
+        status=OrderStatus.PAID,
+        amount=500,
+        params={"follow_expiry": True, "fixed_start": True, "queued_start_at": end.isoformat()},
+    )
+    session.add(order)
+    await session.flush()
+    await orders.enqueue_provision(session, order)
+    await session.flush()
+    service.expire_at = end + timedelta(days=2)
+    await orders.refresh_expiry_jobs(session, service)
+    assert (
+        await session.scalar(select(Job.run_at).where(Job.dedupe_key == f"order:{order.id}:provision"))
+        == service.expire_at
+    )
+    assert await orders.release_queued(session, service.id) == 0
+
+
+def test_combined_start() -> None:
+    from paurubot.db.models import Service
+
+    now = orders.utcnow()
+    svc = Service(status=ServiceStatus.ACTIVE, data_limit=50, used_bytes=0, expire_at=now + timedelta(days=3))
+    start = now + timedelta(days=5)
+    assert orders.combined_due(svc, start) == svc.expire_at
+    svc.expire_at = start + timedelta(days=2)
+    assert orders.combined_due(svc, start) == start
+    svc.used_bytes = 50
+    assert orders.combined_due(svc, start) < start
+
+
+async def test_volume_waits_after_expiry(session, monkeypatch):  # type: ignore[no-untyped-def]
+    from paurubot.core.formatting import processing_key
+    from paurubot.db.models import Order, OrderStatus, Service
+    from tests import factories
+
+    shop = await factories.shop(session)
+    customer = await factories.customer(session, shop)
+    panel = await factories.panel(session, shop)
+    now = orders.utcnow()
+
+    svc = Service(
+        shop_id=shop.id,
+        customer_id=customer.id,
+        panel_id=panel.id,
+        panel_username="reserve",
+        status=ServiceStatus.ACTIVE,
+        expire_at=now + timedelta(days=1),
+        data_limit=100,
+        used_bytes=70,
+    )
+    session.add(svc)
+    await session.flush()
+    monkeypatch.setattr(orders.shop_settings, "get", AsyncMock(return_value=True))
+    order = Order(
+        shop_id=shop.id,
+        customer_id=customer.id,
+        service_id=svc.id,
+        kind=OrderKind.RENEW,
+        status=OrderStatus.PAID,
+        amount=500,
+        params={"volume_only": True},
+    )
+    session.add(order)
+    await session.flush()
+    from paurubot.provisioning import sync
+
+    await orders.enqueue_provision(session, order)
+    assert processing_key(order.params)[0] == "renew_volume_wait"
+    svc.status = ServiceStatus.EXPIRED
+    await session.flush()
+    monkeypatch.setattr(sync.shop_settings, "load", AsyncMock(return_value={}))
+    await sync.evaluate_alerts(session, svc, ServiceStatus.ACTIVE)
+    assert await orders.release_queued(session, svc.id) == 0
+    from sqlalchemy import select
+
+    from paurubot.db.models import Job, JobStatus
+
+    query = select(Job.status).where(Job.dedupe_key == f"order:{order.id}:provision")
+    assert await session.scalar(query) == JobStatus.PAUSED
+    svc.status = ServiceStatus.LIMITED
+    await sync.evaluate_alerts(session, svc, ServiceStatus.EXPIRED)
+    assert await session.scalar(query) == JobStatus.QUEUED
+    assert await orders.release_volume(session, svc.id) == 0

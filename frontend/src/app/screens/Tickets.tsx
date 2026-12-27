@@ -110,7 +110,7 @@ export function Tickets() {
       }
     >
       <div className="app-card">
-        <Item icon={<Icon name="plus" />} tone="green" title={t("tickets_new")} sub={t("tickets_new_sub")} to="/tickets/new" />
+        {data?.intake === false ? <p className="app-note">{t("err_ticket_intake_paused")}</p> : <Item icon={<Icon name="plus" />} tone="green" title={t("tickets_new")} sub={t("tickets_new_sub")} to="/tickets/new" />}
         {me?.shop.support && (
           <Item
             icon={<Icon name="headset" />}
@@ -198,7 +198,9 @@ function NewTicketForm({ serviceId }: { serviceId: number | null }) {
   const [writeError, setWriteError] = useState<string | null>(null);
   const guard = useRef(false);
   const live = useLive();
-  const blocked = saving || busy || !data || !subject.trim() || !text.trim() || (serviceId !== null && (linked.busy || !!linked.error || !linked.data));
+  const maxBody = data?.body_max ?? 4000;
+  const count = Array.from(text).length;
+  const blocked = count > maxBody || saving || busy || data?.intake === false || !data || !subject.trim() || !text.trim() || (serviceId !== null && (linked.busy || !!linked.error || !linked.data));
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     if (guard.current || blocked) return;
@@ -216,6 +218,7 @@ function NewTicketForm({ serviceId }: { serviceId: number | null }) {
   };
   return (
     <Screen title={t("tickets_new")}>
+      {data?.intake === false && <p role="alert">{t("err_ticket_intake_paused")}</p>}
       <div className="app-note">
         <Icon name="help" size={20} />
         <span>{t("tickets_media_hint")}</span>
@@ -242,9 +245,9 @@ function NewTicketForm({ serviceId }: { serviceId: number | null }) {
           <input aria-label={t("tickets_subject")} value={subject} maxLength={128} required
             placeholder={t("tickets_subject_placeholder")} onChange={(event) => setSubject(event.target.value)} />
           <p className="app-lbl mt-4">{t("tickets_message")}</p>
-          <textarea aria-label={t("tickets_message")} value={text} rows={8} maxLength={4000} required
+          <textarea aria-label={t("tickets_message")} value={text} rows={8} aria-invalid={count > maxBody} required
             placeholder={t("tickets_message_placeholder")} onChange={(event) => setText(event.target.value)} />
-          <p className="app-hint mt-2 px-1 text-xs">{t("tickets_characters", { count: text.length, max: 4000 })}</p>
+          <p className="app-hint mt-2 px-1 text-xs">{t("tickets_characters", { count, max: maxBody })}</p>
         </fieldset>
         {writeError && <p role="alert" className="app-note mt-4" data-tone="danger">{writeError}</p>}
         <ActionBar
@@ -288,9 +291,11 @@ function Thread({ id, backTo }: { id: number; backTo: string }) {
   const ticket = confirmed ?? data?.ticket;
   const [mediaBusy, setMediaBusy] = useState(false);
   const replyIntent = useRef<{ body: string; key: string } | null>(null);
+  const maxBody = data?.body_max ?? 4000;
+  const count = Array.from(text).length;
   const unavailable = saving || busy || mediaBusy;
   const run = async (action: "reply" | "close" | "older") => {
-    if (guard.current || unavailable || !data || (action === "reply" && (!text.trim() || ticket?.status === "closed"))) return;
+    if (guard.current || unavailable || !data || (action === "reply" && (count > maxBody || !text.trim() || (ticket?.status === "closed" && !data.can_reopen)))) return;
     guard.current = true; setSaving(true); setWriteError(null);
     try {
       if (action === "older") {
@@ -384,7 +389,10 @@ function Thread({ id, backTo }: { id: number; backTo: string }) {
       </ol>
 
       {writeError && <p role="alert" className="app-note" data-tone="danger">{writeError}</p>}
-      {ticket?.status === "closed" ? (
+      {data && text && (ticket?.status !== "closed" || data.can_reopen) && (
+        <p className="app-hint text-xs" role="status">{t("tickets_characters", { count, max: maxBody })}</p>
+      )}
+      {ticket?.status === "closed" && !data?.can_reopen ? (
         <p className="app-hint mx-auto mt-4 max-w-xs text-center text-sm">{t("tickets_closed_hint")}</p>
       ) : data && (
         <form
@@ -397,7 +405,7 @@ function Thread({ id, backTo }: { id: number; backTo: string }) {
             value={text}
             disabled={unavailable || confirmClose}
             rows={2}
-            maxLength={4000}
+            aria-invalid={count > maxBody}
             required
             placeholder={t("tickets_reply_placeholder")}
             onChange={(event) => setText(event.target.value)}
@@ -406,13 +414,13 @@ function Thread({ id, backTo }: { id: number; backTo: string }) {
             type="submit"
             className="app-send app-rip-host"
             aria-label={t(saving ? "tickets_sending" : "tickets_send_reply")}
-            disabled={unavailable || confirmClose || !text.trim()}
+            disabled={unavailable || confirmClose || count > maxBody || !text.trim()}
           >
             <Icon name="send" size={19} />
           </button>
         </form>
       )}
-      {data && ticket?.status !== "closed" && <TicketUpload key={id} id={id} disabled={saving || busy || confirmClose} onBusy={setMediaBusy} onSaved={() => { setOlder([]); setCursor(undefined); void reload(); }} />}
+      {data && data.files_enabled !== false && (ticket?.status !== "closed" || data.can_reopen) && <TicketUpload maxMb={data.file_mb ?? 4} key={id} id={id} disabled={saving || busy || confirmClose} onBusy={setMediaBusy} onSaved={() => { setOlder([]); setCursor(undefined); void reload(); }} />}
       {saving && <p role="status" className="sr-only">{t("tickets_loading")}</p>}
     </Screen>
   );

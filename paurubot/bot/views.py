@@ -6,6 +6,7 @@ import asyncio
 import base64
 import io
 import logging
+import re
 import ssl
 import time
 from collections.abc import Mapping
@@ -18,7 +19,6 @@ from qrcode.exceptions import DataOverflowError
 from paurubot.core.formatting import days_left, esc, jdate, money, size
 from paurubot.db.models import Order, Plan, Service
 from paurubot.i18n import Texts
-from paurubot.i18n import render as render_template
 
 log = logging.getLogger(__name__)
 MAX_QR_BG_BYTES = 2 * 1024 * 1024
@@ -29,7 +29,7 @@ _QR_BG_CACHE_MAX = 8
 _qr_bg_cache: dict[str, tuple[float, bytes]] = {}
 
 
-def service_card(t: Texts, service: Service, link: str | None = None) -> str:
+def service_card(t: Texts, service: Service, link: str | None = None, *, rich: bool = False) -> str:
     if service.data_limit:
         remaining = max(0, service.data_limit - service.used_bytes)
         volume = t(
@@ -47,27 +47,49 @@ def service_card(t: Texts, service: Service, link: str | None = None) -> str:
     from paurubot.panels.registry import delivery_of
 
     kind = delivery_of(service.panel.kind if service.panel else None)
+    national = bool(service.panel and service.panel.national_mode)
+    password = "-" if national else str((service.panel_data or {}).get("password") or "-")
+    username = service.panel_username
+    label = service.label or service.panel_username
+    location = (
+        t.location_name(service.panel.location.title)
+        if service.panel and service.panel.location
+        else (service.panel.name if service.panel else "-")
+    )
+    sub = "-" if national else str(link or service.subscription_url or "-")
+    if rich:
+        # The same fields as a bordered key/value table, for shops that prefer it (Foxima parity).
+        from paurubot.foxima.ux import render_table_html
+
+        rows = [
+            {"label": t("rich_status"), "value": t(f"status_{service.status.value}")},
+            {"label": t("infocard_location"), "value": location},
+            {"label": t("infocard_usage"), "value": volume},
+            {"label": t("infocard_ends"), "value": expiry},
+        ]
+        if kind != "account":
+            rows.insert(0, {"label": t("rich_username"), "value": username})
+            if password != "-":
+                rows.append({"label": t("rich_password"), "value": password})
+        if sub != "-":
+            rows.append({"label": t("rich_link"), "value": sub})
+        card = render_table_html(rows, title=label)
+        if national:
+            card += "\n\n" + t("national_service_notice")
+        return card
     key = {"wireguard": "service_card_wireguard", "account": "service_card_account"}.get(kind, "service_card")
     card = t(
         key,
-        password="-"
-        if service.panel and service.panel.national_mode
-        else esc((service.panel_data or {}).get("password") or "-"),
-        label=esc(service.label or service.panel_username),
-        username=esc(service.panel_username),
+        password=esc(password),
+        label=esc(label),
+        username=esc(username),
         status=t(f"status_{service.status.value}"),
-        location=esc(
-            service.panel.location.title
-            if service.panel and service.panel.location
-            else (service.panel.name if service.panel else "-")
-        ),
+        location=esc(location),
         volume=volume,
         expiry=expiry,
-        sub="-"
-        if service.panel and service.panel.national_mode
-        else esc(link or service.subscription_url or "-"),
+        sub=esc(sub),
     )
-    if service.panel and service.panel.national_mode:
+    if national:
         card += "\n\n" + t("national_service_notice")
     return card
 
@@ -107,7 +129,9 @@ def checkout_text(
     if order.reseller_discount:
         key = "checkout_tier_discount" if order.params.get("tier") else "checkout_reseller_discount"
         lines.append(t(key, amount=money(order.reseller_discount)))
-    if order.code_discount:
+    if order.params.get("surprise"):
+        lines.append(t("surprise_saving", amount=money(order.code_discount)))
+    elif order.code_discount:
         lines.append(t("checkout_code_discount", amount=money(order.code_discount), code=esc(code or "")))
     lines.append(t("checkout_total", amount=money(order.amount)))
     lines.append(t("checkout_balance", balance=money(balance)))
@@ -226,10 +250,9 @@ def render_qr_caption(t: Texts, service: Any, link: str, cfg: Mapping[str, Any])
     name = esc(str(getattr(service, "label", None) or getattr(service, "panel_username", "") or ""))
     username = esc(str(getattr(service, "panel_username", "") or ""))
     shop = str(t.context.get("shop") or "")
-    rendered = render_template(
-        esc(custom),
-        {"name": name, "username": username, "shop": shop, "link": f"<code>{esc(link)}</code>"},
-    )
+    values = {"name": name, "username": username, "shop": shop, "link": f"<code>{esc(link)}</code>"}
+    # Substitute only the safe placeholders; unknown names and attribute paths stay literal.
+    rendered = re.sub(r"\{(name|username|shop|link)\}", lambda m: values[m.group(1)], esc(custom))
     if tail and "{link}" not in custom:
         rendered += tail
     return rendered[:1024]

@@ -1,4 +1,6 @@
 {
+  "adm_f_gateway_cardpay": "CardPay",
+  "adm_f_gateway_bbc": "BezanBeCard",
   "adm_f_home": "💎 <b>Finance & payments</b>\nManage reports, gateways and card transfers here.",
   "adm_f_closed": "🔒 Finance closed.",
   "adm_f_gateways": "🏦 Manage gateways",
@@ -52,6 +54,7 @@
   "adm_f_gateway_zarinpal": "Zarinpal",
   "adm_f_gateway_crypto": "Direct crypto",
   "adm_f_gateway_stars": "⭐ Telegram Stars",
+  "adm_f_gateway_zibal": "Zibal",
   "adm_f_gateway_aqayepardakht": "Aqayepardakht",
   "adm_f_setting_min_topup": "Shared minimum top-up (IRT)",
   "adm_f_setting_max_topup": "Shared maximum payment (IRT)",

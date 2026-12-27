@@ -157,6 +157,7 @@ export const NAV_GROUPS: NavGroup[] = [
           page("/backups", "nav_backups", "backup", { permission: "backups.manage" }),
           page("/migration", "nav_migration", "backup", { permission: "backups.manage" }),
           page("/updates", "nav_updates", "refresh", { permission: "backups.manage" }),
+          page("/operations", "nav_operations", "jobs", { permission: "settings.write", shopWide: true }),
         ],
       },
       single(page("/audit", "nav_audit", "audit", { permission: "audit.read" })),

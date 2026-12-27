@@ -26,14 +26,19 @@ Every route the server answers, with who may call it. Staff routes accept the ad
 | GET | `/api/admin/backups/{name}` | `backups.manage` | Download backup |
 | GET | `/api/admin/backups` | `backups.manage` | List backups |
 | POST | `/api/admin/backups` | `backups.manage` | Start backup |
+| DELETE | `/api/admin/broadcast-button-sets/{set_id}` | `broadcast.send` | Remove button set |
+| GET | `/api/admin/broadcast-button-sets` | `broadcast.send` | Button sets |
+| POST | `/api/admin/broadcast-button-sets` | `broadcast.send` | Add button set |
 | GET | `/api/admin/broadcasts/audience` | `broadcast.send` | Audience size |
 | POST | `/api/admin/broadcasts/clear` | `broadcast.send` | Remove every finished broadcast from the history; running and paused ones stay. |
 | GET | `/api/admin/broadcasts/targeted/audience` | `broadcast.send` | Targeted audience size |
 | POST | `/api/admin/broadcasts/targeted` | `broadcast.send` | Create targeted broadcast |
 | POST | `/api/admin/broadcasts/test` | `broadcast.send` | Send test broadcast |
 | POST | `/api/admin/broadcasts/{broadcast_id}/cancel` | `broadcast.send` | Cancel broadcast |
+| GET | `/api/admin/broadcasts/{broadcast_id}/failures` | `broadcast.send` | Broadcast failures |
 | POST | `/api/admin/broadcasts/{broadcast_id}/pause` | `broadcast.send` | Pause broadcast |
 | POST | `/api/admin/broadcasts/{broadcast_id}/resume` | `broadcast.send` | Resume broadcast |
+| POST | `/api/admin/broadcasts/{broadcast_id}/retry` | `broadcast.send` | Retry broadcast |
 | DELETE | `/api/admin/broadcasts/{broadcast_id}` | `broadcast.send` | Delete broadcast |
 | GET | `/api/admin/broadcasts` | `broadcast.send` | List broadcasts |
 | POST | `/api/admin/broadcasts` | `broadcast.send` | Create broadcast |
@@ -67,6 +72,11 @@ Every route the server answers, with who may call it. Staff routes accept the ad
 | GET | `/api/admin/connection` | `panels.read` | Connection |
 | DELETE | `/api/admin/contacts/{row_id}` | `settings.write` | Remove contact |
 | POST | `/api/admin/contacts` | `settings.write` | Add contact |
+| GET | `/api/admin/customer-bots/feature-defaults` | `resellers.manage` | Global default features inherited by every child bot (reseller, own-panel, partner). |
+| PUT | `/api/admin/customer-bots/feature-defaults` | `resellers.manage` | Save child feature defaults |
+| POST | `/api/admin/customer-bots/{shop_id}/features/reset` | `resellers.manage` | Reset child bot features |
+| GET | `/api/admin/customer-bots/{shop_id}/features` | `resellers.manage` | Return defaults, per-bot overrides, hard locks, and effective features for one child bot. |
+| PUT | `/api/admin/customer-bots/{shop_id}/features` | `resellers.manage` | Save child bot features |
 | GET | `/api/admin/customer-bots/{shop_id}/logs.csv` | `resellers.manage` | Export the selected customer/reseller bot logs as CSV. |
 | GET | `/api/admin/customer-bots/{shop_id}/logs` | `resellers.manage` | Unified activity, order, payment, job and audit logs for a selected customer/reseller bot. |
 | GET | `/api/admin/customer-bots` | `resellers.manage` | Every bot the shop's customers run: resellers' bots selling the shop's plans (TEN-04) and |
@@ -109,6 +119,40 @@ Every route the server answers, with who may call it. Staff routes accept the ad
 | GET | `/api/admin/domains` | `settings.read` | List domains |
 | POST | `/api/admin/domains` | `panels.secrets` | Add domain |
 | GET | `/api/admin/export/{kind}.xlsx` | `dashboard.view` | Excel download of one table, for a date range (FIN-05). |
+| POST | `/api/admin/foxima/bulk-price` | `catalog.write` | Bulk price |
+| POST | `/api/admin/foxima/card-deposits/{deposit_id}/attach` | `settings.write` | Credit a named card payment from an unmatched deposit; a shortfall is disputed, not credited. |
+| POST | `/api/admin/foxima/card-deposits/{deposit_id}/ignore` | `settings.write` | Ignore card deposit |
+| GET | `/api/admin/foxima/card-deposits` | `settings.read` | Bank SMS deposits of this shop that matched no open card payment (Forapp parity). |
+| DELETE | `/api/admin/foxima/card-rules/{rule_id}` | `settings.write` | Delete card rule |
+| GET | `/api/admin/foxima/card-rules` | `settings.read` | List card rules |
+| POST | `/api/admin/foxima/card-rules` | `settings.write` | Create card rule |
+| POST | `/api/admin/foxima/disputes/{dispute_id}/resolve` | `services.write` | Resolve dispute |
+| GET | `/api/admin/foxima/disputes` | `services.write` | List service disputes |
+| DELETE | `/api/admin/foxima/file-rules/{rule_id}` | `settings.write` | Delete file rule |
+| GET | `/api/admin/foxima/file-rules` | `settings.read` | List file rules |
+| POST | `/api/admin/foxima/file-rules` | `settings.write` | Create file rule |
+| GET | `/api/admin/foxima/logs/download` | `audit.read` | Download logs |
+| GET | `/api/admin/foxima/logs/read` | `audit.read` | Read logs |
+| GET | `/api/admin/foxima/logs` | `audit.read` | List logs |
+| POST | `/api/admin/foxima/rich-table/preview` | `settings.read` | Preview rich table |
+| DELETE | `/api/admin/foxima/section-media/{section_id}` | `settings.write` | Delete section media |
+| PUT | `/api/admin/foxima/section-media/{section_id}` | `settings.write` | Put section media |
+| GET | `/api/admin/foxima/section-media` | `settings.read` | List section media |
+| GET | `/api/admin/foxima/settings` | `settings.read` | Get foxima settings |
+| PATCH | `/api/admin/foxima/settings` | `settings.write` | Patch foxima settings |
+| POST | `/api/admin/foxima/shelves/maps` | `catalog.write` | Create shelf map |
+| POST | `/api/admin/foxima/shelves/{shelf_id}/items` | `catalog.write` | Add shelf items |
+| GET | `/api/admin/foxima/shelves` | `settings.read` | List shelves |
+| POST | `/api/admin/foxima/shelves` | `catalog.write` | Create shelf |
+| GET | `/api/admin/foxima/telemetry` | `settings.read` | Recent Mini App UI actions and client errors the shop collected (0.1.2 endpoint). |
+| POST | `/api/admin/foxima/temp-texts/{item_id}/revert` | `settings.write` | Revert temp text |
+| GET | `/api/admin/foxima/temp-texts` | `settings.read` | List temp texts |
+| POST | `/api/admin/foxima/temp-texts` | `settings.write` | Create temp text |
+| DELETE | `/api/admin/foxima/test-overrides/{override_id}` | `services.write` | Delete test override |
+| GET | `/api/admin/foxima/test-overrides` | `settings.read` | List test overrides |
+| POST | `/api/admin/foxima/test-overrides` | `services.write` | Upsert test override |
+| GET | `/api/admin/foxima/tronado-disputes` | `settings.read` | List tronado disputes |
+| GET | `/api/admin/foxima/trust-queue` | `settings.read` | List trust queue |
 | POST | `/api/admin/gift-codes/bulk` | `discounts.write` | Create gifts bulk |
 | GET | `/api/admin/gift-codes/{code_id}/redemptions` | `discounts.write` | Gift redemptions |
 | DELETE | `/api/admin/gift-codes/{code_id}` | `discounts.write` | Delete gift |
@@ -118,6 +162,8 @@ Every route the server answers, with who may call it. Staff routes accept the ad
 | POST | `/api/admin/inbox/dismiss` | `dashboard.view` | Dismiss |
 | POST | `/api/admin/inbox/reset` | `dashboard.view` | Bring back every inbox item this staff member dismissed. |
 | GET | `/api/admin/inbox` | `dashboard.view` | Inbox |
+| GET | `/api/admin/install-brand/{target}` | `settings.write` | Current |
+| POST | `/api/admin/install-brand/{target}` | `settings.write` | Update |
 | POST | `/api/admin/jobs/clear-dead` | `settings.write` | Clear dead jobs |
 | POST | `/api/admin/jobs/retry-dead` | `settings.write` | Put every dead job of this shop (optionally one queue) back in line (JOB-05). |
 | POST | `/api/admin/jobs/{job_id}/cancel` | `settings.write` | Cancel job |
@@ -169,6 +215,7 @@ Every route the server answers, with who may call it. Staff routes accept the ad
 | POST | `/api/admin/panels/{panel_id}/check` | `panels.read` | Run one monitoring probe right away and return the fresh figures (PNL-12, PNL-13). |
 | GET | `/api/admin/panels/{panel_id}/import` | `panels.write` | Import preview |
 | POST | `/api/admin/panels/{panel_id}/import` | `panels.write` | Import users |
+| GET | `/api/admin/panels/{panel_id}/options` | `panels.write` | Live groups, inbounds or services of one panel, without running a full health check. |
 | POST | `/api/admin/panels/{panel_id}/pasarguard/nodes/{node_id}/{action}` | `panels.write` | Pasarguard node |
 | GET | `/api/admin/panels/{panel_id}/pasarguard/{resource}` | `panels.read` | Read-only window into PasarGuard admin data (PNL-01). |
 | POST | `/api/admin/panels/{panel_id}/pin` | `panels.secrets` | Pin certificate |
@@ -179,8 +226,42 @@ Every route the server answers, with who may call it. Staff routes accept the ad
 | PUT | `/api/admin/panels/{panel_id}` | `panels.write` | Update panel |
 | GET | `/api/admin/panels` | `panels.read` | List panels |
 | POST | `/api/admin/panels` | `panels.write` | Create panel |
+| GET | `/api/admin/partner-bots/installs/{install_id}` | `resellers.manage` | Live progress of a creation the browser is already waiting for. |
+| POST | `/api/admin/partner-bots/network/applications/{app_id}/approve` | `resellers.manage` | Approve application |
+| POST | `/api/admin/partner-bots/network/applications/{app_id}/reject` | `resellers.manage` | Reject application |
+| GET | `/api/admin/partner-bots/network/applications` | `resellers.manage` | List partner applications |
+| POST | `/api/admin/partner-bots/network/broadcast-owners` | `resellers.manage` | Broadcast owners |
+| GET | `/api/admin/partner-bots/network/leaderboard` | `resellers.manage` | Network leaderboard |
+| POST | `/api/admin/partner-bots/network/payout-requests/{req_id}/approve` | `resellers.manage` | Approve payout req |
+| POST | `/api/admin/partner-bots/network/payout-requests/{req_id}/reject` | `resellers.manage` | Reject payout req |
+| GET | `/api/admin/partner-bots/network/payout-requests` | `resellers.manage` | List payout requests |
+| DELETE | `/api/admin/partner-bots/network/presets/{preset_id}` | `resellers.manage` | Delete preset |
+| PUT | `/api/admin/partner-bots/network/presets/{preset_id}` | `resellers.manage` | Update preset |
+| GET | `/api/admin/partner-bots/network/presets` | `resellers.manage` | List presets |
+| POST | `/api/admin/partner-bots/network/presets` | `resellers.manage` | Create preset |
+| POST | `/api/admin/partner-bots/network/tickets/{ticket_id}/close` | `resellers.manage` | Close partner ticket admin |
+| POST | `/api/admin/partner-bots/network/tickets/{ticket_id}/reply` | `resellers.manage` | Reply partner ticket admin |
+| GET | `/api/admin/partner-bots/network/tickets/{ticket_id}` | `resellers.manage` | Get partner ticket |
+| GET | `/api/admin/partner-bots/network/tickets` | `resellers.manage` | List partner tickets |
+| GET | `/api/admin/partner-bots/parent-options` | `resellers.manage` | Return parent shop's panels (with PasarGuard roles & groups/inbounds) and available gateways. |
+| POST | `/api/admin/partner-bots/{shop_id}/apply-preset/{preset_id}` | `resellers.manage` | Apply preset |
+| POST | `/api/admin/partner-bots/{shop_id}/clone-plans` | `resellers.manage` | Clone plans |
+| POST | `/api/admin/partner-bots/{shop_id}/offboard` | `resellers.manage` | Offboard bot |
+| POST | `/api/admin/partner-bots/{shop_id}/panels/{binding_id}/quota` | `resellers.manage` | Bump panel quota |
+| DELETE | `/api/admin/partner-bots/{shop_id}/panels/{binding_id}` | `resellers.manage` | Remove partner panel |
+| PATCH | `/api/admin/partner-bots/{shop_id}/panels/{binding_id}` | `resellers.manage` | Update partner panel |
+| POST | `/api/admin/partner-bots/{shop_id}/panels` | `resellers.manage` | Add partner panel |
+| POST | `/api/admin/partner-bots/{shop_id}/payouts` | `resellers.manage` | Create payout |
+| POST | `/api/admin/partner-bots/{shop_id}/webhook/repoint` | `resellers.manage` | Repoint partner webhook |
+| GET | `/api/admin/partner-bots/{shop_id}/webhook` | `resellers.manage` | Partner webhook |
+| GET | `/api/admin/partner-bots/{shop_id}` | `resellers.manage` | Get partner |
+| PATCH | `/api/admin/partner-bots/{shop_id}` | `resellers.manage` | Update partner |
+| GET | `/api/admin/partner-bots` | `resellers.manage` | List partner bots |
+| POST | `/api/admin/partner-bots` | `resellers.manage` | Create partner |
+| POST | `/api/admin/payments/batch/old-receipts` | `payments.review` | Old receipts |
 | POST | `/api/admin/payments/{payment_id}/approve` | `payments.review` | Approve |
 | POST | `/api/admin/payments/{payment_id}/confirm-void` | `payments.refund` | Step one of a void (REF-01): type the amount to confirm, like a large refund. |
+| GET | `/api/admin/payments/{payment_id}/matches` | `payments.read` | Payment matches |
 | GET | `/api/admin/payments/{payment_id}/receipt` | `payments.read` | Receipt image |
 | POST | `/api/admin/payments/{payment_id}/reject` | `payments.review` | Reject |
 | POST | `/api/admin/payments/{payment_id}/tonpay-reconcile` | `payments.review` | Reconcile |
@@ -194,6 +275,7 @@ Every route the server answers, with who may call it. Staff routes accept the ad
 | PUT | `/api/admin/plans/{row_id}` | `catalog.write` | Update plan |
 | POST | `/api/admin/plans` | `catalog.write` | Create plan |
 | GET | `/api/admin/quick-links` | `settings.read` | `t.me/<bot>?start=go_<item>` for each section, and whether it opens right now. |
+| GET | `/api/admin/readiness` | `dashboard.view` | A short, honest checklist of what still stops this shop from selling (Foxima parity). |
 | GET | `/api/admin/referrals/leaderboard` | `customers.read` | Top referrers by invited friends, qualified purchases, commission earned, and free configs. |
 | GET | `/api/admin/reports/funnel` | `reports.read` | Of the people who joined in the period, how many shared a phone, took a trial and bought (ADM-06). |
 | GET | `/api/admin/reports/sales.csv` | `reports.read` | Sales csv |
@@ -217,6 +299,7 @@ Every route the server answers, with who may call it. Staff routes accept the ad
 | POST | `/api/admin/resellers/{profile_id}/suspend` | `resellers.manage` | Suspend reseller |
 | GET | `/api/admin/resellers` | `resellers.manage` | Resellers |
 | PUT | `/api/admin/resellers` | `resellers.manage` | Upsert profile |
+| GET | `/api/admin/search` | `customers.read` | Small grouped result list; a scoped (reseller) staff member sees only their own customers. |
 | POST | `/api/admin/service-claims/{claim_id}` | `services.write` | Decide |
 | GET | `/api/admin/service-claims` | `services.write` | List claims |
 | POST | `/api/admin/services/bulk/confirm` | `services.write` | Step one of a bulk delete or disable (F-22): type how many services it touches. |
@@ -231,6 +314,7 @@ Every route the server answers, with who may call it. Staff routes accept the ad
 | POST | `/api/admin/services` | `services.create` | Free service created by staff (CAT-06); goes through the normal provisioning queue. |
 | GET | `/api/admin/settings/export` | `settings.write` | The shop's settings and edited bot texts as one file, without any secret. |
 | POST | `/api/admin/settings/import` | `settings.write` | Apply a settings file: the same checks as saving each setting; secrets and unknown keys are |
+| POST | `/api/admin/settings/undo-appearance` | `settings.write` | Undo appearance |
 | GET | `/api/admin/settings` | `settings.read` | Read settings |
 | PUT | `/api/admin/settings` | `settings.write` | Write settings |
 | GET | `/api/admin/settlements` | `reports.read` | Settlements view |
@@ -266,6 +350,7 @@ Every route the server answers, with who may call it. Staff routes accept the ad
 | POST | `/api/admin/tickets/{ticket_id}/note` | `tickets.reply` | Add ticket note |
 | POST | `/api/admin/tickets/{ticket_id}/reopen` | `tickets.reply` | Reopen ticket |
 | POST | `/api/admin/tickets/{ticket_id}/reply` | `tickets.reply` | Reply |
+| POST | `/api/admin/tickets/{ticket_id}/resolve` | `tickets.reply` | Resolve ticket |
 | GET | `/api/admin/tickets/{ticket_id}` | `tickets.read` | Ticket detail |
 | PATCH | `/api/admin/tickets/{ticket_id}` | `tickets.reply` | Update ticket |
 | GET | `/api/admin/tickets` | `tickets.read` | List tickets |
@@ -293,6 +378,7 @@ Every route the server answers, with who may call it. Staff routes accept the ad
 | POST | `/api/auth/api-keys` | staff session | Create api key |
 | POST | `/api/auth/code/verify` | public | Verify login code |
 | POST | `/api/auth/code` | public | Ask the bot to send a one-time code to the staff member's Telegram (SEC-02). |
+| POST | `/api/auth/exit-shop` | public | Exit shop |
 | POST | `/api/auth/login` | public | Login |
 | POST | `/api/auth/logout` | staff session | Logout |
 | GET | `/api/auth/me` | staff session | Me |
@@ -301,11 +387,13 @@ Every route the server answers, with who may call it. Staff routes accept the ad
 | POST | `/api/auth/password` | staff session | Change password |
 | DELETE | `/api/auth/sessions/others` | staff session | Revoke other sessions |
 | GET | `/api/auth/sessions` | staff session | List sessions |
+| POST | `/api/auth/switch-shop` | public | Switch shop |
 
 ## `/api/pay`
 
 | Method | Path | Access | What it does |
 |---|---|---|---|
+| POST | `/api/pay/foxima/tronado-dispute/{shop_id}` | gateway callback, verified with the provider | Tronado dispute webhook |
 | GET | `/api/pay/gw/{name}` | gateway callback, verified with the provider | One entry point for the redirect gateways (PAY-08, PAY-09): the payer's browser coming |
 | GET | `/api/pay/gw/{name}` | gateway callback, verified with the provider | One entry point for the redirect gateways (PAY-08, PAY-09): the payer's browser coming |
 | POST | `/api/pay/gw/{name}` | gateway callback, verified with the provider | One entry point for the redirect gateways (PAY-08, PAY-09): the payer's browser coming |
@@ -353,6 +441,15 @@ Every route the server answers, with who may call it. Staff routes accept the ad
 | POST | `/api/webapp/cards/verification` | Mini App initData | Register one card photograph for existing staff review; never start a payment. |
 | GET | `/api/webapp/catalog` | Mini App initData | Catalog view |
 | GET | `/api/webapp/discounts` | Mini App initData | Discounts |
+| POST | `/api/webapp/foxima/atlaspay-custom/init` | Mini App initData | Atlaspay custom init |
+| POST | `/api/webapp/foxima/atlaspay-custom/receipt` | Mini App initData | Atlaspay custom receipt |
+| POST | `/api/webapp/foxima/crypto/submit-hash` | Mini App initData | Submit crypto hash |
+| GET | `/api/webapp/foxima/editor-overrides` | Mini App initData | Get webapp editor overrides |
+| POST | `/api/webapp/foxima/external-renewal/lookup` | Mini App initData | Lookup external service |
+| POST | `/api/webapp/foxima/services/{service_id}/dispute` | Mini App initData | Create webapp dispute |
+| GET | `/api/webapp/foxima/services/{service_id}/note` | Mini App initData | Get webapp service note |
+| PUT | `/api/webapp/foxima/services/{service_id}/note` | Mini App initData | Put webapp service note |
+| POST | `/api/webapp/foxima/telemetry` | Mini App initData | Record webapp telemetry |
 | POST | `/api/webapp/gate/phone` | Mini App initData | Save the phone from the Mini App's signed contact (F-12), with the bot's own rules. |
 | POST | `/api/webapp/gate/terms` | Mini App initData | Accept the terms version that was shown; a newer version answers 409 terms_changed. |
 | GET | `/api/webapp/gate` | Mini App initData | What the customer must still do, phone then terms, before the rest of the Mini App answers |
@@ -378,13 +475,24 @@ Every route the server answers, with who may call it. Staff routes accept the ad
 | GET | `/api/webapp/own/channels` | Mini App initData | The channels this bot's buyers must join; the bot must be an admin in each. |
 | POST | `/api/webapp/own/channels` | Mini App initData | Own add channel |
 | PUT | `/api/webapp/own/features` | Mini App initData | Save features |
+| POST | `/api/webapp/own/partner-tickets/{ticket_id}/reply` | Mini App initData | Reply own partner ticket |
+| GET | `/api/webapp/own/partner-tickets/{ticket_id}` | Mini App initData | One partner ticket with its thread: the partner sees staff replies (0.1.3). |
+| GET | `/api/webapp/own/partner-tickets` | Mini App initData | Own partner tickets |
+| POST | `/api/webapp/own/partner-tickets` | Mini App initData | Open own partner ticket |
 | GET | `/api/webapp/own/payment` | Mini App initData | Payment |
 | PUT | `/api/webapp/own/payment` | Mini App initData | Save payment |
+| PUT | `/api/webapp/own/payout-destination` | Mini App initData | Save payout destination |
+| GET | `/api/webapp/own/payout-requests` | Mini App initData | Own payout requests |
+| POST | `/api/webapp/own/payout-requests` | Mini App initData | Create own payout request |
 | DELETE | `/api/webapp/own/plans/{plan_id}` | Mini App initData | A plan nobody bought goes; one with services is only taken off sale, so they keep it. |
 | PUT | `/api/webapp/own/plans/{plan_id}` | Mini App initData | Update plan |
 | GET | `/api/webapp/own/plans` | Mini App initData | Plans |
 | POST | `/api/webapp/own/plans` | Mini App initData | Create plan |
 | GET | `/api/webapp/own` | Mini App initData | Overview |
+| POST | `/api/webapp/partner-apply/complete` | Mini App initData | Unlockable ONLY when parent has approved the customer's application (`status == 'approved'`). |
+| GET | `/api/webapp/partner-apply` | Mini App initData | Get partner application |
+| POST | `/api/webapp/partner-apply` | Mini App initData | Submit partner application route |
+| GET | `/api/webapp/partner-install/{install_id}` | Mini App initData | Live progress of the bot this customer is creating; polled while the request runs. |
 | GET | `/api/webapp/payments/{payment_id}/receipt-state` | Mini App initData | State |
 | POST | `/api/webapp/payments/{payment_id}/receipt-upload` | Mini App initData | Upload |
 | POST | `/api/webapp/payments/{payment_id}/receipt` | Mini App initData | Upload receipt |
@@ -407,6 +515,7 @@ Every route the server answers, with who may call it. Staff routes accept the ad
 | POST | `/api/webapp/services/{service_id}/rename` | Mini App initData | Service rename |
 | POST | `/api/webapp/services/{service_id}/revoke` | Mini App initData | Service revoke |
 | GET | `/api/webapp/services/{service_id}/usage` | Mini App initData | Service usage |
+| POST | `/api/webapp/services/{service_id}/volume-alert` | Mini App initData | Volume alert |
 | GET | `/api/webapp/services/{service_id}` | Mini App initData | Service detail |
 | GET | `/api/webapp/services` | Mini App initData | Services |
 | GET | `/api/webapp/staff/dashboard` | Mini App initData | Dashboard |
@@ -440,7 +549,9 @@ Every route the server answers, with who may call it. Staff routes accept the ad
 | GET | `/api/webapp/wallet/transfer-policy` | Mini App initData | Policy |
 | POST | `/api/webapp/wallet/transfers/confirm` | Mini App initData | Confirm |
 | POST | `/api/webapp/wallet/transfers/quote` | Mini App initData | Quote |
+| POST | `/api/webapp/wheel/claim` | Mini App initData | Wheel claim |
 | POST | `/api/webapp/wheel/spin` | Mini App initData | Wheel spin |
+| GET | `/api/webapp/wheel/targets` | Mini App initData | Wheel targets |
 | GET | `/api/webapp/wheel` | Mini App initData | Wheel info |
 
 ## `/api/webhooks`

@@ -761,3 +761,33 @@ async def test_tonpay_card_transfer_name_is_a_bot_text(session, app_env) -> None
     i18n.invalidate(shop.id)
     me = (await client.get("/api/webapp/me", headers=h(7312))).json()
     assert me["payment_labels"]["tonpay_custom"] == "Card via us"
+
+
+async def test_independent_volume_alerts(session, app_env) -> None:  # type: ignore[no-untyped-def]
+    client, shop, panel = app_env["client"], app_env["shop"], app_env["panel"]
+    owner = await factories.customer(session, shop, telegram_id=86881)
+    rows = [
+        Service(
+            shop_id=shop.id,
+            customer_id=owner.id,
+            panel_id=panel.id,
+            panel_username=name,
+            status=ServiceStatus.ACTIVE,
+            alerts_sent={"other": "keep"},
+        )
+        for name in ("left", "right")
+    ]
+    session.add_all(rows)
+    await session.commit()
+    url = f"/api/webapp/services/{rows[0].id}/volume-alert"
+    for muted in (True, True, False):
+        res = await client.post(url, headers=h(86881), json={"alerts_muted": muted})
+        assert res.status_code == 200, res.text
+        assert res.json()["service"]["volume_muted"] is muted
+        assert not rows[1].volume_muted
+        assert rows[0].alerts_sent["other"] == "keep"
+    assert (await client.post(url, headers=h(86882), json={"alerts_muted": True})).status_code == 404
+    rows[0].set_volume_muted(True)
+    rows[0].customer_id += 1
+    assert not rows[0].volume_muted
+    rows[0].customer_id = owner.id

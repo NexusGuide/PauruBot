@@ -35,7 +35,7 @@ export function FunCards() {
       const res = await api.spinWheel();
       setResult(res);
       setWheel((prev) =>
-        prev ? { ...prev, can_spin: false, reason: "wheel_cooldown", next_spin_at: res.next_spin_at } : prev,
+        prev ? { ...prev, bonus_spins: res.bonus_spins, can_spin: Boolean(res.bonus_spins), reason: res.bonus_spins ? null : "wheel_cooldown", next_spin_at: res.next_spin_at } : prev,
       );
       if (res.won) haptic("success");
       await reload();
@@ -82,6 +82,8 @@ export function FunCards() {
               <p className="app-hint text-[0.8rem]">
                 {wheel.can_spin
                   ? t("wheel_ready")
+                  : wheel.reason === "wheel_balance_low"
+                    ? t("wheel_balance_low", { amount: money(wheel.min_balance ?? 0, locale) })
                   : wheel.reason === "wheel_buyers_only"
                     ? t("wheel_buyers_only")
                     : wheel.next_spin_at
@@ -106,6 +108,7 @@ export function FunCards() {
               {t("wheel_spin_btn")}
             </Button>
           </div>
+          {!!wheel.bonus_spins && <p>{locale === "fa" ? "دور جایزه" : "Bonus spins"} · {wheel.bonus_spins}</p>}
           {result && (
             <div className="mt-3 rounded-xl bg-[var(--surface-2,rgba(127,127,127,0.1))] px-3 py-2.5 text-[0.86rem]">
               <p className="font-bold">
@@ -113,6 +116,11 @@ export function FunCards() {
                   ? t("wheel_won", { label: result.prize.label })
                   : t("wheel_lost")}
               </p>
+              {result.prize.kind === "points" && <p>{result.prize.value} {locale === "fa" ? "امتیاز باشگاه" : "club points"}</p>}
+              {result.prize.kind === "volume" && <p>{t("wheel_gb", { value: result.prize.value })}</p>}
+              {result.prize.kind === "days" && <p>{t("wheel_days", { value: result.prize.value })}</p>}
+              {result.prize.kind === "service" && <p>{t("wheel_service", { value: result.prize.value })}</p>}
+              {result.spin_id && (result.prize.kind === "volume" || result.prize.kind === "days") ? <WheelClaim key={result.spin_id} spin={result.spin_id} /> : null}
               {result.code && (
                 <div className="mt-2 flex items-center justify-between gap-2">
                   <code className="font-mono text-[0.9rem] font-bold" dir="ltr">
@@ -122,9 +130,11 @@ export function FunCards() {
                     type="button"
                     tone="quiet"
                     className="!w-auto !px-3 !py-1.5 !text-[0.8rem]"
-                    onClick={() => {
-                      void navigator.clipboard.writeText(result.code ?? "");
-                      toast(t("copied"));
+                    onClick={async () => {
+                      try {
+                        await navigator.clipboard.writeText(result.code ?? "");
+                        toast(t("copied"));
+                      } catch { toast(t("copy_failed")); }
                     }}
                   >
                     {t("copy")}
@@ -195,4 +205,38 @@ export function FunCards() {
       )}
     </div>
   );
+}
+
+function WheelClaim({ spin }: { spin: number }) {
+  const { t } = useApp();
+  const [ids, setIds] = useState<number[]>([]);
+  const [more, setMore] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(false);
+  const [order, setOrder] = useState<number>();
+  const load = async () => {
+    if (busy) return;
+    setBusy(true);
+    setError(false);
+    try {
+      const page = await api.wheelTargets(spin, ids[ids.length - 1] ?? 0);
+      setIds([...ids, ...page.ids]);
+      setMore(page.more);
+    } catch { setError(true); }
+    finally { setBusy(false); }
+  };
+  const claim = async (id: number) => {
+    if (busy) return;
+    setBusy(true);
+    setError(false);
+    try { setOrder((await api.claimWheel(spin, id)).order_id); }
+    catch { setError(true); }
+    finally { setBusy(false); }
+  };
+  if (order) return <p role="status">{t("wheel_order", { id: order })}</p>;
+  return <div className="mt-2 grid gap-2">
+    {ids.map(id => <Button key={id} type="button" disabled={busy} onClick={() => void claim(id)}>{t("wheel_apply", { id })}</Button>)}
+    {more && <Button type="button" tone="quiet" disabled={busy} onClick={() => void load()}>{t("wheel_targets")}</Button>}
+    {(error || (!more && !ids.length)) && <p role="status">{t("wheel_claim_error")}</p>}
+  </div>;
 }

@@ -6,6 +6,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from aiogram import F, Router
+from aiogram.filters import Command, CommandObject
 from aiogram.fsm.context import FSMContext
 from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, Message
 from aiogram.utils.keyboard import InlineKeyboardBuilder
@@ -216,10 +217,18 @@ def receipt_caption(t: Texts, payment: Payment, customer: Customer, duplicate_of
     return text
 
 
-async def _mark(call: CallbackQuery, suffix: str) -> None:
+async def _mark(call: CallbackQuery, suffix: str, cfg: dict[str, Any]) -> None:
     message = call.message
     if not isinstance(message, Message):
         return
+    if cfg.get("reviewed_receipt_cleanup") and call.bot:
+        from paurubot.worker.runner import Retry
+
+        try:
+            if await review_sync.remove_copy(call.bot, message.chat.id, message.message_id):
+                return
+        except Retry:
+            pass
     body = f"{message.html_text}\n\n{suffix}"
     if message.caption is not None:
         await message.edit_caption(caption=body[:1024], reply_markup=None)
@@ -235,6 +244,7 @@ async def approve(
     shop: ShopRow,
     t: Texts,
     staff: StaffIdentity,
+    cfg: dict[str, Any],
 ) -> None:
     payment = await session.get(Payment, callback_data.id)
     if payment is None or payment.shop_id != shop.id:
@@ -261,7 +271,7 @@ async def approve(
     await payments.fulfill_one(session, payment.id)
     await call.answer(t("approved_short"))
     who = esc(call.from_user.full_name)
-    await _mark(call, t("adm_approved_by", admin=who))
+    await _mark(call, t("adm_approved_by", admin=who), cfg)
 
 
 @router.callback_query(Review.filter(F.action.in_(set(FIXES))), StaffOnly("payments.review"))
@@ -272,6 +282,7 @@ async def request_fix(
     shop: ShopRow,
     t: Texts,
     staff: StaffIdentity,
+    cfg: dict[str, Any],
 ) -> None:
     """Send a card receipt back to the customer instead of rejecting it (F-23)."""
     kind = FIXES[callback_data.action]
@@ -303,7 +314,7 @@ async def request_fix(
     )
     await session.commit()
     await call.answer(t("adm_fix_sent"))
-    await _mark(call, t(review_sync.OUTCOMES[outcome], admin=esc(call.from_user.full_name)))
+    await _mark(call, t(review_sync.OUTCOMES[outcome], admin=esc(call.from_user.full_name)), cfg)
 
 
 def _reject_reason_kb(t: Texts, cfg: dict[str, Any]) -> Any:
@@ -422,7 +433,10 @@ async def _ticket_view(
         name = (assignee.display_name or assignee.username) if assignee else "?"
         details.append(t("adm_ticket_assignee", staff=esc(name or "?")))
     lines.append(" · ".join(details))
+    last_public = None
     for item in await tickets.messages(session, ticket.id, include_internal=True):
+        if not item.is_internal:
+            last_public = item
         if item.is_internal:
             who = t("adm_ticket_note_label")
         elif item.author_type == "staff":
@@ -446,10 +460,30 @@ async def _ticket_view(
         text=t("btn_ticket_unassign" if mine else "btn_ticket_take"),
         callback_data=Admin(section="ticket", action="take", id=tid),
     )
+    if ticket.status != TicketStatus.CLOSED:
+        kb.button(
+            text=t("ticket_duplicate"), callback_data=Admin(section="ticket", action="duplicate", id=tid)
+        )
+        kb.button(text=t("ticket_reject"), callback_data=Admin(section="ticket", action="reject", id=tid))
+    if (
+        last_public
+        and staff.id
+        and last_public.author_type == "staff"
+        and last_public.author_id == staff.id
+        and ticket.source in {"bot", "report"}
+        and ticket.status == TicketStatus.ANSWERED
+        and last_public.created_at >= datetime.now(UTC) - timedelta(minutes=5)
+    ):
+        kb.button(
+            text=t("withdraw_reply"),
+            callback_data=Admin(section="ticket", action="withdraw", id=tid, page=last_public.id),
+        )
     kb.button(text=t("btn_ticket_close"), callback_data=Admin(section="ticket", action="close", id=tid))
     kb.adjust(2)
     kb.row(InlineKeyboardButton(text=t("btn_back"), callback_data=Admin(section="tickets").pack()))
-    return "\n\n".join(lines)[-3900:], kb.as_markup()
+    from paurubot.bot.ticket_live import transcript
+
+    return transcript(lines), kb.as_markup()
 
 
 @router.callback_query(Admin.filter(F.section == "ticket"), StaffOnly("tickets.reply"))
@@ -465,6 +499,38 @@ async def ticket_detail(
     ticket = await session.get(Ticket, callback_data.id)
     if ticket is None or ticket.shop_id != shop.id:
         await call.answer(t("ticket_not_found"), show_alert=True)
+        return
+    if callback_data.action in {"duplicate", "reject"}:
+        await call.answer()
+        if isinstance(call.message, Message):
+            await state.set_state(AdminStates.ticket_decision)
+            await state.update_data(ticket_id=ticket.id, decision=callback_data.action)
+            await call.message.answer(
+                t(
+                    "ticket_ask_original" if callback_data.action == "duplicate" else "ticket_ask_reason",
+                    id=ticket.id,
+                ),
+                reply_markup=keyboards.cancel(t),
+            )
+        return
+    if callback_data.action == "withdraw":
+        from paurubot.core.retract import retract
+
+        mid = await retract(session, shop.id, ticket.id, staff.id, expected=callback_data.page)
+        if not mid:
+            await call.answer(t("ops275_only_your_latest_reply_within_five_m"), show_alert=True)
+            return
+        await record(
+            session,
+            shop_id=shop.id,
+            actor=actor(staff),
+            action="ticket.retract",
+            entity="ticket",
+            entity_id=ticket.id,
+            after={"message_id": mid},
+        )
+        await call.answer(t("ops275_hidden_in_the_ticket_delivered_teleg"), show_alert=True)
+        await show(call, *await _ticket_view(session, t, ticket, staff))
         return
     if callback_data.action == "close":
         await tickets.close(session, ticket)
@@ -520,7 +586,9 @@ async def ticket_detail(
     else:
         await call.answer()
     text, kb = await _ticket_view(session, t, ticket, staff)
-    await show(call, text, kb)
+    from paurubot.bot.ticket_live import display
+
+    await display(session, call, ticket, "staff", text, kb)
 
 
 @router.callback_query(Admin.filter(F.section == "tcanned"), StaffOnly("tickets.reply"))
@@ -539,7 +607,7 @@ async def ticket_canned(
         return
     customer = await session.get(Customer, ticket.customer_id)
     try:
-        await tickets.add_message(
+        reply_row = await tickets.add_message(
             session,
             ticket,
             author_type="staff",
@@ -549,10 +617,54 @@ async def ticket_canned(
     except tickets.TicketError as exc:
         await call.answer(t(exc.key), show_alert=True)
         return
-    await queue.enqueue(session, "notify", "ticket_reply", {"ticket_id": ticket.id}, shop_id=shop.id)
+    await queue.enqueue(
+        session,
+        "notify",
+        "ticket_reply",
+        {"ticket_id": ticket.id, "message_id": reply_row.id},
+        shop_id=shop.id,
+    )
     await call.answer(t("adm_ticket_replied"))
     text, kb = await _ticket_view(session, t, ticket, staff)
-    await show(call, text, kb)
+    from paurubot.bot.ticket_live import display
+
+    await display(session, call, ticket, "staff", text, kb)
+
+
+@router.message(AdminStates.ticket_decision, StaffOnly("tickets.reply"))
+async def ticket_decision(
+    message: Message,
+    session: AsyncSession,
+    shop: ShopRow,
+    t: Texts,
+    staff: StaffIdentity,
+    cfg: dict[str, Any],
+    state: FSMContext,
+) -> None:
+    from paurubot.core.ticket_decisions import resolve
+
+    data = await state.get_data()
+    value = (message.text or "").strip()
+    duplicate = data.get("decision") == "duplicate"
+    number = value.lstrip("#")
+    if duplicate and not (number.isdecimal() and len(number) <= 19):
+        await message.answer(t("ticket_duplicate_invalid"))
+        return
+    try:
+        await resolve(
+            session,
+            shop.id,
+            int(data["ticket_id"]),
+            actor(staff),
+            duplicate_of=int(number) if duplicate else None,
+            reason=None if duplicate else value,
+        )
+    except tickets.TicketError as exc:
+        await message.answer(t(exc.key))
+        return
+    await session.commit()
+    await state.clear()
+    await message.answer(t("ticket_closed_ok"), reply_markup=menu(t, cfg, staff))
 
 
 @router.message(AdminStates.ticket_reply)
@@ -579,7 +691,7 @@ async def ticket_reply(
         else (message.document.file_id if message.document else None)
     )
     try:
-        await tickets.add_message(
+        reply_row = await tickets.add_message(
             session,
             ticket,
             author_type="staff",
@@ -595,7 +707,13 @@ async def ticket_reply(
     if note:  # staff-only: the customer is not told
         await message.answer(t("adm_ticket_noted"), reply_markup=menu(t, cfg, staff))
         return
-    await queue.enqueue(session, "notify", "ticket_reply", {"ticket_id": ticket.id}, shop_id=shop.id)
+    await queue.enqueue(
+        session,
+        "notify",
+        "ticket_reply",
+        {"ticket_id": ticket.id, "message_id": reply_row.id},
+        shop_id=shop.id,
+    )
     await message.answer(t("adm_ticket_replied"), reply_markup=menu(t, cfg, staff))
 
 
@@ -1089,3 +1207,36 @@ async def maintenance(
     cfg = await shop_settings.load(session, shop.id, fresh=True)
     await call.answer(t("adm_saved"))
     await show(call, t("adm_home"), home_kb(t, staff, cfg))
+
+
+@router.message(Command("incidents"), F.chat.type == "private", StaffOnly("tickets.reply"))
+async def incident_board(
+    message: Message, command: CommandObject, session: AsyncSession, shop: ShopRow, t: Texts
+) -> None:
+    from paurubot.core.incidents import board
+
+    groups = await board(session, shop.id)
+    arg = (command.args or "1").strip()
+    if not arg.isdecimal() or len(arg) > 7 or int(arg) < 1:
+        await message.answer("/incidents 1")
+        return
+    page = int(arg)
+    lines = [(t("incidents_open_suspected_outages")) + f" · {len(groups)}"]
+    kb = InlineKeyboardBuilder()
+    for group in groups[(page - 1) * 10 : page * 10]:
+        title = (
+            (t("incidents_panel"))
+            + f" {group.panel} · #{group.tickets[0]} · {len(group.tickets)} "
+            + (t("incidents_reports"))
+        )
+        lines.append(f"{title} · {group.latest:%Y-%m-%d %H:%M} UTC")
+        kb.row(
+            InlineKeyboardButton(
+                text=title, callback_data=Admin(section="ticket", id=group.tickets[0]).pack()
+            )
+        )
+    if len(groups) > page * 10:
+        lines.append(f"/incidents {page + 1}")
+    await message.answer(
+        "\n".join(lines), reply_markup=kb.as_markup() if kb.export() else None, parse_mode=None
+    )

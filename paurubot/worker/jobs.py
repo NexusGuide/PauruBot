@@ -17,7 +17,8 @@ from paurubot.db.session import session_scope
 from paurubot.panels import PanelError, PanelNotFound, PanelUnavailable
 from paurubot.payments import engine as payments
 from paurubot.provisioning import lifecycle, sync
-from paurubot.worker import queue
+from paurubot.worker import config_files, queue
+from paurubot.worker.channel_posts import deliver as deliver_post
 from paurubot.worker.runner import Defer, Permanent, QueueSpec, Retry, every, register_queue
 
 log = logging.getLogger(__name__)
@@ -128,6 +129,7 @@ async def stop_voided_service(session: AsyncSession, job: queue.Claimed) -> None
         raise Defer("service is being changed") from exc
 
 
+register_queue(config_files.QUEUE, QueueSpec({config_files.KIND: config_files.deliver}, batch=10))
 register_queue(
     "provision",
     QueueSpec(
@@ -176,15 +178,61 @@ async def bulk_service(session: AsyncSession, job: queue.Claimed) -> None:
                     await queue.update_payload(session, job, {**data, "outcome": "skipped_ineligible"})
                 return
             if action in {"enable", "disable"}:
-                if action == "enable" and data.get("reason") and service.disabled_reason != data["reason"]:
-                    return  # someone else disabled it since, for another reason
-                await lifecycle.set_enabled(
-                    session, service, action == "enable", data.get("reason") or "staff"
-                )
+                if data.get("reason") == "shop_hold":
+                    from paurubot.core.shop_hold import held
+
+                    if data.get("owner") != service.customer_id or await held(session, service.shop_id) != (
+                        action == "disable"
+                    ):
+                        return
+                    if action == "disable" and (
+                        service.disabled_reason
+                        or service.status
+                        not in {ServiceStatus.ACTIVE, ServiceStatus.ON_HOLD, ServiceStatus.LIMITED}
+                    ):
+                        return
+                if data.get("reason") == "ban":
+                    from paurubot.core.customers import reconcile_ban
+
+                    if not await reconcile_ban(session, service, data.get("owner"), action == "disable"):
+                        return
+                if data.get("reason") in {"shop_hold", "ban"}:
+                    from paurubot.core.shop_hold import transition
+
+                    if not await transition(session, service, action == "disable", data["reason"]):
+                        return
+                else:
+                    if (
+                        action == "enable"
+                        and data.get("reason")
+                        and service.disabled_reason != data["reason"]
+                    ):
+                        return  # someone else disabled it since, for another reason
+                    await lifecycle.set_enabled(
+                        session, service, action == "enable", data.get("reason") or "staff"
+                    )
             elif action == "extend":
                 if data.get("gift_target"):
                     from paurubot.core.service_gifts import apply_fixed
 
+                    if data.get("gift_order"):
+                        from paurubot.db.models import OrderStatus
+
+                        sale = await session.scalar(
+                            select(Order)
+                            .where(
+                                Order.id == data["gift_order"],
+                                Order.customer_id == service.customer_id,
+                                Order.shop_id == service.shop_id,
+                                Order.status == OrderStatus.COMPLETED,
+                            )
+                            .with_for_update()
+                        )
+                        if not sale or service.customer_id != data["gift_owner"]:
+                            await queue.update_payload(
+                                session, job, {**data, "outcome": "skipped_ineligible"}
+                            )
+                            return
                     outcome = await apply_fixed(session, service, data["gift_target"])
                     await queue.update_payload(session, job, {**data, "outcome": outcome})
                 else:
@@ -254,6 +302,10 @@ register_queue(
 async def fulfill_payment(session: AsyncSession, job: queue.Claimed) -> None:
     await payments.fulfill_one(session, int(job.payload["payment_id"]))
 
+
+register_queue(
+    "channel_posts", QueueSpec({"publish": deliver_post, "expire": deliver_post}, batch=4, lease_seconds=120)
+)
 
 register_queue("payments", QueueSpec({"fulfill": fulfill_payment}, batch=10))
 
@@ -686,6 +738,7 @@ async def loyalty_recount(session: AsyncSession, job: queue.Claimed) -> None:
             select(Customer.id).where(
                 Customer.shop_id == shop_id,
                 (Customer.tier_percent > 0)
+                | (Customer.club_points != 0)
                 | Customer.id.in_(select(Order.customer_id).where(Order.status == OrderStatus.COMPLETED)),
             )
         )
@@ -1370,3 +1423,142 @@ async def expire_miniapp_notices() -> None:
                 await notify_handlers.report(
                     session, shop_id, "crons", t("report_cron_notice_expired"), strict=True
                 )
+
+
+# Foxima Full-Parity Extension Pack periodic jobs
+from paurubot.foxima import jobs as _foxima_jobs  # noqa: E402, F401
+
+
+@every(3600, name="partner_network_maintenance")
+async def partner_network_maintenance() -> None:
+    """Hourly check for partner 80% panel quota warnings and trial-to-paid abuse auto-pause."""
+    from datetime import timedelta
+
+    from paurubot.core import partner_network as pn
+    from paurubot.db.models import Shop
+    from paurubot.db.models.partner import PartnerBotConfig
+    from paurubot.notifications import handlers as notify_handlers
+    from paurubot.notifications import log_reports
+
+    async with session_scope() as session:
+        parent_ids = list(await session.scalars(select(Shop.id).where(Shop.parent_id.is_(None))))
+    now = utcnow()
+    for parent_id in parent_ids:
+        try:
+            async with session_scope() as session:
+                configs = list(
+                    await session.scalars(
+                        select(PartnerBotConfig).where(PartnerBotConfig.parent_shop_id == parent_id)
+                    )
+                )
+                cfg_by_shop = {c.shop_id: c for c in configs}
+                texts = await log_reports.shop_texts(session, parent_id)
+                for cfg in configs:
+                    alert = await pn.check_trial_ratio_guard(session, cfg.shop_id)
+                    if alert:
+                        await notify_handlers.report(
+                            session,
+                            parent_id,
+                            "crons",
+                            texts(
+                                "partner_trial_paused",
+                                shop=cfg.shop_id,
+                                trials=alert["trials_30d"],
+                                paid=alert["paid_30d"],
+                            ),
+                            strict=False,
+                        )
+                quota_alerts = await pn.check_panel_quota_warnings(session, parent_id)
+                warned_shops: set[int] = set()
+                for qa in quota_alerts:
+                    qcfg = cfg_by_shop.get(qa["shop_id"])
+                    if qcfg is not None and qcfg.panel_quota_warned_at is not None:
+                        if (now - qcfg.panel_quota_warned_at) < timedelta(hours=24):
+                            continue
+                    await notify_handlers.report(
+                        session,
+                        parent_id,
+                        "crons",
+                        texts(
+                            "partner_quota_alert",
+                            shop=qa["shop_id"],
+                            users=qa["user_pct"],
+                            gb=qa["gb_pct"],
+                        ),
+                        strict=False,
+                    )
+                    warned_shops.add(qa["shop_id"])
+                for sid in warned_shops:
+                    qcfg = cfg_by_shop.get(sid)
+                    if qcfg is not None:
+                        qcfg.panel_quota_warned_at = now
+                await session.commit()
+        except Exception:
+            log.exception("partner_network_maintenance failed for parent=%s", parent_id)
+
+
+@every(3600, "discounts.return_coupon")
+async def return_coupons() -> None:
+    from paurubot.core.return_coupons import send_due
+    from paurubot.db.models import ShopSetting, ShopStatus
+
+    async with session_scope() as session:
+        shops = (
+            await session.execute(
+                select(Shop.id, ShopSetting.value)
+                .join(ShopSetting, ShopSetting.shop_id == Shop.id)
+                .where(ShopSetting.key == "return_coupon_percent", Shop.status == ShopStatus.ACTIVE)
+            )
+        ).all()
+    for shop_id, percent in shops:
+        if percent:
+            async with session_scope() as session:
+                await send_due(session, shop_id, int(percent))
+
+
+@every(60, "services.pause")
+async def process_pauses() -> None:
+    import logging
+
+    from paurubot.core.pauses import process
+
+    async with session_scope() as db:
+        ids = list(
+            await db.scalars(
+                select(Service.id).where(
+                    Service.status != ServiceStatus.DELETED,
+                    Service.pause_state["until"].as_integer().is_not(None),
+                    (Service.pause_state["held"].as_boolean().is_not(True))
+                    | (Service.pause_state["until"].as_integer() <= int(utcnow().timestamp())),
+                )
+            )
+        )
+    for sid in ids:
+        try:
+            async with session_scope() as db:
+                service = await db.get(Service, sid)
+                if service:
+                    await process(db, service)
+                    await db.commit()
+        except Exception:
+            logging.getLogger(__name__).exception("pause processing failed for service %s", sid)
+
+
+@every(60, "scenario.restore")
+async def restore_scenarios() -> None:
+    from paurubot.audit.log import Actor
+    from paurubot.core.scenarios import KEY, restore
+    from paurubot.db.models import ShopSetting
+
+    async with session_scope() as db:
+        ids = list(
+            await db.scalars(
+                select(ShopSetting.shop_id).where(
+                    ShopSetting.key == KEY,
+                    ShopSetting.value["until"].as_integer() <= int(utcnow().timestamp()),
+                )
+            )
+        )
+    for shop in ids:
+        async with session_scope() as db:
+            await restore(db, shop, Actor.system(), due=True)

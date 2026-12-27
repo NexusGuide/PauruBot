@@ -217,6 +217,7 @@ function ServiceDetailBody({ serviceId, backTo }: { serviceId: number; backTo: s
   const [changed, setService] = useState<Service | null>(null);
   const service = changed ?? data?.service ?? null;
   const [links, setLinks] = useState<string[] | null>(null);
+  const [proxies, setProxies] = useState<Record<string, string>>({});
   const [linksError, setLinksError] = useState<unknown>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [qrVersion, setQrVersion] = useState(0);
@@ -270,7 +271,7 @@ function ServiceDetailBody({ serviceId, backTo }: { serviceId: number; backTo: s
     setBusy("links");
     setLinksError(null);
     return api.links(service.id);
-  }, result => setLinks(result.links), setLinksError, () => setBusy(null));
+  }, result => { setProxies(result.telegram_proxies ?? {}); setLinks(result.links); }, setLinksError, () => setBusy(null));
 
   const rename = () => {
     const normalized = normalizedServiceLabel(label);
@@ -419,6 +420,17 @@ function ServiceDetailBody({ serviceId, backTo }: { serviceId: number; backTo: s
         )}
       </Panel>
 
+      {typeof service.volume_muted === "boolean" && service.data_limit > 0 && (
+        <Panel className="mb-4">
+          <Button tone="quiet" busy={busy === "volume"} disabled={busy != null || me.alerts_muted}
+            onClick={() => void runServiceAction(gate.current, () => {
+              setBusy("volume");
+              return api.volumeAlert(service.id, !service.volume_muted);
+            }, result => setService(result.service), err => toast(errorText(t, err), "error"), () => setBusy(null))}>
+            {t(me.alerts_muted ? "volume_global" : service.volume_muted ? "volume_unmute" : "volume_mute")}
+          </Button>
+        </Panel>
+      )}
       {actions.length > 0 && (
         <div className={`mb-3.5 grid gap-3 ${actions.length > 1 ? "grid-cols-2" : "grid-cols-1"}`}>
           {actions}
@@ -498,12 +510,21 @@ function ServiceDetailBody({ serviceId, backTo }: { serviceId: number; backTo: s
         <Panel className="mb-4">
           {links.length === 0 && <p className="text-sm text-[var(--hint)]">{t("no_links")}</p>}
           <ul className="flex flex-col gap-2">
-            {links.map((link) => (
-              <li key={link}>
+            {links.map((link, index) => (
+              <li key={index}>
                 <button type="button" dir="ltr" onClick={() => copy(link)}
                   className="w-full truncate rounded-xl bg-[var(--bg)] px-3 py-2 text-start font-mono text-xs">
                   {link}
                 </button>
+                {proxies[index] && <a className="block py-2 text-sm underline" href={proxies[index]}
+                  onClick={event => {
+                    if (tg?.openTelegramLink) {
+                      event.preventDefault();
+                      tg.openTelegramLink(event.currentTarget.href);
+                    }
+                  }}>
+                  {locale === "fa" ? "باز کردن پروکسی در تلگرام" : "Open proxy in Telegram"}
+                </a>}
               </li>
             ))}
           </ul>

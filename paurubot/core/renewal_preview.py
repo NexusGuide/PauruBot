@@ -71,10 +71,16 @@ async def for_order(session: AsyncSession, customer: Customer, order: Order) -> 
         raise orders.OrderError("renewal_preview_busy")
     cfg = await shop_settings.load(session, order.shop_id)
     mode = lifecycle.renew_mode(plan, service.panel, cfg)
+
+    volume = bool(
+        order.params.get("volume_only")
+        and service.status != ServiceStatus.LIMITED
+        and not (service.data_limit and service.used_bytes >= service.data_limit)
+    )
     queued_until = await orders.queued_until(session, order)
     # This is the SAME calculator used by _modify_service, never a UI-side fork.
     target: dict[str, Any] = lifecycle._target_for(
-        service, order, plan, mode, queued=queued_until is not None
+        service, order, plan, mode, queued=volume or queued_until is not None
     )
     before = _snapshot(
         service.expire_at.isoformat() if service.expire_at else None,
@@ -82,7 +88,7 @@ async def for_order(session: AsyncSession, customer: Customer, order: Order) -> 
         int(service.used_bytes or 0),
     )
     after = None
-    if queued_until is None:
+    if queued_until is None and not volume:
         limit = int(target["limit"]) if target["limit"] is not None else before["data_limit"]
         used = 0 if target["reset"] else before["used_bytes"]
         after = _snapshot(target["expire"] if target["set_expire"] else before["expire_at"], limit, used)
@@ -97,7 +103,7 @@ async def for_order(session: AsyncSession, customer: Customer, order: Order) -> 
         "computed_at": now.isoformat(),
         "valid_until": valid_until.isoformat(),
         "basis": "stored_service_snapshot",
-        "timing": "queued" if queued_until else "immediate",
+        "timing": "volume" if volume else "queued" if queued_until else "immediate",
         "queued_until": queued_until.isoformat() if queued_until else None,
         "policy": target["policy"],
         "before": before,

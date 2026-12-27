@@ -25,9 +25,118 @@ router = Router(name="admin_ops")
 router.message.filter(StaffOnly())
 router.callback_query.filter(StaffOnly())
 
+
+@router.message(Command("resolveincident"), F.chat.type == "private", StaffOnly("tickets.reply"))
+async def resolve_group(
+    message: Message,
+    command: CommandObject,
+    session: AsyncSession,
+    shop: ShopRow,
+    staff: StaffIdentity,
+    t: Texts,
+) -> None:
+    from paurubot.core.resolve_incident import resolve
+
+    args = (command.args or "").split()
+    if (
+        len(args) not in (1, 3)
+        or not args[0].isdecimal()
+        or len(args[0]) > 18
+        or (len(args) == 3 and args[1] != "CLOSE")
+    ):
+        await message.answer("/resolveincident 123")
+        return
+    key = int(args[0])
+    ids, token = await resolve(session, shop.id, key, args[2] if len(args) == 3 else "")
+    if not ids:
+        await message.answer(t("ops274_invalid_changed_or_over_100_reports"))
+    elif token:
+        await message.answer(
+            (t("ops274_confirm_closing_reports"))
+            + f" ({len(ids)})\n"
+            + ", ".join(map(str, ids))
+            + f"\n/resolveincident {key} CLOSE {token}",
+            parse_mode=None,
+        )
+    else:
+        await record(
+            session,
+            shop_id=shop.id,
+            actor=actor(staff),
+            action="incident.close",
+            entity="ticket",
+            entity_id=key,
+            after={"tickets": ids},
+        )
+        await message.answer((t("ops274_closed")) + f" · {len(ids)}")
+
+
 LEVEL_ICON = {"ok": "🟢", "warn": "🟡", "fail": "🔴"}
 SHOWN_BACKUPS = 5
+
+
+@router.message(Command("retract"), F.chat.type == "private", StaffOnly("tickets.reply"))
+async def retract_reply(
+    message: Message,
+    command: CommandObject,
+    session: AsyncSession,
+    shop: ShopRow,
+    staff: StaffIdentity,
+    t: Texts,
+) -> None:
+    from paurubot.core.retract import retract
+
+    arg = (command.args or "").strip()
+    if not arg.isdecimal() or len(arg) > 18:
+        await message.answer("/retract 123")
+        return
+    mid = await retract(session, shop.id, int(arg), staff.id)
+    if mid is None:
+        await message.answer(t("ops275_only_your_latest_reply_within_five_m"))
+        return
+    await record(
+        session,
+        shop_id=shop.id,
+        actor=actor(staff),
+        action="ticket.retract",
+        entity="ticket",
+        entity_id=int(arg),
+        after={"message_id": mid},
+    )
+    await message.answer(t("ops275_hidden_in_the_ticket_delivered_teleg"))
+
+
 GROUPS = {"group", "supergroup"}
+
+
+@router.message(Command("risk"), F.chat.type == "private", StaffOnly("customers.read"))
+async def risk_command(
+    message: Message,
+    command: CommandObject,
+    session: AsyncSession,
+    shop: ShopRow,
+    staff: StaffIdentity,
+    t: Texts,
+) -> None:
+    from paurubot.core.customer_risk import LEVELS, risk
+
+    args = (command.args or "").split()
+    if (
+        len(args) not in {1, 2}
+        or len(args[0]) > 18
+        or not args[0].isdecimal()
+        or (len(args) == 2 and args[1] not in LEVELS)
+    ):
+        await message.answer("/risk 123456\n/risk 123456 low\nnone | low | medium | high")
+        return
+    if len(args) == 2 and not staff.can("customers.write"):
+        await message.answer(t("ui_customer_write_permission_requir"))
+        return
+    value = await risk(session, shop.id, int(args[0]), actor(staff), args[1] if len(args) == 2 else None)
+    if value is None:
+        await message.answer(t("ui_customer_not_found"))
+        return
+    await message.answer((t("ui_customer_risk")) + f" · {args[0]} · {value}")
 
 
 def ops_buttons(t: Texts, staff: StaffIdentity) -> list[tuple[str, Admin]]:
@@ -257,3 +366,121 @@ async def setup_logs(
             failed=len(res["failed"]),
         )
     )
+
+
+@router.message(Command("scenario"), F.chat.type == "private", StaffOnly("settings.write"))
+async def scenario(
+    message: Message,
+    command: CommandObject,
+    shop: ShopRow,
+    staff: StaffIdentity,
+    session: AsyncSession,
+    t: Texts,
+) -> None:
+    from paurubot.core import scenarios
+    from paurubot.db.models import ShopSetting, StaffRole
+
+    if shop.parent_id or staff.role not in {StaffRole.ADMIN, StaffRole.OWNER}:
+        return
+    args = (command.args or "").split()
+    if not args:
+        row = await session.get(ShopSetting, (shop.id, scenarios.KEY))
+        text = "/scenario 60 trial_enabled=off wheel_enabled=off:120\n/scenario restore\n" + ", ".join(
+            sorted(scenarios.OPTIONS)
+        )
+        if row:
+            from datetime import UTC, datetime
+
+            text += (
+                "\n"
+                + str(row.value["temporary"])
+                + "\n"
+                + str(
+                    {
+                        k: datetime.fromtimestamp(v, UTC).isoformat()
+                        for k, v in row.value.get("deadlines", {}).items()
+                    }
+                )
+                + "\n"
+                + str(datetime.fromtimestamp(row.value["until"], UTC))
+            )
+        await message.answer(text, parse_mode=None)
+        return
+    if args == ["restore"]:
+        restored = await scenarios.restore(session, shop.id, actor(staff))
+        text = (t("ops272_restored_switches")) + str(len(restored or {}))
+    else:
+        try:
+            if not args[0].isdecimal() or len(args[0]) > 5:
+                raise ValueError
+            values = {}
+            durations: dict[str, int] = {}
+            for pair in args[1:]:
+                key, value = pair.split("=")
+                value, sep, delay = value.partition(":")
+                if sep:
+                    if not delay.isdecimal() or len(delay) > 5:
+                        raise ValueError
+                    durations[key] = int(delay)
+                if key in values or value not in {"on", "off"}:
+                    raise ValueError
+                values[key] = value == "on"
+            changed = await scenarios.change(session, shop.id, actor(staff), int(args[0]), values, durations)
+            text = (t("ops272_applied")) if changed else (t("ops272_another_scenario_is_active"))
+        except ValueError:
+            text = "/scenario 60 trial_enabled=off"
+    await session.commit()
+    await message.answer(text)
+
+
+@router.message(Command("cashreport"), F.chat.type == "private", StaffOnly("reports.read"))
+async def cashback_summary(
+    message: Message, command: CommandObject, session: AsyncSession, shop: ShopRow, t: Texts
+) -> None:
+    from datetime import UTC, datetime
+
+    from paurubot.core.rebate_report import report
+
+    month = (command.args or datetime.now(UTC).strftime("%Y-%m")).strip()
+    try:
+        start = datetime.strptime(month, "%Y-%m").replace(tzinfo=UTC)
+        if start.year >= 9999:
+            raise ValueError
+    except ValueError:
+        await message.answer("/cashreport 2026-01")
+        return
+    totals = await report(session, shop.id, start)
+    lines = [f"{month} UTC · " + (t("ui_cashback_in_toman"))]
+    labels = [t("ui_order"), t("ui_order_reversal"), t("ui_top_up"), t("ui_top_up_reversal")]
+    for label, (count, total) in zip(labels, totals.values(), strict=True):
+        lines.append(f"{label} · {count} · {total:+,}")
+    lines.append((t("ui_net")) + f" · {sum(v for _, v in totals.values()):+,}")
+    await message.answer("\n".join(lines), parse_mode=None)
+
+
+@router.message(
+    Command("shophold", "shoprelease"),
+    F.chat.type == "private",
+    StaffOnly("services.write"),
+    StaffOnly("settings.write"),
+)
+async def shop_hold_command(
+    message: Message,
+    command: CommandObject,
+    staff: StaffIdentity,
+    session: AsyncSession,
+    shop: ShopRow,
+    t: Texts,
+) -> None:
+    from paurubot.core.shop_hold import change
+    from paurubot.db.models import StaffRole
+
+    if shop.parent_id is not None or staff.role != StaffRole.OWNER:
+        return
+    args = (command.args or "").split(maxsplit=2)
+    if len(args) != 3 or args[1] != "confirm" or not args[0].isdecimal() or len(args[0]) > 18:
+        await message.answer("/shophold ID confirm reason\n/shoprelease ID confirm reason")
+        return
+    count = await change(session, shop.id, int(args[0]), command.command == "shophold", args[2], actor(staff))
+    await session.commit()
+    await message.answer(t("shop_hold_count", count=count) if count is not None else t("shop_hold_invalid"))

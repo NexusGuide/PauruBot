@@ -19,6 +19,8 @@ interface Session {
   login: (username: string, password: string) => Promise<void>;
   loginWithCode: (username: string, code: string) => Promise<void>;
   logout: () => Promise<void>;
+  switchShop: (shopId: number) => Promise<void>;
+  exitShop: () => Promise<void>;
   refresh: () => Promise<void>;
   setLocale: (locale: string) => void;
   toast: (text: string, tone?: Tone) => void;
@@ -99,6 +101,20 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
+  const switchShop = useCallback(async (shopId: number) => {
+    const data = await call<Me>("/api/auth/switch-shop", { method: "POST", body: { shop_id: shopId } });
+    setCsrf(data.csrf_token);
+    setMe(data);
+    window.location.assign("/admin/");
+  }, []);
+
+  const exitShop = useCallback(async () => {
+    const data = await call<Me>("/api/auth/exit-shop", { method: "POST" });
+    setCsrf(data.csrf_token);
+    setMe(data);
+    window.location.assign("/admin/customer-bots");
+  }, []);
+
   const setLocale = useCallback((value: string) => {
     if (!DICTS[value]) return;
     setLocaleState(value);
@@ -150,13 +166,15 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       login,
       loginWithCode,
       logout,
+      switchShop,
+      exitShop,
       refresh,
       setLocale,
       toast,
       toasts,
       errorText,
     }),
-    [me, checking, setupRequired, locale, t, can, login, loginWithCode, logout, refresh, setLocale, toast, toasts, errorText],
+    [me, checking, setupRequired, locale, t, can, login, loginWithCode, logout, switchShop, exitShop, refresh, setLocale, toast, toasts, errorText],
   );
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

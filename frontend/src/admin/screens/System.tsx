@@ -1,6 +1,9 @@
+import { ThemeLibrary } from "./ThemeLibrary";
 import { PasswordRecovery } from "../password-recovery/PasswordRecovery";
+import { InstallBrand } from "./InstallBrand";
 import { useEffect, useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
+import { CompareLook } from "./CompareLook";
 import { digits, money } from "@shared/format";
 import { call, qs, type AuditRow, type Channels as ChannelData, type JobRow, type SalesReport, type SettingItem, type TextItem } from "../api";
 import { Columns } from "../chart";
@@ -85,7 +88,7 @@ interface BonusRule {
   max_bonus: number | null;
 }
 
-const BONUS_PROVIDERS = ["*", "card", "zarinpal", "stars", "usdt_trc20", "trx", "ton", "nowpayments", "plisio", "aqayepardakht", "tetra98", "variza", "abangateway", "blupal", "tronado", "cubepay", "atlaspay"];
+const BONUS_PROVIDERS = ["*", "card", "bbc", "cardpay", "zarinpal", "stars", "usdt_trc20", "trx", "ton", "nowpayments", "plisio", "zibal", "aqayepardakht", "tetra98", "variza", "abangateway", "blupal", "tronado", "cubepay", "atlaspay"];
 
 function BonusRules({ value, onChange }: { value: BonusRule[]; onChange: (value: BonusRule[]) => void }) {
   const { t } = useSession();
@@ -146,7 +149,7 @@ function LoyaltyTiers({ value, onChange }: { value: Tier[]; onChange: (value: Ti
 
 interface Prize {
   label: string;
-  kind: "wallet" | "discount" | "nothing";
+  kind: "wallet" | "volume" | "days" | "service" | "discount" | "nothing" | "points" | "respin";
   value: number;
   weight: number;
 }
@@ -154,19 +157,38 @@ interface Prize {
 function WheelPrizes({ value, onChange }: { value: Prize[]; onChange: (value: Prize[]) => void }) {
   const { t } = useSession();
   const total = value.reduce((sum, p) => sum + (p.weight || 0), 0);
+  const swap = (source: number, target: number) => {
+    const from = value[source], to = value[target];
+    if (source === target || !from || !to) return;
+    const reordered = [...value];
+    reordered[source] = to;
+    reordered[target] = from;
+    onChange(reordered);
+  };
   const update = (index: number, patch: Partial<Prize>) => onChange(value.map((r, i) => (i === index ? { ...r, ...patch } : r)));
   return (
     <div className="flex flex-col gap-3">
       {value.map((prize, index) => (
         <div key={index} className="grid grid-cols-1 gap-2 rounded-xl bg-[var(--bg)] p-3 sm:grid-cols-[1.2fr_1fr_1fr_0.7fr_auto]">
+          <label className="flex items-center gap-2 sm:col-span-5">
+            {t("prize_position")}
+            <Select value={String(index)} onChange={e => swap(index, Number(e.target.value))}>
+              {value.map((_, pos) => <option key={pos} value={pos}>{pos + 1}</option>)}
+            </Select>
+          </label>
           <Input aria-label={t("prize_label")} placeholder={t("prize_label")} maxLength={64} value={prize.label}
             onChange={(e) => update(index, { label: e.target.value })} />
           <Select aria-label={t("prize_kind")} value={prize.kind} onChange={(e) => update(index, { kind: e.target.value as Prize["kind"] })}>
+            <option value="points">{t("prize_kind_points")}</option>
             <option value="wallet">{t("prize_kind_wallet")}</option>
             <option value="discount">{t("prize_kind_discount")}</option>
+            <option value="volume">{t("prize_kind_volume")}</option>
+            <option value="days">{t("prize_kind_days")}</option>
+            <option value="service">{t("prize_kind_service")}</option>
+            <option value="respin">{t("prize_kind_respin")}</option>
             <option value="nothing">{t("prize_kind_nothing")}</option>
           </Select>
-          <NumberInput aria-label={t("prize_value")} placeholder={t(prize.kind === "discount" ? "percent" : "amount_toman")}
+          <NumberInput aria-label={t("prize_value")} placeholder={t(prize.kind === "service" ? "prize_kind_service" : prize.kind === "days" ? "prize_kind_days" : prize.kind === "volume" ? "prize_kind_volume" : prize.kind === "discount" ? "percent" : prize.kind === "wallet" ? "amount_toman" : "prize_value")}
             value={prize.value} disabled={prize.kind === "nothing"} onChange={(v) => update(index, { value: v ?? 0 })} />
           <NumberInput aria-label={t("prize_weight")} placeholder={t("prize_weight")} value={prize.weight}
             onChange={(v) => update(index, { weight: v ?? 0 })} />
@@ -485,11 +507,15 @@ function SettingControl({
     return <Field label={label} hint={hint}>{() => <DateTimeInput value={String(value ?? "")} onChange={onChange} />}</Field>;
   }
   if (
+    item.key === "catalog_discount_draw_plans" ||
     item.key === "catalog_discount_category_ids" ||
     item.key === "service_import_panel_ids" ||
+    item.key === "staff_self_plans" ||
+    item.key === "emergency_plans" ||
+    item.key === "pause_plans" ||
     item.key === "trial_panel_ids"
   ) {
-    const source = item.key === "catalog_discount_category_ids" ? "categories" : "panels";
+    const source = (item.key === "staff_self_plans" || item.key === "catalog_discount_draw_plans" || item.key === "emergency_plans" || item.key === "pause_plans") ? "plans" : item.key === "catalog_discount_category_ids" ? "categories" : "panels";
     return <Field label={label} hint={hint}>{() => <IdPicker source={source} value={Array.isArray(value) ? (value as number[]) : []} onChange={onChange} />}</Field>;
   }
   if (item.key === "wallet_topup_presets") {
@@ -581,7 +607,21 @@ function SettingControl({
       </Field>
     );
   }
+  if (item.type === "dict") {
+    return (
+      <Field label={label} hint={hint ?? t("json_advanced_hint")}>
+        {() => <JsonSetting value={value} expect="object" onChange={onChange} />}
+      </Field>
+    );
+  }
   if (item.type === "list") {
+    if (Array.isArray(value) && value.some((entry) => typeof entry === "object" && entry !== null)) {
+      return (
+        <Field label={label} hint={hint ?? t("json_advanced_hint")}>
+          {() => <JsonSetting value={value} expect="array" onChange={onChange} />}
+        </Field>
+      );
+    }
     const list = Array.isArray(value) ? (value as unknown[]).map(String) : [];
     return (
       <Field label={label} hint={hint ?? t("comma_separated")}>
@@ -638,6 +678,53 @@ function SettingControl({
 
 const WIDE_SETTINGS = ["payment_method_rules", "bulk_buy_tiers", "extra_packages", "catalog_discount_category_ids", "service_import_panel_ids", "trial_panel_ids", "alerts_muted", "auto_replies", "support_faq", "reject_reasons", "card_accounts", "topup_bonus_rules", "app_links", "loyalty_tiers", "wheel_prizes", "business_rules", "business_reply", "guest_plan_ids"];
 // Edited elsewhere: the trust channel on the channels screen; appearance and resale on their own screens.
+function JsonSetting({
+  value,
+  expect,
+  onChange,
+}: {
+  value: unknown;
+  expect: "object" | "array";
+  onChange: (value: unknown) => void;
+}) {
+  const { t } = useSession();
+  const [draft, setDraft] = useState(() => JSON.stringify(value ?? (expect === "array" ? [] : {}), null, 2));
+  const [invalid, setInvalid] = useState(false);
+  const change = (text: string) => {
+    setDraft(text);
+    try {
+      const parsed: unknown = JSON.parse(text);
+      const ok =
+        expect === "array"
+          ? Array.isArray(parsed)
+          : typeof parsed === "object" && parsed !== null && !Array.isArray(parsed);
+      if (!ok) throw new Error("shape");
+      setInvalid(false);
+      onChange(parsed);
+    } catch {
+      setInvalid(true);
+    }
+  };
+  return (
+    <div className="space-y-1">
+      <Textarea
+        dir="ltr"
+        rows={8}
+        spellCheck={false}
+        className="font-mono text-[0.78rem]"
+        value={draft}
+        onChange={(event) => change(event.target.value)}
+        aria-invalid={invalid}
+      />
+      {invalid && (
+        <p role="alert" className="text-[0.75rem] text-[var(--loss)]">
+          {t("json_invalid")}
+        </p>
+      )}
+    </div>
+  );
+}
+
 const HIDDEN_GROUPS = ["appearance", "resale"];
 const HIDDEN_SETTINGS = ["trust_channel_id", "cron_overrides"];
 
@@ -677,8 +764,8 @@ function MaintenanceCard() {
   };
   return (
     <Section title={t("maint_title")}>
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="min-w-0 flex-1 text-[0.86rem] text-[var(--hint)]">{t("maint_hint")}</p>
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <p className="text-[0.86rem] leading-relaxed text-[var(--hint)]">{t("maint_hint")}</p>
         <div className="flex flex-wrap gap-2">
           <Button tone="quiet" busy={busyCache} onClick={() => void clearCache()}>
             {t("maint_clear_cache")}
@@ -753,6 +840,7 @@ export function Settings() {
                     <SearchBox value={query} onChange={setQuery} placeholder={t("settings_search")} />
                   </div>
                   <SettingsFileButtons onImported={() => void reload()} />
+                  {writable && !dirty && <CompareLook reload={() => void reload()} />}
                 </div>
                 <div className="flex min-w-0 flex-1 flex-col gap-5">
                   {shownGroups.map((group) => {
@@ -823,7 +911,7 @@ export function Settings() {
 
 // The Mini App's appearance group also holds the bot menu's layout (edited on the bot-menu
 // screen); these four are the Mini App's own look, which no screen used to offer.
-export const LOOK_KEYS = ["miniapp_enabled", "miniapp_accent", "miniapp_logo", "miniapp_notice"];
+export const LOOK_KEYS = ["miniapp_enabled", "miniapp_theme_choice", "miniapp_accent", "miniapp_logo", "miniapp_notice", "miniapp_allow_mode", "miniapp_allow_palette"];
 // The light-theme accents from the Mini App's app.css ([data-accent=…]); "" is its default blue.
 const ACCENTS: Record<string, { ink: string; soft: string }> = {
   "": { ink: "#256fb6", soft: "#e8f1fa" },
@@ -883,6 +971,7 @@ export function MiniAppLook() {
             (item): item is SettingItem => Boolean(item),
           );
           const valueOf = (key: string) => (key in changes ? changes[key] : items.find((item) => item.key === key)?.value);
+          const library = changes.miniapp_themes ?? value.groups.appearance?.find(item => item.key === "miniapp_themes")?.value;
           const accent = ACCENTS[String(valueOf("miniapp_accent") ?? "")] ?? ACCENTS[""];
           const enabled = Boolean(valueOf("miniapp_enabled"));
           const notice = String(valueOf("miniapp_notice") ?? "").trim();
@@ -890,6 +979,7 @@ export function MiniAppLook() {
             <div className="flex flex-wrap items-start gap-6">
               <div className="min-w-0 flex-[2_1_420px]">
                 <Section title={t("appearance_settings")}>
+                  {writable && <ThemeLibrary value={library} change={next => setChanges(prev => ({ ...prev, miniapp_themes: next }))} />}
                   <div className="flex flex-col gap-5">
                     {items.map((item) => (
                       <SettingControl
@@ -904,6 +994,7 @@ export function MiniAppLook() {
                 </Section>
               </div>
               <div className="min-w-0 flex-[1_1_280px]">
+                {writable && <><InstallBrand target="app" /><InstallBrand target="admin" /></>}
                 <Section title={t("appearance_preview")}>
                   <div
                     aria-label={t("appearance_preview")}
@@ -2024,14 +2115,14 @@ export function Jobs() {
 
 // ---------------------------------------------------------------- reports
 
-function isoDay(offset: number): string {
-  const d = new Date();
-  d.setDate(d.getDate() + offset);
-  return d.toISOString().slice(0, 10);
-}
-
 export function Reports() {
   const { t, locale, me } = useSession();
+  function isoDay(offset: number) {
+    const today = new Intl.DateTimeFormat("sv-SE", {
+      timeZone: me?.timezone ?? "Asia/Tehran", year: "numeric", month: "2-digit", day: "2-digit",
+    }).format(new Date());
+    return new Date(Date.parse(today) + offset * 86400000).toISOString().slice(0, 10);
+  }
   const [range, setRange] = useState({ start: isoDay(-29), end: isoDay(0) });
   const path = `/api/admin/reports/sales${qs(range)}`;
   const { data, error, reload } = useLoad<SalesReport>(path);
@@ -2101,7 +2192,7 @@ export function Reports() {
                 title={t("report_daily")}
                 data={report.days.map((d) => ({
                   key: d.day,
-                  label: new Intl.DateTimeFormat(locale === "fa" ? "fa-IR-u-ca-persian" : "en-GB", { day: "numeric", month: "short" }).format(new Date(d.day)),
+                  label: new Intl.DateTimeFormat(locale === "fa" ? "fa-IR-u-ca-persian" : "en-GB", { day: "numeric", month: "short", timeZone: "UTC" }).format(new Date(d.day)),
                   value: d.amount,
                   detail: t("dash_orders_n", { n: money(d.orders, locale) }),
                 }))}
@@ -2170,13 +2261,13 @@ function Funnel({ range }: { range: { start: string; end: string } }) {
                         <span className="tabular-nums">
                           {money(step.count, locale)}
                           <span className="text-[var(--hint)]"> · {Math.round(share * 100)}%</span>
-                          {index > 0 && prev > 0 && (
+                          {(index === 1 || step.key === "repeat") && prev > 0 && (
                             <span className="text-[0.75rem] text-[var(--hint)]"> ({t("funnel_from_prev", { percent: Math.round((step.count / prev) * 100) })})</span>
                           )}
                         </span>
                       </div>
                       <div className="h-2.5 overflow-hidden rounded-full bg-[var(--line)]" aria-hidden="true">
-                        <div className="h-full rounded-full bg-firouzeh-600" style={{ width: `${Math.max(2, share * 100)}%` }} />
+                        <div className="h-full rounded-full bg-firouzeh-600" style={{ width: `${share * 100}%` }} />
                       </div>
                     </li>
                   );

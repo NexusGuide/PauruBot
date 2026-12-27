@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import json
 import string
-import time
 from functools import lru_cache
 from html.parser import HTMLParser
 from pathlib import Path
@@ -19,13 +18,14 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from paurubot.core.shop_cache import ShopCache
 from paurubot.db.models import BotText
 
 LOCALE_DIR = Path(__file__).parent
 LOCALES = ("fa", "en")
 DEFAULT_LOCALE = "fa"
 _TTL = 30.0
-_overrides: dict[int, tuple[float, dict[str, dict[str, str]]]] = {}
+_overrides = ShopCache[dict[str, dict[str, str]]](_TTL)
 
 
 @lru_cache
@@ -157,20 +157,17 @@ GLOBAL_VARIABLES = {"name", "first_name", "username", "shop", "support"}
 
 async def load_overrides(session: AsyncSession, shop_id: int) -> dict[str, dict[str, str]]:
     cached = _overrides.get(shop_id)
-    if cached and cached[0] > time.monotonic():
-        return cached[1]
+    if cached is not None:
+        return cached
     data: dict[str, dict[str, str]] = {}
     for row in await session.scalars(select(BotText).where(BotText.shop_id == shop_id)):
         data.setdefault(row.locale, {})[row.key] = row.value
-    _overrides[shop_id] = (time.monotonic() + _TTL, data)
+    _overrides.put(shop_id, data)
     return data
 
 
 def invalidate(shop_id: int | None = None) -> None:
-    if shop_id is None:
-        _overrides.clear()
-    else:
-        _overrides.pop(shop_id, None)
+    _overrides.invalidate(shop_id)
 
 
 class Texts:
@@ -183,9 +180,17 @@ class Texts:
         self.locale = locale if locale in LOCALES else DEFAULT_LOCALE
         self._overrides = overrides or {}
         self.context = dict(context or {})
+        self.location_settings: dict[str, Any] = {}
+
+    def location_name(self, title: str) -> str:
+        from paurubot.core.location_names import display
+
+        return display(title, self.location_settings)
 
     def with_locale(self, locale: str) -> Texts:
-        return Texts(locale, self._overrides, self.context)
+        other = Texts(locale, self._overrides, self.context)
+        other.location_settings = self.location_settings
+        return other
 
     def raw(self, key: str) -> str:
         return (
@@ -227,4 +232,29 @@ FORMER_LABELS: dict[str, tuple[str, ...]] = {
 async def texts_for(
     session: AsyncSession, shop_id: int, locale: str | None, context: dict[str, Any] | None = None
 ) -> Texts:
-    return Texts(locale or DEFAULT_LOCALE, await load_overrides(session, shop_id), context)
+    overrides = await load_overrides(session, shop_id)
+    # Timed overrides (a sale line, a temporary notice) beat the saved wording until they expire;
+    # the sweep job deletes the rows, so an expired text never lingers.
+    from sqlalchemy import select as _select
+
+    from paurubot.db.base import utcnow
+    from paurubot.db.models.foxima import TemporaryBotText
+
+    rows = (
+        (
+            await session.execute(
+                _select(TemporaryBotText).where(
+                    TemporaryBotText.shop_id == shop_id,
+                    TemporaryBotText.expires_at > utcnow(),
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    if rows:
+        # Timed text must not mutate the cached permanent translations.
+        overrides = {lang: dict(entries) for lang, entries in overrides.items()}
+    for row in rows:
+        overrides.setdefault(row.lang, {})[row.text_key] = row.temporary_value
+    return Texts(locale or DEFAULT_LOCALE, overrides, context)

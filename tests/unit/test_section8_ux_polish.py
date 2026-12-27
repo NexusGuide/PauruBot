@@ -40,7 +40,7 @@ def test_national_mode_hides_qr_and_infocard_links() -> None:
 
 def test_admin_bot_backups_and_web_links_restricted_to_root_shop() -> None:
     ops_src = _read("paurubot/bot/routers/admin_ops.py")
-    assert "shop.parent_shop_id is not None" in ops_src
+    assert "shop.parent_id is not None" in ops_src
 
     gen_src = _read("paurubot/bot/routers/admin_general.py")
     assert "is_customer_bot" in gen_src

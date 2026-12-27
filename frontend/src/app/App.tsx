@@ -10,8 +10,10 @@ import { Home } from "./screens/Home";
 import { Gate } from "./screens/Gate";
 import { Join } from "./screens/Join";
 import { Manage } from "./screens/Manage";
-import { OwnFeaturesScreen, OwnHome, OwnPayment, OwnPlanEdit, OwnPlans, OwnStatus, OwnChannels, OwnAdmins } from "./screens/OwnShop";
+import { OwnFeaturesScreen, OwnHome, OwnPartner, OwnPayment, OwnPlanEdit, OwnPlans, OwnStatus, OwnChannels, OwnAdmins } from "./screens/OwnShop";
+import { PartnerTickets } from "./screens/PartnerTickets";
 import { More } from "./screens/More";
+import { Partner } from "./screens/Partner";
 import { Notifications } from "./screens/Notifications";
 import { Receipts } from "./screens/Receipts";
 import { Payment } from "./screens/Payment";
@@ -93,6 +95,13 @@ function Ripple() {
 function Shell() {
   const { me, error, join, gate, t, reload } = useApp();
   const [retrying, setRetrying] = useState(false);
+  useEffect(() => {
+    if (error !== "admission_pending" || me) return;
+    const refresh = () => { if (document.visibilityState === "visible") void reload(); };
+    document.addEventListener("visibilitychange", refresh);
+    const timer = window.setInterval(refresh, 30000);
+    return () => { window.clearInterval(timer); document.removeEventListener("visibilitychange", refresh); };
+  }, [error, me, reload]);
   const retry = async () => {
     setRetrying(true);
     try { await reload(); } finally { setRetrying(false); }
@@ -125,7 +134,7 @@ function Shell() {
           <p className="text-xl font-bold">
             {t(unreachable ? "telegram_unreachable" : error === "invalid_init_data" ? "open_from_bot" : `err_${error}`)}
           </p>
-          <p className="max-w-xs text-sm text-[var(--hint)]">{t(unreachable ? "telegram_unreachable_hint" : "open_from_bot_hint")}</p>
+          <p className="max-w-xs text-sm text-[var(--hint)]">{t(error === "admission_pending" ? "admit_refresh" : unreachable ? "telegram_unreachable_hint" : "open_from_bot_hint")}</p>
           {error !== "invalid_init_data" && (
             <button type="button" className="app-rip-host mt-3 rounded-xl px-5 py-3" disabled={retrying} onClick={() => { void retry(); }}>
               {retrying ? "…" : t("ui_retry")}
@@ -175,7 +184,10 @@ function Shell() {
         <Route path="/shop/status" element={<OwnStatus />} />
         <Route path="/shop/channels" element={<OwnChannels />} />
         <Route path="/shop/admins" element={<OwnAdmins />} />
+        <Route path="/shop/partner" element={<OwnPartner />} />
+        <Route path="/shop/partner-tickets" element={<PartnerTickets />} />
         <Route path="/desk" element={<Desk />} />
+        <Route path="/partner" element={<Partner />} />
         <Route path="*" element={<Home />} />
       </Routes>
       <TabBar />

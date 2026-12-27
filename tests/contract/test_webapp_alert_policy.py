@@ -18,6 +18,7 @@ async def test_me_projects_each_context_policy_without_secrets_or_preference_wri
 ):
     monkeypatch.setattr(webapp, "wallet_balance", AsyncMock(return_value=100))
     monkeypatch.setattr(webapp.trials, "eligibility", AsyncMock(return_value="disabled"))
+    monkeypatch.setattr(webapp.trials, "effective_rules", AsyncMock(return_value=(1, settings.defaults())))
     monkeypatch.setattr(webapp.customers, "referral_count", AsyncMock(return_value=0))
     monkeypatch.setattr(webapp.panel_accounts, "available", AsyncMock(return_value=False))
     monkeypatch.setattr(webapp.payments, "available", AsyncMock(return_value=["card"]))

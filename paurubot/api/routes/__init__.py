@@ -34,11 +34,14 @@ OPTIONAL_ROUTERS: list[str] = [
     "admin.resale",
     "admin.accounts",
     "admin.own_bots",
+    "admin.partner_bots",
     "admin.bot_links",
     "admin.tools",
     "admin.service_claims",
     "admin.cancellations",
     "admin.desk",
+    "admin.search",
+    "foxima",
 ]
 
 

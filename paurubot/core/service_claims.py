@@ -15,7 +15,7 @@ from dataclasses import dataclass
 from typing import Any
 from urllib.parse import urlparse
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from paurubot.core import settings as shop_settings
@@ -71,9 +71,33 @@ async def _panels(session: AsyncSession, shop_id: int) -> list[Panel]:
     return list(await session.scalars(stmt.order_by(Panel.id).limit(MAX_PANELS)))
 
 
+def allowed_owner(cfg: dict[str, Any], user: PanelUser) -> bool:
+    owners = {v.strip() for v in cfg.get("service_import_owners", "").split(",") if v.strip()}
+    return not owners or user.owner in owners
+
+
+def allowed_names(cfg: dict[str, Any], text: str) -> list[str]:
+    paths = {v.strip().rstrip("/") for v in cfg.get("service_import_paths", "").split(",") if v.strip()}
+    try:
+        if not paths or "://" not in text:
+            return candidates(text)
+        link = urlparse(text.strip())
+        if link.scheme not in ("http", "https") or not link.hostname:
+            return []
+        for path in paths:
+            if link.path.startswith(path + "/"):
+                suffix = link.path[len(path) + 1 :].rstrip("/")
+                if _NAME.fullmatch(suffix):
+                    return [suffix]
+    except ValueError:
+        return []
+    return []
+
+
 async def find(session: AsyncSession, shop_id: int, text: str) -> tuple[Panel, PanelUser] | None:
     """The first panel user of this shop that the text names."""
-    names = candidates(text)
+    cfg = await shop_settings.load(session, shop_id)
+    names = allowed_names(cfg, text)
     if not names:
         return None
     for panel in await _panels(session, shop_id):
@@ -87,7 +111,7 @@ async def find(session: AsyncSession, shop_id: int, text: str) -> tuple[Panel, P
             except PanelError:
                 log.info("panel %s could not look up a claimed user", panel.id)
                 break
-            if user is not None:
+            if user is not None and allowed_owner(cfg, user):
                 return panel, user
     return None
 
@@ -117,10 +141,29 @@ def _service(customer: Customer, panel: Panel, user: PanelUser) -> Service:
     return service
 
 
+async def check_limit(session: AsyncSession, customer: Customer, *, pending: bool) -> None:
+    cfg = await shop_settings.load(session, customer.shop_id)
+    limit = cfg.get("service_import_limit", 0)
+    if not limit:
+        return
+    await session.refresh(customer, ["id"], with_for_update=True)
+    statuses = ["approved", "pending"] if pending else ["approved"]
+    count = await session.scalar(
+        select(func.count(ServiceClaim.id)).where(
+            ServiceClaim.customer_id == customer.id,
+            ServiceClaim.shop_id == customer.shop_id,
+            ServiceClaim.status.in_(statuses),
+        )
+    )
+    if (count or 0) >= limit:
+        raise ClaimError("import_limit_reached")
+
+
 async def claim(session: AsyncSession, customer: Customer, text: str) -> ClaimResult:
     cfg = await shop_settings.load(session, customer.shop_id)
     if not cfg.get("service_import_enabled"):
         raise ClaimError("import_off")
+    await check_limit(session, customer, pending=True)
     found = await find(session, customer.shop_id, text)
     if found is None:
         raise ClaimError("import_not_found")
@@ -164,22 +207,24 @@ async def decide(session: AsyncSession, row: ServiceClaim, approve: bool, actor:
     """Staff approve (the service joins the customer) or reject a pending claim."""
     if row.status != "pending":
         raise ClaimError("import_decided")
-    row.decided_at, row.decided_by = utcnow(), actor[:128]
     if not approve:
+        row.decided_at, row.decided_by = utcnow(), actor[:128]
         row.status = "rejected"
         return None
     panel = await session.get(Panel, row.panel_id)
     customer = await session.get(Customer, row.customer_id)
     if panel is None or customer is None or panel.shop_id != row.shop_id:
         raise ClaimError("import_not_found")
+    await check_limit(session, customer, pending=False)
     if await _tracked(session, panel.id, row.panel_username) is not None:
         raise ClaimError("import_taken")
     try:
         user = await (await driver_for(panel)).get_user(PanelRef(row.panel_username))
     except PanelError as exc:
         raise ClaimError("import_panel_error") from exc
-    if user is None:
+    if user is None or not allowed_owner(await shop_settings.load(session, row.shop_id), user):
         raise ClaimError("import_not_found")
+    row.decided_at, row.decided_by = utcnow(), actor[:128]
     service = _service(customer, panel, user)
     session.add(service)
     await session.flush()

@@ -4,10 +4,12 @@
 #   bash <(curl -fsSL https://raw.githubusercontent.com/NexusGuide/PauruBot/main/install.sh)
 #
 # Without arguments it opens a menu. Every action also works non-interactively:
-#   install.sh install --domain bot.example.com --token 123:ABC --owner 123456 [--channel stable|beta|dev] [--version v1.2.3] [--https-port 443]
+#   install.sh install --domain bot.example.com --token 123:ABC --owner 123456 [--channel stable|beta|dev] [--version v1.2.3] [--https-port 443] [--no-agent]
 #   install.sh update [--channel stable|beta|dev] [--version v1.2.3] [--restore-backup FILE]
 #   install.sh rollback | repair | status | logs [service] | restart | backup | restore FILE | setup-link | uninstall
 #   install.sh enable-agent | disable-agent   (let the admin panel request updates and rollbacks)
+#   install.sh channels | versions            show release channels and published versions
+#   install.sh switch [stable|beta|dev] [--version vX.Y.Z]   change channel/version (backup first)
 #
 # --https-port publishes the web panel on another HTTPS port (e.g. 8443) when a
 # VPN panel already owns 443. Port 80 stays in use: Caddy solves the TLS challenge there.
@@ -86,6 +88,7 @@ clean_input() {
 }
 
 confirm() {
+  [[ ${CONFIRM:-} == yes ]] && return 0
   local reply default=${2:-n}
   if [[ $default == y ]]; then
     read -r -p "$1 [Y/n]: " reply </dev/tty || true
@@ -103,7 +106,7 @@ install_docker() {
     return
   fi
   say "${BOLD}Installing Docker…${RESET}"
-  if curl -fsSL https://get.docker.com | sh; then
+  if curl -fsSL --connect-timeout 10 --max-time 600 https://get.docker.com | sh; then
     systemctl enable --now docker >/dev/null 2>&1 || true
   else
     warn "Docker's own repository is unreachable; trying the distribution packages"
@@ -134,8 +137,8 @@ install_cosign() {
   esac
   say "Installing cosign to verify the release image…"
   tmp=$(mktemp -d)
-  if ! curl -fsSL -o "$tmp/cosign-linux-$arch" "$COSIGN_URL/cosign-linux-$arch" ||
-    ! curl -fsSL -o "$tmp/checksums.txt" "$COSIGN_URL/cosign_checksums.txt"; then
+  if ! curl -fsSL --connect-timeout 10 --max-time 180 -o "$tmp/cosign-linux-$arch" "$COSIGN_URL/cosign-linux-$arch" ||
+    ! curl -fsSL --connect-timeout 10 --max-time 60 -o "$tmp/checksums.txt" "$COSIGN_URL/cosign_checksums.txt"; then
     rm -rf "$tmp"
     die "cannot download cosign from GitHub; install it by hand and run this again"
   fi
@@ -153,9 +156,28 @@ check_system() {
   command -v openssl >/dev/null || apt-get install -yq openssl
   command -v git >/dev/null || apt-get install -yq git
   install_cosign
-  local mem
+  local mem free_mb swap_mb
   mem=$(awk '/MemTotal/ { print int($2 / 1024) }' /proc/meminfo)
-  ((mem >= 900)) || warn "only ${mem} MB RAM; 1 GB or more is recommended"
+  free_mb=$(df -Pm / 2>/dev/null | awk 'NR==2 { print $4 }')
+  if [[ -n $free_mb ]] && ((free_mb < 4096)); then
+    die "only ${free_mb} MB free on /; at least 4 GB is needed for images, the database and backups"
+  fi
+  # Six containers (three Python, Postgres, Redis, Caddy) do not fit in 1 GB. Without swap an
+  # out-of-memory kill can take sshd down with them, so a small host gets a swap file first.
+  swap_mb=$(awk '/SwapTotal/ { print int($2 / 1024) }' /proc/meminfo)
+  if ((mem < 1800 && swap_mb < 1024)); then
+    say "${DIM}${mem} MB RAM with no swap: adding a 2 GB swap file so the services cannot OOM the host.${RESET}"
+    if [[ ! -f /swapfile ]] &&
+      { fallocate -l 2G /swapfile 2>/dev/null || dd if=/dev/zero of=/swapfile bs=1M count=2048 status=none; } &&
+      chmod 600 /swapfile && mkswap /swapfile >/dev/null && swapon /swapfile; then
+      grep -q '^/swapfile ' /etc/fstab || echo '/swapfile none swap sw 0 0' >>/etc/fstab
+      ok "swap is on"
+    else
+      warn "could not add swap; 2 GB RAM or more is recommended for this stack"
+    fi
+  elif ((mem < 1800)); then
+    warn "only ${mem} MB RAM; 2 GB or more is recommended"
+  fi
 }
 
 # ---------------------------------------------------------------- releases
@@ -170,7 +192,7 @@ latest_release() {
   local token auth=()
   token=$(github_token)
   [[ -n $token ]] && auth=(-H "Authorization: Bearer $token")
-  curl -fsSL "${auth[@]}" "https://api.github.com/repos/$REPO/releases/latest" |
+  curl -fsSL --connect-timeout 10 --max-time 20 "${auth[@]}" "https://api.github.com/repos/$REPO/releases/latest" |
     sed -n 's/.*"tag_name": *"\([^"]*\)".*/\1/p' | head -n1
 }
 
@@ -178,7 +200,7 @@ branch_version() {
   local branch=$1 token auth=()
   token=$(github_token)
   [[ -n $token ]] && auth=(-H "Authorization: Bearer $token")
-  curl -fsSL "${auth[@]}" -H "Accept: application/vnd.github.raw+json" \
+  curl -fsSL --connect-timeout 10 --max-time 20 "${auth[@]}" -H "Accept: application/vnd.github.raw+json" \
     "https://api.github.com/repos/$REPO/contents/pyproject.toml?ref=$branch" |
     sed -n 's/^version = "\([^"]*\)"$/\1/p' | head -n1
 }
@@ -190,6 +212,25 @@ latest_for_channel() {
     beta) branch_version main ;;
     *) latest_release ;;
   esac
+}
+
+# List published tags. The default "stable" mode skips drafts and prereleases (v1.2.3-dev) so the
+# stable picker never recommends one; "pre" keeps only prereleases and "all" keeps both.
+release_tags() {
+  local mode=${1:-stable} token auth=()
+  token=$(github_token)
+  [[ -n $token ]] && auth=(-H "Authorization: Bearer $token")
+  curl -fsSL --connect-timeout 10 --max-time 20 "${auth[@]}" "https://api.github.com/repos/$REPO/releases?per_page=30" 2>/dev/null |
+    awk -v mode="$mode" -F'"' '
+      /"tag_name"/ { tag = $4 }
+      /"draft"/ { if ($0 ~ /true/) tag = "" }
+      /"prerelease"/ {
+        pre = ($0 ~ /true/)
+        if (pre && mode == "stable") tag = ""
+        if (!pre && mode == "pre") tag = ""
+        if (tag ~ /^v[0-9]/) print tag
+      }
+    ' | head -n 20
 }
 
 repo_url() {
@@ -320,13 +361,21 @@ pick_base_images() {
 }
 
 wait_healthy() {
-  local tries=60
+  # Probe the API directly: Docker's own healthcheck runs every 30s, so waiting for its verdict
+  # left the install seemingly stuck for up to a minute after every service was already up.
+  local id tries=30 i=0
+  id=$(compose ps -q api 2>/dev/null || true)
+  [[ -n $id ]] || return 1
   while ((tries-- > 0)); do
-    if [[ $(docker inspect --format '{{.State.Health.Status}}' "$(compose ps -q api)" 2>/dev/null) == healthy ]]; then
+    if [[ $(docker inspect --format '{{.State.Health.Status}}' "$id" 2>/dev/null) == healthy ]] ||
+      docker exec "$id" curl -fsS --max-time 2 -o /dev/null http://127.0.0.1:8080/readyz 2>/dev/null; then
       return 0
     fi
-    sleep 3
+    # A silent loop reads as a frozen terminal; show one dot every ten seconds.
+    ((++i % 5)) || printf '.' >&2
+    sleep 2
   done
+  printf '\n' >&2
   return 1
 }
 
@@ -334,15 +383,16 @@ wait_healthy() {
 
 cmd_install() {
   need_root
-  local domain="" token="" owner="" channel=stable version="" https_port=""
+  local domain="" token="" owner="" channel=stable version="" https_port="" channel_given=0 enable_agent=1
   while (($#)); do
     case $1 in
       --domain) domain=$2; shift 2 ;;
       --token) token=$2; shift 2 ;;
       --owner) owner=$2; shift 2 ;;
-      --channel) channel=$2; shift 2 ;;
+      --channel) channel=$2; channel_given=1; shift 2 ;;
       --version) version=$2; shift 2 ;;
       --https-port) https_port=$2; shift 2 ;;
+      --no-agent) enable_agent=0; shift ;;
       *) die "unknown option $1" ;;
     esac
   done
@@ -363,6 +413,60 @@ cmd_install() {
   say ""
   say "${BOLD}PauruBot setup${RESET}"
   say "${DIM}Point the domain's DNS A record at this server before continuing.${RESET}"
+  if [[ $channel_given -eq 0 && -z $version && -t 0 ]]; then
+    local pick stable_latest beta_ver dev_ver tags choose_ver
+    stable_latest=$(latest_release 2>/dev/null || true)
+    beta_ver=$(branch_version main 2>/dev/null || true)
+    dev_ver=$(branch_version dev 2>/dev/null || true)
+    say ""
+    say "Choose a release:"
+    say "  1) stable  ${stable_latest:-latest}  (recommended)"
+    say "  2) beta    ${beta_ver:-main/edge}  (newest CI-tested code)"
+    say "  3) dev     ${dev_ver:-dev branch}  (the dev branch; can lag behind beta)"
+    say "  4) a specific stable version"
+    say "  5) a prerelease (testing build, e.g. v0.1.3-dev)"
+    read -r -p "Choice [1]: " pick </dev/tty || pick=1
+    case ${pick:-1} in
+      1) channel=stable ;;
+      2) channel=beta ;;
+      3) channel=dev ;;
+      4)
+        tags=$(release_tags stable || true)
+        say ""
+        say "Published stable versions:"
+        if [[ -n $tags ]]; then
+          printf '%s\n' "$tags" | sed 's/^/  /'
+        else
+          say "  (could not list versions; type vX.Y.Z)"
+        fi
+        read -r -p "Version (vX.Y.Z): " choose_ver </dev/tty || choose_ver=""
+        choose_ver=$(clean_input "$choose_ver")
+        [[ -n $choose_ver && $choose_ver =~ ^v?[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]] ||
+          die "invalid version: $choose_ver (expected vX.Y.Z)"
+        channel=stable
+        version=$choose_ver
+        ;;
+      5)
+        tags=$(release_tags pre || true)
+        say ""
+        say "Published prereleases (for testing):"
+        if [[ -n $tags ]]; then
+          printf '%s\n' "$tags" | sed 's/^/  /'
+        else
+          say "  (could not list versions; type vX.Y.Z-dev)"
+        fi
+        read -r -p "Version (vX.Y.Z-dev): " choose_ver </dev/tty || choose_ver=""
+        choose_ver=$(clean_input "$choose_ver")
+        [[ -n $choose_ver && $choose_ver =~ ^v?[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]] ||
+          die "invalid version: $choose_ver (expected vX.Y.Z-dev)"
+        # A prerelease follows the dev line, not the stable update channel.
+        channel=dev
+        version=$choose_ver
+        ;;
+      *) die "pick 1-5" ;;
+    esac
+  fi
+  say "Selected: ${BOLD}$channel${RESET}${version:+ version ${version#v}}"
   [[ -n $domain ]] || domain=$(ask "Domain for the panel (e.g. bot.example.com)")
   [[ -n $token ]] || token=$(ask "Telegram bot token from @BotFather")
   [[ -n $owner ]] || owner=$(ask "Your numeric Telegram user ID")
@@ -417,20 +521,25 @@ EOF
   env_set PAURUBOT_REF "$TARGET_REF"
   compose up -d --remove-orphans
   link_cli
-  if confirm "Allow updates and rollbacks from the admin panel?" y; then
-    cmd_enable_agent
-  fi
-  if wait_healthy; then
-    ok "PauruBot is running"
-  else
-    warn "the API is not healthy yet; check: pauru logs api"
-  fi
+  # Updating from the panel is on by default; --no-agent keeps the host untouched.
+  ((enable_agent == 0)) || cmd_enable_agent
+  # Everything the owner needs comes before any waiting, so a slow first start cannot look
+  # like a frozen installer: passphrase first, then the setup link, then the health check.
   say ""
   say "${BOLD}Keep this backup passphrase somewhere safe (not on this server):${RESET}"
   say "  $passphrase"
   say "${DIM}Without it no backup can be restored.${RESET}"
   say ""
-  show_setup_link
+  show_setup_link 15
+  say ""
+  if wait_healthy; then
+    ok "PauruBot $installed_ver is running ($channel)"
+  else
+    warn "the API has not answered yet; last log lines:"
+    compose logs api --tail 15 2>/dev/null | tail -n 15 | sed 's/^/  /' || true
+    say "${DIM}When it is ready run: pauru setup-link${RESET}"
+  fi
+  say "${DIM}Panel: $public_url/admin/  ·  manage: pauru${RESET}"
 }
 
 cmd_update() {
@@ -476,8 +585,8 @@ cmd_update() {
   fetch_image "$TARGET_IMAGE"
 
   # SEC-F22: verify the target release can run on the current schema before switching.
-  # Switching from dev back to main (stable/beta) after dev migrations requires restoring a
-  # pre-migration backup with the target release, or aborting cleanly without changing anything.
+  # Switching back to stable after beta/dev migrations requires restoring the backup taken
+  # before entering beta/dev, or aborting cleanly without changing anything.
   local state=0 restore=0 restore_backup=""
   PAURUBOT_IMAGE=$PINNED_IMAGE compose run --rm --no-deps -T migrate schema-status || state=$?
   case $state in
@@ -485,13 +594,14 @@ cmd_update() {
     4)
       restore=1
       restore_backup=$explicit_backup
-      if [[ -z $restore_backup && $old_channel == dev && $channel != dev ]]; then
+      if [[ -z $restore_backup ]] &&
+        [[ ( $old_channel == dev && $channel != dev ) || ( $old_channel == beta && $channel == stable ) ]]; then
         restore_backup=$(env_get PAURUBOT_PRE_DEV_BACKUP)
       fi
       if [[ -z $restore_backup && $PINNED_IMAGE == "$(env_get PAURUBOT_PREVIOUS_IMAGE)" ]]; then
         restore_backup=$(env_get PAURUBOT_PREVIOUS_BACKUP)
       fi
-      [[ -n $restore_backup ]] || die "the database was migrated past $TARGET_REF; switching to $channel requires restoring a pre-migration backup (pass --restore-backup FILE or run 'pauru rollback'; see docs/ops/rollback.md)"
+      [[ -n $restore_backup ]] || die "the database was migrated past $TARGET_REF; switching to $channel requires restoring a pre-migration backup (pass --restore-backup FILE or run 'pauru rollback'; see docs/ops/rollback.md). If this install started on beta/dev there may be no pre-stable backup: stay on beta/dev until a stable release catches up, or restore an older backup."
       [[ -z ${PAURUBOT_AGENT:-} ]] || die "switching to $TARGET_REF ($channel) requires restoring the pre-migration backup ($restore_backup); run 'pauru update --channel $channel' (or 'pauru rollback') on the server"
       warn "the database was migrated past $TARGET_REF ($channel): switching restores the backup taken before migrating"
       warn "  $restore_backup — everything written since that backup is lost"
@@ -516,9 +626,9 @@ cmd_update() {
     new_ver=${new_ver:-$TARGET_REF}
   fi
 
-  # Preserve a dedicated snapshot when entering dev from main so repeated dev updates still allow
-  # returning cleanly to main (stable/beta).
-  if [[ $old_channel != dev && $channel == dev ]]; then
+  # Preserve a dedicated snapshot when entering beta/dev from stable so switching back later
+  # (including repeated updates on the newer channel) can restore a stable-compatible database.
+  if [[ $old_channel == stable && ( $channel == beta || $channel == dev ) ]]; then
     env_set PAURUBOT_PRE_DEV_BACKUP "$backup_file"
     env_set PAURUBOT_PRE_DEV_IMAGE "$old_image"
     env_set PAURUBOT_PRE_DEV_VERSION "$old_version"
@@ -561,7 +671,7 @@ cmd_update() {
       env_set PAURUBOT_PRE_DEV_CHANNEL ""
       env_set PAURUBOT_PRE_DEV_REF ""
     fi
-  elif [[ $old_channel == dev && $channel != dev ]]; then
+  elif [[ ( $old_channel == dev && $channel != dev ) || ( $old_channel == beta && $channel == stable ) ]]; then
     env_set PAURUBOT_PRE_DEV_BACKUP ""
     env_set PAURUBOT_PRE_DEV_IMAGE ""
     env_set PAURUBOT_PRE_DEV_VERSION ""
@@ -582,6 +692,104 @@ cmd_update() {
     ok "updated to $new_ver ($channel)"
   else
     warn "the new version is not healthy; run: pauru rollback"
+  fi
+  # Keep the last week of images for rollback but stop old digests from filling a small disk.
+  docker image prune -f --filter until=168h >/dev/null 2>&1 || true
+}
+
+cmd_channels() {
+  local current stable beta dev
+  current=$(env_get PAURUBOT_CHANNEL)
+  current=${current:-stable}
+  stable=$(latest_release 2>/dev/null || true)
+  beta=$(branch_version main 2>/dev/null || true)
+  dev=$(branch_version dev 2>/dev/null || true)
+  say ""
+  say "${BOLD}PauruBot release channels${RESET}"
+  say "  current : ${BOLD}$current${RESET}   version $(env_get PAURUBOT_VERSION)   ref $(env_get PAURUBOT_REF)"
+  say "  stable  : ${stable:-unknown}   published release (recommended)"
+  say "  beta    : ${beta:-unknown}   main / edge (newest CI-tested code)"
+  say "  dev     : ${dev:-unknown}   dev branch (can lag behind beta)"
+  say ""
+  say "  pauru switch stable|beta|dev      change channel (a backup is written first)"
+  say "  pauru switch --version vX.Y.Z     pin a published stable release"
+  say "  pauru versions                    list published versions"
+  say "  pauru update                      update within the current channel"
+}
+
+cmd_versions() {
+  local channel=${1:-} tags
+  case $channel in
+    "")
+      say "${BOLD}Stable releases${RESET} (newest first):"
+      tags=$(release_tags stable || true)
+      if [[ -n $tags ]]; then printf '%s\n' "$tags" | sed 's/^/  /'; else say "  (none published yet)"; fi
+      say ""
+      say "${BOLD}Prereleases${RESET} (install with --version vX.Y.Z-dev):"
+      tags=$(release_tags pre || true)
+      if [[ -n $tags ]]; then printf '%s\n' "$tags" | sed 's/^/  /'; else say "  (none published yet)"; fi
+      say ""
+      say "  beta : $(branch_version main 2>/dev/null || echo unknown)  (main / edge)"
+      say "  dev  : $(branch_version dev 2>/dev/null || echo unknown)  (dev branch)"
+      ;;
+    stable)
+      tags=$(release_tags stable || true)
+      if [[ -n $tags ]]; then printf '%s\n' "$tags"; else say "  (none published yet)"; fi
+      ;;
+    beta) say "beta tracks main/edge; current version: $(branch_version main 2>/dev/null || echo unknown)" ;;
+    dev) say "dev tracks the dev branch; current version: $(branch_version dev 2>/dev/null || echo unknown)" ;;
+    *) die "unknown channel: $channel (expected stable, beta or dev)" ;;
+  esac
+}
+
+cmd_switch() {
+  need_root
+  [[ -f $ENV_FILE ]] || die "not installed; run install first"
+  local channel="" version="" choice
+  while (($#)); do
+    case $1 in
+      --channel) channel=$2; shift 2 ;;
+      --version) version=$2; shift 2 ;;
+      --yes | -y) CONFIRM=yes; shift ;;
+      stable | beta | dev) channel=$1; shift ;;
+      *) die "usage: pauru switch [stable|beta|dev] [--version vX.Y.Z] [--yes]" ;;
+    esac
+  done
+  if [[ -z $channel && -z $version ]]; then
+    cmd_channels
+    say ""
+    say "  1) stable   2) beta   3) dev   4) a specific version   0) cancel"
+    read -r -p "Switch to [1]: " choice </dev/tty || choice=0
+    case ${choice:-1} in
+      1) channel=stable ;;
+      2) channel=beta ;;
+      3) channel=dev ;;
+      4)
+        cmd_versions stable
+        read -r -p "Version tag (vX.Y.Z): " version </dev/tty || version=""
+        [[ -n $version ]] || { say "canceled"; return 0; }
+        ;;
+      0 | q) say "canceled"; return 0 ;;
+      *) die "pick 1-4 or 0" ;;
+    esac
+  fi
+  if [[ -n $version ]]; then
+    [[ $version =~ ^v?[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]] ||
+      die "invalid version: $version (expected vX.Y.Z)"
+    # A prerelease tag (v1.2.3-dev) follows the dev line; a plain tag is stable.
+    if [[ $version == *-* ]]; then channel=dev; else channel=stable; fi
+  fi
+  local target
+  if [[ -n $version ]]; then target="${channel} version ${version#v}"; else target=$channel; fi
+  say ""
+  say "Current: ${BOLD}$(env_get PAURUBOT_CHANNEL)${RESET} / $(env_get PAURUBOT_VERSION)"
+  say "Target : ${BOLD}$target${RESET}"
+  [[ $channel == stable && -z $version ]] && say "${DIM}Stable is older than beta/dev schemas; switching back may restore the backup from before beta/dev.${RESET}"
+  confirm "Switch now? A database backup is written first." || { say "canceled"; return 0; }
+  if [[ -n $version ]]; then
+    cmd_update --channel "$channel" --version "$version"
+  else
+    cmd_update --channel "$channel"
   fi
 }
 
@@ -623,7 +831,16 @@ cmd_rollback() {
     *) die "could not compare the database with $previous (schema-status exit $state); nothing was changed" ;;
   esac
   if ((restore)); then
-    backup=$(env_get PAURUBOT_PREVIOUS_BACKUP)
+    local current_channel previous_channel
+    current_channel=$(env_get PAURUBOT_CHANNEL)
+    previous_channel=$(env_get PAURUBOT_PREVIOUS_CHANNEL)
+    if [[ $previous_channel == stable && ( $current_channel == beta || $current_channel == dev ) ]]; then
+      # The backup taken before entering beta/dev is the last stable-compatible one.
+      backup=$(env_get PAURUBOT_PRE_DEV_BACKUP)
+      [[ -n $backup ]] || backup=$(env_get PAURUBOT_PREVIOUS_BACKUP)
+    else
+      backup=$(env_get PAURUBOT_PREVIOUS_BACKUP)
+    fi
     [[ -n $backup ]] || die "the database was migrated past $previous and no pre-update backup is recorded; nothing was changed (see docs/ops/rollback.md)"
     [[ -z ${PAURUBOT_AGENT:-} ]] || die "rolling back to $previous means restoring the pre-update backup; run 'pauru rollback' on the server"
     warn "the database was migrated past $previous: rolling back restores the backup taken before the update"
@@ -753,11 +970,16 @@ cmd_restore() {
 }
 
 show_setup_link() {
-  local link
-  link=$(compose logs api 2>/dev/null | grep -o 'https\?://[^ ]*/admin/setup?token=[A-Za-z0-9_-]*' | tail -n1 || true)
-  if [[ -z $link ]]; then
-    link=$(compose exec -T api paurubot setup-token 2>/dev/null | tail -n1 || true)
-  fi
+  local tries=${1:-1} link
+  # Right after `compose up` the API may not have logged its first-run token yet, so the install
+  # passes a few tries; a plain `pauru setup-link` stays a single quick check.
+  while ((tries-- > 0)); do
+    link=$(compose logs api 2>/dev/null | grep -o 'https\?://[^ ]*/admin/setup?token=[A-Za-z0-9_-]*' | tail -n1 || true)
+    [[ $link == *token=* ]] && break
+    link=$(compose exec -T api timeout 5 paurubot setup-token 2>/dev/null | tail -n1 || true)
+    [[ $link == *token=* ]] && break
+    sleep 1
+  done
   if [[ $link == *token=* ]]; then
     say "${BOLD}Open this link to finish setup (valid for 24 hours):${RESET}"
     say "  $link"
@@ -903,12 +1125,12 @@ cmd_disable_agent() {
 menu() {
   while true; do
     say ""
-    say "${BOLD}PauruBot${RESET} ${DIM}$(env_get PAURUBOT_VERSION)${RESET}"
+    say "${BOLD}PauruBot${RESET} ${DIM}$(env_get PAURUBOT_VERSION) ($(env_get PAURUBOT_CHANNEL)/$(env_get PAURUBOT_REF))${RESET}"
     say "  1) Install        2) Update         3) Rollback"
     say "  4) Status         5) Logs           6) Restart"
     say "  7) Backup now     8) Restore        9) Edit settings"
     say " 10) Setup link    11) Uninstall     12) Panel updates on"
-    say " 13) Repair"
+    say " 13) Repair        14) Channels / versions"
     say "  0) Exit"
     local choice
     read -r -p "> " choice </dev/tty || exit 0
@@ -926,6 +1148,7 @@ menu() {
       11) cmd_uninstall ;;
       12) cmd_enable_agent ;;
       13) cmd_repair ;;
+      14) cmd_switch ;;
       0 | q) exit 0 ;;
       *) warn "pick a number from the menu" ;;
     esac
@@ -939,6 +1162,9 @@ main() {
     menu) menu ;;
     install) cmd_install "$@" ;;
     update) cmd_update "$@" ;;
+    channels | releases) cmd_channels ;;
+    versions) cmd_versions "$@" ;;
+    channel | switch) cmd_switch "$@" ;;
     rollback) cmd_rollback ;;
     repair) cmd_repair ;;
     status) cmd_status ;;
@@ -952,7 +1178,7 @@ main() {
     agent) cmd_agent ;;
     enable-agent) cmd_enable_agent ;;
     disable-agent) cmd_disable_agent ;;
-    -h | --help | help) sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//' ;;
+    -h | --help | help) sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//' ;;
     *) die "unknown action $action (try --help)" ;;
   esac
 }

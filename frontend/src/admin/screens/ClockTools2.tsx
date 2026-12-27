@@ -84,14 +84,14 @@ export function DateTimeInput({ value, onChange }: { value: string; onChange: (v
   return <Input type="datetime-local" dir="ltr" value={toLocal(value)} onChange={(e) => onChange(toIso(e.target.value))} />;
 }
 
-export function IdPicker({ source, value, onChange }: { source: "panels" | "categories"; value: number[]; onChange: (value: number[]) => void }) {
+export function IdPicker({ source, value, onChange }: { source: "panels" | "categories" | "plans"; value: number[]; onChange: (value: number[]) => void }) {
   const { t } = useSession();
   const panels = useLoad<{ items: { id: number; name: string }[] }>(source === "panels" ? "/api/admin/panels" : null);
-  const catalog = useLoad<{ categories: { id: number; title: string }[] }>(source === "categories" ? "/api/admin/catalog" : null);
+  const catalog = useLoad<{ plans: { id: number; title: string }[]; categories: { id: number; title: string }[] }>(source !== "panels" ? "/api/admin/catalog" : null);
   const options =
     source === "panels"
       ? (panels.data?.items ?? []).map((p) => ({ id: p.id, title: p.name }))
-      : (catalog.data?.categories ?? []).map((c) => ({ id: c.id, title: c.title }));
+      : (catalog.data?.[source] ?? []).map((c) => ({ id: c.id, title: c.title }));
   return (
     <div className="flex flex-col gap-1.5">
       <p className="text-[0.78rem] text-[var(--hint)]">{t("ids_none_means_all")}</p>
@@ -109,7 +109,7 @@ export interface Guide {
   title: string;
   text: string;
   media_url?: string;
-  media_type?: "photo" | "video";
+  media_type?: "photo" | "video" | "audio" | "document" | "animation";
   link?: string;
 }
 
@@ -124,6 +124,9 @@ export function GuidesEditor({ items, onChange }: { items: Guide[]; onChange: (i
           <div className="flex gap-2">
             <Select aria-label={t("guide_media_type")} value={guide.media_type ?? "photo"} onChange={(e) => update(i, { media_type: e.target.value as Guide["media_type"] })}>
               <option value="photo">{t("guide_media_photo")}</option>
+              <option value="audio">{t("guide_media_audio")}</option>
+              <option value="document">{t("guide_media_document")}</option>
+              <option value="animation">{t("guide_media_animation")}</option>
               <option value="video">{t("guide_media_video")}</option>
             </Select>
             <Button small tone="ghost" icon="close" aria-label={t("remove")} onClick={() => onChange(items.filter((_, j) => j !== i))} />
@@ -160,22 +163,31 @@ export function ClonePlanButton({ planId, onDone }: { planId: number; onDone: ()
 }
 
 export function SettingsFileButtons({ onImported }: { onImported: () => void }) {
-  const { t, can, toast, errorText } = useSession();
+  const { t, can, toast, errorText, locale } = useSession();
   const confirm = useConfirm();
   const [busy, run] = useAction();
   if (!can("settings.write")) return null;
-  const download = async () => {
+  const download = async (appearance = false) => {
     try {
-      const data = await run(() => call<unknown>("/api/admin/settings/export"));
+      const data = await run(() => call<unknown>(appearance ? "/api/admin/settings/export?appearance=true" : "/api/admin/settings/export"));
       const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
       const link = document.createElement("a");
       link.href = URL.createObjectURL(blob);
-      link.download = "paurubot-settings.json";
+      link.download = appearance ? "paurubot-appearance.json" : "paurubot-settings.json";
       link.click();
       URL.revokeObjectURL(link.href);
     } catch (err) {
       toast(errorText(err), "error");
     }
+  };
+  const undoAppearance = async () => {
+    const title = t("undo_appearance");
+    if (!await confirm({ title, body: t("undo_appearance_body"), confirm: title, danger: true })) return;
+    try {
+      await run(() => call("/api/admin/settings/undo-appearance", { method:"POST" }));
+      toast(t("saved"));
+      onImported();
+    } catch (e) { toast(errorText(e), "error"); }
   };
   const upload = async (file: File) => {
     const ok = await confirm({ title: t("settings_import"), body: t("settings_import_body"), confirm: t("settings_import"), danger: true });
@@ -194,6 +206,9 @@ export function SettingsFileButtons({ onImported }: { onImported: () => void }) 
       <Button small tone="quiet" busy={busy} onClick={() => void download()}>
         {t("settings_export")}
       </Button>
+      <Button small tone="quiet" busy={busy} onClick={() => void download(true)}>
+        {locale === "fa" ? "خروجی ظاهر و متن‌های ربات" : "Export bot appearance and texts"}
+      </Button>
       <label className="inline-flex min-h-8 cursor-pointer items-center rounded-xl px-3 text-[0.82rem] font-semibold ring-1 ring-[var(--line)] hover:bg-[var(--bg)]">
         {t("settings_import")}
         <input type="file" accept="application/json,.json" className="hidden" onChange={(e) => {
@@ -202,6 +217,7 @@ export function SettingsFileButtons({ onImported }: { onImported: () => void }) 
             if (file) void upload(file);
           }} />
       </label>
+      <Button small busy={busy} onClick={() => void undoAppearance()}>{t("undo_appearance")}</Button>
     </div>
   );
 }
@@ -346,15 +362,23 @@ export function StuckOrders() {
 }
 
 export function CustomerPhoto({ customerId, name }: { customerId: number; name: string }) {
-  const [failed, setFailed] = useState(false);
-  if (failed) {
-    return (
-      <span className="flex size-12 items-center justify-center rounded-full bg-firouzeh-100 text-lg font-extrabold text-firouzeh-700">
-        {name.slice(0, 1).toUpperCase()}
-      </span>
-    );
-  }
-  return <img src={`/api/admin/customers/${customerId}/photo`} alt="" onError={() => setFailed(true)} className="size-12 rounded-full object-cover" />;
+  const { t } = useSession();
+  const [retry, setRetry] = useState({ id: customerId, count: 0 });
+  const [failed, setFailed] = useState("");
+  const count = retry.id === customerId ? retry.count : 0;
+  const url = `/api/admin/customers/${customerId}/photo${count ? `?refresh=true&attempt=${count}` : ""}`;
+  return (
+    <button type="button" className="shrink-0 rounded-full" title={t("refresh_photo")} aria-label={t("refresh_photo")}
+      onClick={() => setRetry({ id: customerId, count: count + 1 })}>
+      {failed === url ? (
+        <span className="flex size-12 items-center justify-center rounded-full bg-firouzeh-100 text-lg font-extrabold text-firouzeh-700">
+          {name.slice(0, 1).toUpperCase()}
+        </span>
+      ) : (
+        <img key={url} src={url} alt="" onError={() => setFailed(url)} className="size-12 rounded-full object-cover" />
+      )}
+    </button>
+  );
 }
 
 export function QuickRenewButton({ customerId, onDone }: { customerId: number; onDone: () => void }) {

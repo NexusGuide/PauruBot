@@ -16,6 +16,7 @@ from paurubot.bot.callbacks import Acc
 from paurubot.bot.states import AccountStates
 from paurubot.bot.utils import Btn, error_text, show
 from paurubot.core import account_auto_renew, category_tree, orders, panel_accounts, pricing
+from paurubot.core import settings as shop_settings
 from paurubot.core.formatting import esc, jdate, money, parse_int
 from paurubot.db.models import AccountPlan, Category, Customer, DiscountCode, OrderKind, PanelAccount
 from paurubot.i18n import Texts
@@ -38,19 +39,27 @@ def steps_within(steps: list[int], low: int, high: int) -> list[int]:
     return inside or sorted({low, high})
 
 
-def renewal_line(t: Texts, days: int, gb: int) -> str:
+def renewal_line(t: Texts, days: int, gb: int, users: int = 0) -> str:
     gb_val = gb or t("unlimited")
     if days <= 0:
-        return t("acc_renew_line_unlimited_days", gb=gb_val)
-    return t("acc_renew_line", days=days, gb=gb_val)
+        line = t("acc_renew_line_unlimited_days", gb=gb_val)
+    else:
+        line = t("acc_renew_line", days=days, gb=gb_val)
+    if users:
+        line += " · " + t("acc_renew_package_users", users=users)
+    return line
 
 
 def package_label(t: Texts, item: dict[str, int]) -> str:
     gb_val = item["gb"] or t("unlimited")
     price_val = money(item["price"])
     if item["days"] <= 0:
-        return t("acc_renew_package_unlimited_days", gb=gb_val, price=price_val)
-    return t("acc_renew_package", days=item["days"], gb=gb_val, price=price_val)
+        label = t("acc_renew_package_unlimited_days", gb=gb_val, price=price_val)
+    else:
+        label = t("acc_renew_package", days=item["days"], gb=gb_val, price=price_val)
+    if item.get("users"):
+        label += " · " + t("acc_renew_package_users", users=item["users"])
+    return label
 
 
 def _gb(value: int) -> str:
@@ -273,9 +282,12 @@ async def _checkout(
     data = await state.get_data()
     if data.get("order_id"):
         await orders.cancel(session, int(data["order_id"]), customer.id)
+    cfg = await shop_settings.load(session, customer.shop_id)
     priced_by = panel_accounts.plan_of(kind, plan, account)
-    if code is not None and not panel_accounts.discounts_allowed(priced_by):
-        code = None  # the plan takes no discount codes
+    if code is not None and (
+        not panel_accounts.discounts_allowed(priced_by) or not bool(cfg.get("discounts_enabled", True))
+    ):
+        code = None  # the plan takes no codes, or the shop turned discounts off
     try:
         draft = await panel_accounts.draft(
             session,
@@ -323,7 +335,12 @@ async def _checkout(
     }[kind]()
     renew = (order.params or {}).get("renew")
     if renew:
-        what += "\n" + renewal_line(t, int(renew["days"]), int(renew["gb"]))
+        what += "\n" + renewal_line(
+            t,
+            int(renew["days"]),
+            int(renew["gb"]),
+            int(renew.get("users") or 0),
+        )
     saving = int(order.code_discount or 0) + int(order.reseller_discount or 0)
     if saving:
         what += "\n" + t("acc_checkout_saving", amount=money(saving))
@@ -335,7 +352,11 @@ async def _checkout(
         methods=methods if balance < order.amount else [],
         discount=False,
     )
-    if code is None and panel_accounts.discounts_allowed(priced_by):
+    if (
+        code is None
+        and panel_accounts.discounts_allowed(priced_by)
+        and bool(cfg.get("discounts_enabled", True))
+    ):
         markup.inline_keyboard.append(
             [InlineKeyboardButton(text=t("btn_discount"), callback_data=Acc(action="discount").pack())]
         )
@@ -344,7 +365,10 @@ async def _checkout(
 
 
 @router.callback_query(Acc.filter(F.action == "discount"))
-async def ask_discount(call: CallbackQuery, t: Texts, state: FSMContext) -> None:
+async def ask_discount(call: CallbackQuery, t: Texts, cfg: dict[str, Any], state: FSMContext) -> None:
+    if not bool(cfg.get("discounts_enabled", True)):
+        await call.answer(t("discounts_disabled"), show_alert=True)
+        return
     if not (await state.get_data()).get("acc_order"):
         await call.answer(t("order_expired"), show_alert=True)
         return
@@ -367,6 +391,10 @@ async def got_discount(
     """A discount code on an admin account order: the same order, priced again with it."""
     from paurubot.bot.routers.start import menu
 
+    if not bool(cfg.get("discounts_enabled", True)):
+        await state.set_state(None)
+        await message.answer(t("discounts_disabled"), reply_markup=menu(t, cfg, staff))
+        return
     asked = dict((await state.get_data()).get("acc_order") or {})
     if asked.get("kind") not in {kind.value for kind in panel_accounts.KINDS}:
         await state.set_state(None)

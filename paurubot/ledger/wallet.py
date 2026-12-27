@@ -73,7 +73,7 @@ async def refund(
         return None
     wallet = await wallet_account(session, shop_id, customer_id)
     revenue = await system_account(session, shop_id, "revenue")
-    return await transfer(
+    posted = await transfer(
         session,
         shop_id=shop_id,
         source_id=revenue.id,
@@ -85,12 +85,30 @@ async def refund(
         reference_id=order_id,
         actor=actor,
     )
+    from paurubot.ledger.posting import reverse
+
+    key = f"order:{order_id}:cashback"
+    original = await session.scalar(
+        select(LedgerJournal.id).where(LedgerJournal.shop_id == shop_id, LedgerJournal.idempotency_key == key)
+    )
+    if original is not None:
+        await reverse(session, original, idempotency_key=key + ":reverse", actor=actor)
+    return posted
 
 
 async def reward(
-    session: AsyncSession, shop_id: int, customer_id: int, amount: int, *, key: str, memo: str | None = None
+    session: AsyncSession,
+    shop_id: int,
+    customer_id: int,
+    amount: int,
+    *,
+    key: str,
+    memo: str | None = None,
+    separate: bool = False,
 ) -> Posted:
-    wallet = await wallet_account(session, shop_id, customer_id)
+    from paurubot.ledger.invites import income
+
+    wallet = await (income if separate else wallet_account)(session, shop_id, customer_id)
     promotions = await system_account(session, shop_id, "promotions")
     return await transfer(
         session,

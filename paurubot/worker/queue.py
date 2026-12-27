@@ -62,6 +62,25 @@ class Claimed:
     token: str
 
 
+async def ready_queues(session: AsyncSession, names: tuple[str, ...]) -> set[str]:
+    """Probe idle queues in one trip. EXISTS stops at the first eligible job per queue."""
+    if not names:
+        return set()
+    now = utcnow()
+    probes = [
+        select(Job.id)
+        .where(
+            Job.queue == name,
+            Job.run_at <= now,
+            or_(Job.status == JobStatus.QUEUED, (Job.status == JobStatus.RUNNING) & (Job.lease_until < now)),
+        )
+        .exists()
+        for name in names
+    ]
+    flags = (await session.execute(select(*probes))).one()
+    return {name for name, ready in zip(names, flags, strict=True) if ready}
+
+
 async def claim(
     session: AsyncSession, queue: str, *, limit: int = 10, lease_seconds: int = 120
 ) -> list[Claimed]:
@@ -174,7 +193,10 @@ async def fail(
     if dead:
         values.update(status=JobStatus.DEAD, finished_at=utcnow())
     else:
-        delay = max(backoff(job.attempts), retry_after or 0.0)
+        if job.kind == "deliver_config_file":
+            delay = max(min(3600, 60 * 2 ** min(6, max(0, job.attempts - 1))), retry_after or 0.0)
+        else:
+            delay = max(backoff(job.attempts), retry_after or 0.0)
         values.update(status=JobStatus.QUEUED, run_at=utcnow() + timedelta(seconds=delay))
     result = await session.execute(update(Job).where(*_owned(job)).values(**values))
     return dead if affected(result) else None

@@ -123,6 +123,7 @@ function ServiceSheet({
   const [reason, setReason] = useState("");
   const [notify, setNotify] = useState(true);
   const [moveTo, setMoveTo] = useState("");
+  const renewal = useLoad<{renew_link?: string}>(can("services.read") ? `/api/admin/services/${service.id}` : null);
   const writable = can("services.write");
   const panels = useLoad<{ items: PanelRow[] }>(writable && can("panels.read") ? "/api/admin/panels" : null);
 
@@ -271,6 +272,12 @@ function ServiceSheet({
           )}
         </section>
 
+        {renewal.data?.renew_link && (
+          <section className="flex flex-col gap-1">
+            <p className="text-sm font-semibold">{t("renew_start_link")}</p>
+            <CopyText text={renewal.data.renew_link} short />
+          </section>
+        )}
         {(service.branded_url || service.subscription_url) && (
           <section className="flex flex-col gap-2 rounded-2xl p-1">
             {service.branded_url && (
@@ -418,7 +425,7 @@ type BulkAction = "enable" | "disable" | "extend" | "delete" | "move";
 export function Services() {
   const { t, can, me, locale, toast, errorText } = useSession();
   const typedConfirm = useTypedConfirm();
-  const list = useList<Service>("/api/admin/services", ["q", "status", "panel_id", "plan_id", "customer_id"]);
+  const list = useList<Service>("/api/admin/services", ["q", "status", "panel_id", "plan_id", "customer_id", "retention"]);
   const [params] = useSearchParams();
   const panels = useLoad<{ items: PanelRow[] }>(can("panels.read") ? "/api/admin/panels" : null);
   const selection = useSelection(`${list.page}:${list.params.toString()}:${list.data?.total ?? 0}`);
@@ -435,6 +442,7 @@ export function Services() {
   const filter = {
     q: params.get("q") ?? "",
     status: params.get("status") || null,
+    retention: params.get("retention") || null,
     panel_id: params.get("panel_id") ? Number(params.get("panel_id")) : null,
     plan_id: params.get("plan_id") ? Number(params.get("plan_id")) : null,
     customer_id: params.get("customer_id") ? Number(params.get("customer_id")) : null,
@@ -526,6 +534,12 @@ export function Services() {
           onChange={(status) => list.set({ status: status === "all" ? null : status })}
           options={[{ value: "all", label: t("filter_not_deleted") }, ...SERVICE_STATUSES.map((status) => ({ value: status, label: t(`status_${status}`) }))]}
         />
+        <Chips
+          label={t("svc_keep_title")}
+          value={list.get("retention") || "all"}
+          onChange={value => list.set({ retention: value === "all" ? null : value })}
+          options={(["all", "held", "permanent", "temporary", "normal"] as const).map(value => ({ value, label: t(`retention_${value}`) }))}
+        />
         {list.get("customer_id") && (
           <div>
             <Button small icon="close" onClick={() => list.set({ customer_id: null })}>
@@ -581,6 +595,7 @@ export function Services() {
           onClose={() => setOpen(null)}
           onChange={(service) => {
             setOpen(service);
+            if (list.get("retention")) { void list.reload(); return; }
             list.setData((prev) =>
               prev ? { ...prev, items: prev.items.map((row) => (row.id === service.id ? service : row)) } : prev,
             );
@@ -653,7 +668,7 @@ function ServiceKeep({ service, onChange }: { service: Service; onChange: (s: Se
   const { t, toast, errorText } = useSession();
   const [days, setDays] = useState<number | null>(30);
   const [busy, run] = useAction();
-  const keep = async (body: { days?: number; forever?: boolean }) => {
+  const keep = async (body: { days?: number; forever?: boolean; extend?: boolean }) => {
     try {
       const result = await run(() => call<{ service: Service }>(`/api/admin/services/${service.id}/keep`, { method: "PUT", body }));
       if (result) onChange(result.service);
@@ -687,6 +702,11 @@ function ServiceKeep({ service, onChange }: { service: Service; onChange: (s: Se
         <Button busy={busy} disabled={!days || days < 1 || days > 3650} onClick={() => void keep({ days: days ?? 0 })}>
           {t("svc_keep_for_days")}
         </Button>
+        {held && !service.cleanup_exempt && (
+          <Button busy={busy} disabled={!days || days < 1 || days > 3650} onClick={() => void keep({ days: days ?? 0, extend: true })}>
+            {t("retention_extend")}
+          </Button>
+        )}
       </div>
       <div className="flex flex-wrap gap-2">
         {!service.cleanup_exempt && (

@@ -110,6 +110,56 @@ function Recovery({ t, onChecked }: {
     </>}
   </section>;
 }
+type SavedButtons = { id: string; name: string; buttons: Body["buttons"] };
+const setsPath = "/api/admin/broadcast-button-sets";
+function parseSets(value: unknown): SavedButtons[] {
+    if (!Array.isArray(value) || value.some(v => !v || typeof v.id !== "string" ||
+        typeof v.name !== "string" || !Array.isArray(v.buttons))) throw new Error("sets");
+    return value;
+}
+function ButtonSets({ t, draft, change }: { t: T; draft: Draft; change: (next: Draft) => void }) {
+    const { errorText } = useSession();
+    const sets = useRead(setsPath, parseSets);
+    const [name, setName] = useState(""), [pending, setPending] = useState("");
+    const [working, setWorking] = useState(false), [error, setError] = useState("");
+    const act = async (id?: string) => {
+        if (working) return;
+        setWorking(true);
+        setError("");
+        try {
+            if (id) await call(setsPath + "/" + encodeURIComponent(id), { method: "DELETE" });
+            else {
+                const { buttons } = buildBody({ ...emptyDraft(), text: "buttons", buttons: draft.buttons });
+                await call(setsPath, { method: "POST", body: { name: name.trim(), buttons } });
+                setName("");
+            }
+            setPending("");
+            await sets.reload();
+        } catch (e) {
+            setError(e instanceof Error && e.message === "buttons" ? t("buttonsError") : errorText(e));
+        } finally { setWorking(false); }
+    };
+    return <fieldset disabled={working || sets.loading}>
+      <legend>{t("savedSets")}</legend>
+      <label htmlFor="bc-set-name">{t("setName")}</label>
+      <input id="bc-set-name" value={name} maxLength={64} onChange={e => setName(e.target.value)}/>
+      <button type="button" disabled={!name.trim() || !draft.buttons.length} onClick={() => void act()}>{t("saveSet")}</button>
+      {sets.error && <button type="button" onClick={() => void sets.reload()}>{t("retrySets")}</button>}
+      {error && <p role="alert">{error}</p>}
+      {sets.data?.map(item => <div key={item.id} className="bc-note">
+        <bdi>{item.name}</bdi> ({item.buttons.length})
+        <button type="button" onClick={() => {
+          change({ ...draft, buttons: item.buttons.map(b => "action" in b ? { ...b, url: "" } : { ...b }) });
+          setPending("");
+        }}>{t("loadSet")}</button>
+        {pending === item.id ? <>
+          <button type="button" onClick={() => void act(item.id)}>{t("confirmSetDelete")}</button>
+          <button type="button" onClick={() => setPending("")}>{t("keepSet")}</button>
+        </> : <button type="button" onClick={() => setPending(item.id)}>{t("remove")}</button>}
+      </div>)}
+    </fieldset>;
+}
+
 function Composer({ t, locale, onClose, onSaved }: {
     t: T;
     locale: string;
@@ -226,6 +276,8 @@ function Composer({ t, locale, onClose, onSaved }: {
       {draft.pin && <><label htmlFor="bc-pin">{t("pinFor")}</label><select id="bc-pin" value={draft.pinHours ?? 0} onChange={e => change({ ...draft, pinHours: Number(e.target.value) })}>{PIN_HOURS.map(h => <option key={h} value={h}>{h ? `${h} ${t("hours")}` : t("pinForever")}</option>)}</select></>}
       <label htmlFor="bc-language">{t("language")}</label><select id="bc-language" value={draft.locale} onChange={e => change({ ...draft, locale: e.target.value as Draft["locale"] })}><option value="">{t("anyLanguage")}</option><option value="fa">فارسی</option><option value="en">English</option></select><p className="bc-muted">{t("languageHint")}</p>
       <section className="bc-note" aria-live="polite"><p>{t("selectedEstimate")}: {preview.loading ? t("loading") : canQueue ? new Intl.NumberFormat(locale).format(preview.data!) : t("unknown")}</p><p className="bc-muted">{t("previewHint")}</p><button disabled={preview.loading} onClick={() => void preview.reload()}>{t("refresh")}</button></section>
+      <details><summary>{t("savedSets")}</summary><ButtonSets t={t} draft={draft} change={change}/></details>
+      <p className="bc-muted">{t("autoButton")}</p>
       <fieldset><legend>{t("buttons")}</legend>{draft.buttons.map((b, i) => <div className="bc-link" key={i}>
         <label htmlFor={`bc-label-${i}`}>{t("label")} {i + 1}</label><input id={`bc-label-${i}`} value={b.text} onChange={e => change({ ...draft, buttons: draft.buttons.map((v, j) => j === i ? { ...v, text: e.target.value } : v) })}/>
         {b.action
@@ -234,7 +286,7 @@ function Composer({ t, locale, onClose, onSaved }: {
         <button onClick={() => change({ ...draft, buttons: draft.buttons.filter((_, j) => j !== i) })} aria-label={`${t("remove")} ${i + 1}`}>{t("remove")}</button>
       </div>)}<button disabled={busy || draft.buttons.length >= 6} onClick={() => change({ ...draft, buttons: [...draft.buttons, { text: "", url: "" }] })}>{t("add")}</button>
         <button disabled={busy || draft.buttons.length >= 6} onClick={() => change({ ...draft, buttons: [...draft.buttons, { text: t("act_buy"), url: "", action: "buy" }] })}>{t("addAction")}</button></fieldset>
-      <p className="bc-label">{t("previewTitle")}</p><div className="bc-chat" aria-hidden="true"><div className="bc-bubble" dir="auto">{draft.text || <span className="bc-muted">{t("text")}</span>}</div>{draft.buttons.filter(b => b.text.trim()).map((b, i) => <div key={i} className="bc-kb">{b.text}</div>)}</div>
+      <p className="bc-label">{t("previewTitle")}</p><div className="bc-chat" aria-hidden="true"><div className="bc-bubble" dir="auto">{draft.text || <span className="bc-muted">{t("text")}</span>}</div>{draft.buttons.filter(b => b.text.trim() || b.action).map((b, i) => <div key={i} className="bc-kb">{b.text.trim() || (b.action && t(`act_${b.action}`))}</div>)}</div>
       <label htmlFor="bc-schedule">{t("schedule")}</label><input id="bc-schedule" type="datetime-local" value={draft.schedule} onChange={e => change({ ...draft, schedule: e.target.value })}/><p className="bc-muted"><bdi>{zone}</bdi> · {t("scheduleHint")}</p>
       {testOK && <p className="bc-note">{t("testOK")}</p>}
       <div className="bc-actions"><button disabled={busy || blocked} onClick={() => prepare("test")}>{t("test")}</button><button className="bc-primary" disabled={busy || blocked || !canQueue} onClick={() => prepare("create")}>{t("review")}</button></div>
@@ -282,6 +334,86 @@ function ActionModal({ row, action, t, onClose, onSaved }: {
     };
     return <Modal title={`${t(action)} · #${row.id}`} onClose={close}><p>{t("actionHint")}</p><pre dir="auto">{row.text}</pre>{busy && <Notice text={t("busy")}/>} {message && <Notice text={message} error/>}<label className="bc-check"><input type="checkbox" disabled={busy || !!message} checked={ack} onChange={e => setAck(e.target.checked)}/>{t("ack")}</label><div className="bc-actions"><button disabled={busy} onClick={close}>{t("back")}</button><button className="bc-primary" disabled={busy || !!message || !ack} onClick={() => void execute()}>{t("confirm")}</button></div></Modal>;
 }
+type FailurePage = { total: number; items: { customer_id: number; reason: string }[] };
+function parseFailures(value: unknown): FailurePage {
+    const page = value as FailurePage;
+    if (!Number.isSafeInteger(page?.total) || !Array.isArray(page.items) ||
+        !page.items.every(item => Number.isSafeInteger(item.customer_id) && typeof item.reason === "string"))
+        throw Error("invalid");
+    return page;
+}
+
+function FailureHistory({ row, fa, saved }: { row: BroadcastRow; fa: boolean; saved: () => void }) {
+    const [open, setOpen] = useState(false);
+    const [page, setPage] = useState(0);
+    const [hasDetails, setDetails] = useState(false);
+    const [group, setGroup] = useState("failed");
+    const [ack, setAck] = useState(false);
+    const [busy, setBusy] = useState(false);
+    const [error, setError] = useState("");
+    const lock = useRef(false);
+    const close = useCallback(() => {
+        if (!lock.current) { setOpen(false); setAck(false); setError(""); }
+    }, []);
+    const submit = async () => {
+        if (!ack || lock.current) return;
+        lock.current = true;
+        setBusy(true);
+        try {
+            await call(`/api/admin/broadcasts/${row.id}/retry?group=${group}`, { method: "POST" });
+            setOpen(false);
+            saved();
+        } catch (e) {
+            setAck(false);
+            setError(e instanceof ApiError && e.status === 409
+                ? (fa ? "گیرندهٔ واجد شرایطی نیست یا قبلاً ارسال مجدد ثبت شده است." : "No eligible recipients or a retry already exists.")
+                : (fa ? "نتیجه مشخص نیست. تاریخچه را تازه کنید." : "Result uncertain. Refresh history."));
+        } finally {
+            lock.current = false;
+            setBusy(false);
+        }
+    };
+    const title = fa ? "گزارش عدم تحویل" : "Delivery issues";
+    return <>
+        <button onClick={() => setOpen(true)}>{title}</button>
+        {open && <Modal title={title + " #" + row.id} onClose={close}>
+            <FailureList row={row} fa={fa} page={page} change={setPage} onDetails={setDetails} />
+            {hasDetails && row.status === "done" && !row.audience.retry_id && !row.audience.retry_of &&
+                <fieldset disabled={busy}>
+                    <legend>{fa ? "یک بار ارسال مجدد به مخاطبان در دسترس" : "One retry for reachable recipients"}</legend>
+                    <select value={group} onChange={e => { setGroup(e.target.value); setAck(false); }}>
+                        <option value="failed">{fa ? "فقط ناموفق" : "Failed only"}</option>
+                        <option value="unknown">{fa ? "فقط نامعلوم" : "Unknown only"}</option>
+                        <option value="both">{fa ? "هر دو گروه" : "Both groups"}</option>
+                    </select>
+                    {group !== "failed" && <p role="alert">{fa ? "ممکن است پیام قبلی رسیده باشد و دوباره تحویل شود." : "Unknown deliveries may receive a duplicate."}</p>}
+                    <label className="bc-check"><input type="checkbox" checked={ack} onChange={e => setAck(e.target.checked)} />
+                        {fa ? "ارسال همین پیام به گروه انتخابی را تأیید می‌کنم." : "Send the original message to this group."}</label>
+                    <button className="bc-primary" disabled={!ack || busy} onClick={() => void submit()}>{fa ? "ارسال مجدد" : "Queue retry"}</button>
+                </fieldset>}
+            {error && <Notice text={error} error />}
+            <button disabled={busy} onClick={close}>{fa ? "بستن" : "Close"}</button>
+        </Modal>}
+    </>;
+}
+
+function FailureList({ row, fa, page, change, onDetails }: { onDetails: (value: boolean) => void; row: BroadcastRow; fa: boolean; page: number; change: (v: number) => void }) {
+    const path = `/api/admin/broadcasts/${row.id}/failures?limit=25&offset=${page * 25}`;
+    const { data, error, dataPath } = useRead(path, parseFailures);
+    useEffect(() => onDetails(!error && dataPath === path && !!data?.total), [onDetails, error, dataPath, path, data]);
+    if (error) return <Notice text={fa ? "دریافت فهرست ناموفق بود." : "Could not load recipients."} error />;
+    if (!data || dataPath !== path) return <p>…</p>;
+    if (!data.total) return <p>{fa ? "جزئیات گیرندگان این پیام ثبت نشده است." : "No recipient details recorded."}</p>;
+    const labels: Record<string, string> = { blocked: "مسدود", deleted: "حساب یا گفتگو در دسترس نیست", failed: "ناموفق", unknown: "نامعلوم" };
+    return <>
+        {data.items.map(item => <div key={item.customer_id}>#{item.customer_id} · {fa ? labels[item.reason] : item.reason}</div>)}
+        <nav className="bc-actions">
+            <button disabled={!page} onClick={() => change(page - 1)}>{fa ? "قبلی" : "Previous"}</button>
+            <button disabled={(page + 1) * 25 >= data.total} onClick={() => change(page + 1)}>{fa ? "بعدی" : "Next"}</button>
+        </nav>
+    </>;
+}
+
 function Manager({ t, locale }: {
     t: T;
     locale: string;
@@ -307,8 +439,10 @@ function Manager({ t, locale }: {
     {notice && <Notice text={notice}/>}{history.loading && <p role="status">{t("loading")}</p>}{history.error && <Notice text={t(history.data ? "stale" : "loadError")} error/>}
     {!history.loading && !history.error && history.data?.items.length === 0 && <p className="bc-card">{t("empty")}</p>}
     <div className="bc-list">{history.data?.items.map(row => <article className="bc-card" key={row.id} aria-label={`#${row.id}`}>
-      <header className="bc-top"><h2>#{row.id}</h2><span className="bc-badge">{statusKey(row.status) ? t(statusKey(row.status)!) : row.status}</span></header><pre dir="auto">{row.text}</pre>
+      <header className="bc-top"><h2>#{row.id}</h2><span className="bc-badge">{statusKey(row.status) ? t(statusKey(row.status)!) : row.status}</span></header><pre dir="auto">{row.text || (locale === "fa" ? "پیام اصلی تلگرام" : "Original Telegram message")}</pre>
       <p className="bc-muted">{t(audienceKey(row.audience))} · {typeof row.audience.locale === "string" ? row.audience.locale : t("anyLanguage")}</p>
+      {Boolean(row.failed) && <FailureHistory row={row} fa={locale === "fa"} saved={() => saved("queued")} />}
+      {Boolean(row.audience.retry_of) && <p>{locale === "fa" ? "ارسال مجدد پیام" : "Retry of"} #{String(row.audience.retry_of)}</p>}
       <dl className="bc-grid">{(["sent", "failed", "blocked", "deleted", "skipped", "total"] as const).map(key => <div key={key}><dt>{t(key)}</dt><dd>{key === "total" && row.total === 0 && ["queued", "paused"].includes(row.status) ? t("uncounted") : row[key] === null ? t("unknown") : new Intl.NumberFormat(locale).format(row[key])}</dd></div>)}</dl>
       <p className="bc-muted">{t("counterHint")}</p><p className="bc-muted">{t("skippedHint")}</p><p className="bc-muted">{t("created")}: <time>{stamp(row.created_at, locale)}</time>{row.scheduled_at && <><br />{t("scheduled")}: <time>{stamp(row.scheduled_at, locale)}</time></>}{row.finished_at && <><br />{t("finished")}: <time>{stamp(row.finished_at, locale)}</time></>}</p>
       <div className="bc-actions">{actions(row.status).map(value => <button key={value} disabled={history.loading || history.error} onClick={() => { setAction({ row, action: value }); setNotice(""); }}>{t(value)}</button>)}<DeleteBroadcastButton id={row.id} status={row.status} onDone={refresh} /></div>

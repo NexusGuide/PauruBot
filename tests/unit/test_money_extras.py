@@ -328,7 +328,7 @@ async def test_ton_transfer_by_comment(session) -> None:  # type: ignore[no-unty
 
 
 def test_chain_networks_are_known() -> None:
-    assert set(chains.NETWORKS) == {"usdt_trc20", "trx", "ton"}
+    assert set(chains.NETWORKS) == {"usdt_trc20", "trx", "ton", "usdt_ton"}
 
 
 # ---------------------------------------------------------------- hosted invoices

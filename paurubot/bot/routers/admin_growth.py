@@ -7,6 +7,7 @@ from datetime import timedelta
 from typing import Any
 
 from aiogram import F, Router
+from aiogram.filters import Command, CommandObject
 from aiogram.fsm.context import FSMContext
 from aiogram.types import CallbackQuery, InlineKeyboardMarkup, Message
 from aiogram.utils.keyboard import InlineKeyboardBuilder
@@ -38,7 +39,7 @@ router.callback_query.filter(StaffOnly())
 SECTION = "grw"
 PERMISSION = "settings.write"
 TOGGLES = ("wheel_enabled", "wheel_buyers_only", "lottery_enabled")
-ASKS = ("wheel_every_hours", "trust_channel_id")
+ASKS = ("wheel_every_hours", "trust_channel_id", "wheel_min_balance")
 MAX_PRIZES = 12
 MIN_PRIZES = 2
 LOT_PAGE = 10
@@ -65,13 +66,15 @@ def parse_ask(key: str, raw: str) -> tuple[Any, bool]:
     if raw == "-":
         return shop_settings.SPECS[key].default, True
     number = parse_int(raw)
+    if key == "wheel_min_balance":
+        return (number, True) if number is not None and 0 <= number <= 10**12 else (None, False)
     if number is None or not 1 <= number <= 24 * 30:
         return None, False
     return number, True
 
 
 def parse_prize(text: str) -> dict[str, Any] | None:
-    """`label | wallet|discount|nothing | value | weight` -> one validated wheel slice."""
+    """`label | wallet|discount|nothing|volume|days|service | value | weight` -> one validated wheel slice."""
     parts = [part.strip() for part in text.split("|")]
     if len(parts) != 4:
         return None
@@ -83,7 +86,7 @@ def parse_prize(text: str) -> dict[str, Any] | None:
     try:
         # validate_prizes needs two slices; a zero-weight twin keeps the check about this one.
         twin = {"label": "x", "kind": "nothing", "value": 0, "weight": 0}
-        clean = growth.validate_prizes([item, twin])
+        clean = growth.validate_prizes([item, twin], single=True)
     except growth.GrowthError:
         return None
     if clean[0]["weight"] <= 0:
@@ -202,7 +205,10 @@ def prizes_view(t: Texts, cfg: dict[str, Any]) -> tuple[str, InlineKeyboardMarku
         chance = round(prize["weight"] * 100 / total, 1)
         lines.append(f"{index + 1}. {prize_line(t, prize)} ({chance}%)")
         target = Admin(section=SECTION, action="pdel", id=index)
-        kb.row(_btn(t("adm_grw_prize_del", n=index + 1), target))
+        kb.row(
+            _btn(t("adm_grw_position", n=index + 1), Admin(section=SECTION, action="position", id=index)),
+            _btn(t("adm_grw_prize_del", n=index + 1), target),
+        )
     if len(prizes) < MAX_PRIZES:
         kb.row(_btn(t("adm_grw_prize_add"), Admin(section=SECTION, action="padd")))
     kb.row(_btn(t("adm_grw_prize_reset"), Admin(section=SECTION, action="preset")))
@@ -424,6 +430,36 @@ async def growth_admin(
         await call.answer()
         text, kb = prizes_view(t, cfg)
         await show(call, text, kb)
+        return
+    if action in ("position", "swap"):
+        prizes = current_prizes(cfg)
+        source, target = callback_data.id, callback_data.page
+        if not (0 <= source < len(prizes) and 0 <= target < len(prizes)):
+            await call.answer(t("button_expired"), show_alert=True)
+            return
+        if action == "position":
+            await state.update_data(position_prizes=prizes, position_source=source)
+            positions = InlineKeyboardBuilder()
+            for index in range(len(prizes)):
+                positions.button(
+                    text=str(index + 1),
+                    callback_data=Admin(section=SECTION, action="swap", id=source, page=index),
+                )
+            positions.adjust(4)
+            positions.row(_back(t, Admin(section=SECTION, action="prizes")))
+            await call.answer()
+            await show(call, t("adm_grw_swap", label=esc(prizes[source]["label"])), positions.as_markup())
+            return
+        data = await state.get_data()
+        if data.get("position_prizes") != prizes or data.get("position_source") != source:
+            await call.answer(t("button_expired"), show_alert=True)
+            return
+        await state.clear()
+        if source != target:
+            prizes[source], prizes[target] = prizes[target], prizes[source]
+            await save(session, shop, staff, "wheel_prizes", prizes)
+        await call.answer(t("adm_saved"))
+        await show(call, *prizes_view(t, await shop_settings.load(session, shop.id, fresh=True)))
         return
     if action == "pdel":
         prizes = current_prizes(cfg)
@@ -728,3 +764,53 @@ async def _add_prize(
         return f"{saved}\n\n{await lottery_text(session, t, lot)}", lottery_kb(t, lot)
     ask = t("adm_grw_lot_prize_ask", rank=t("lot_rank", rank=len(lot.prizes) + 1))
     return f"{saved}\n\n{ask}", prizes_done_kb(t, lot.id)
+
+
+@router.message(
+    Command("adjustpoints"),
+    F.chat.type == "private",
+    StaffOnly("wallet.adjust"),
+    StaffOnly("customers.write"),
+)
+async def adjust_points(
+    message: Message,
+    command: CommandObject,
+    session: AsyncSession,
+    shop: ShopRow,
+    staff: StaffIdentity,
+    t: Texts,
+) -> None:
+    from paurubot.core import club, customers
+    from paurubot.db.models import StaffRole
+
+    if staff.role not in {StaffRole.OWNER, StaffRole.ADMIN} or not message.from_user:
+        return
+    parts = (command.args or "").split(maxsplit=2)
+    if (
+        len(parts) != 3
+        or not re.fullmatch(r"[0-9]{1,18}", parts[0])
+        or not re.fullmatch(r"[+-][0-9]{1,7}", parts[1])
+        or not int(parts[1])
+        or len(parts[2]) > 180
+    ):
+        await message.answer("/adjustpoints TELEGRAM_ID +100 REASON")
+        return
+    customer = await customers.by_telegram(session, shop.id, int(parts[0]))
+    if not customer:
+        await message.answer(t("admin_growth_customer_not_found"))
+        return
+    delta = int(parts[1])
+    if await club.post(
+        session, customer, delta, f"manual:{message.from_user.id}:{message.message_id}", parts[2]
+    ):
+        await record(
+            session,
+            shop_id=shop.id,
+            actor=actor(staff),
+            action="club.adjust",
+            entity="customer",
+            entity_id=customer.id,
+            after={"delta": delta, "reason": parts[2]},
+        )
+        await session.commit()
+    await message.answer((t("admin_growth_customer_points")) + str(customer.club_points))

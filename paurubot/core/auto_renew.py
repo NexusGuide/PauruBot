@@ -9,7 +9,7 @@ A service carries its rule in `services.auto_renew`:
 The worker checks every minute. Each automatic order goes through the normal order path
 (draft, create, settle from the wallet), so prices, discounts, reseller rules and the provisioning
 queue behave exactly as for an order the customer placed by hand. A short wallet keeps the rule on:
-the customer is told once and it renews as soon as the money is there. Anything else (a plan that
+the customer is told immediately with optional follow-ups and it renews as soon as the money is there. Anything else (a plan that
 is gone, extras switched off...) stops the rule and tells the customer.
 """
 
@@ -33,6 +33,7 @@ from paurubot.db.models import (
     Plan,
     Service,
     ServiceStatus,
+    ShopSetting,
 )
 from paurubot.worker import queue
 
@@ -92,18 +93,20 @@ def low_data(service: _Usage) -> bool:
     return left <= max(LOW_FLOOR, int(service.data_limit * LOW_SHARE))
 
 
-def ending(service: _Usage, now: datetime) -> bool:
-    return service.expire_at is not None and service.expire_at <= now + LEAD
+def ending(service: _Usage, now: datetime, lead: timedelta = LEAD) -> bool:
+    return service.expire_at is not None and service.expire_at <= now + lead
 
 
-def wanted(service: _Usage, now: datetime | None = None) -> list[tuple[OrderKind, dict[str, int]]]:
+def wanted(
+    service: _Usage, now: datetime | None = None, *, lead: timedelta = LEAD
+) -> list[tuple[OrderKind, dict[str, int]]]:
     """The orders the rule asks for right now; empty when nothing is due."""
     found = rule(service)
     if found is None or found.get("stopped") or service.is_trial or service.status not in ELIGIBLE:
         return []
     now = now or utcnow()
     low = service.status == ServiceStatus.LIMITED or low_data(service)
-    late = service.status == ServiceStatus.EXPIRED or ending(service, now)
+    late = service.status == ServiceStatus.EXPIRED or ending(service, now, lead)
     if found["mode"] == "renew":
         return [(OrderKind.RENEW, {})] if low or late else []
     out: list[tuple[OrderKind, dict[str, int]]] = []
@@ -188,6 +191,7 @@ async def due(
         query = (
             select(
                 Service.id,
+                Service.shop_id,
                 Service.auto_renew,
                 Service.status,
                 Service.is_trial,
@@ -209,7 +213,19 @@ async def due(
         rows = list(await session.execute(query))
         if not rows:
             break
-        out.extend(row.id for row in rows if wanted(row, now))  # type: ignore[arg-type]
+        hours = dict(
+            (
+                await session.execute(
+                    select(ShopSetting.shop_id, ShopSetting.value).where(
+                        ShopSetting.shop_id.in_({r.shop_id for r in rows}),
+                        ShopSetting.key == "auto_renew_lead_hours",
+                    )
+                )
+            ).all()
+        )
+        for row in rows:
+            if wanted(row, now, lead=timedelta(hours=hours.get(row.shop_id, 1))):  # type: ignore[arg-type]
+                out.append(row.id)
         cursor = rows[-1].id
     return out[:BATCH]
 
@@ -225,7 +241,11 @@ async def run_service(session: AsyncSession, service_id: int, now: datetime | No
     )
     if service is None:
         return "gone"
-    wants = wanted(service, now)
+    from paurubot.core import settings
+    from paurubot.provisioning.lifecycle import renew_mode
+
+    cfg = await settings.load(session, service.shop_id, fresh=True)
+    wants = wanted(service, now, lead=timedelta(hours=cfg["auto_renew_lead_hours"]))
     if not wants:
         return "idle"
     found = dict(rule(service) or {})
@@ -254,6 +274,13 @@ async def run_service(session: AsyncSession, service_id: int, now: datetime | No
     if panel is not None and panel.national_mode:
         if found["mode"] != "renew" or plan is None or not plan.national_stock_plan_id:
             return "national_mode"
+    # Preserve the independent low-data trigger. Only the time lead must be lossless.
+    if (
+        plan is not None
+        and not wanted(service, now, lead=timedelta(0))
+        and renew_mode(plan, panel, cfg) != "extend_carry"
+    ):
+        return "idle"
     placed: list[int] = []
     for kind, extra in wants:
         try:
@@ -281,6 +308,8 @@ async def run_service(session: AsyncSession, service_id: int, now: datetime | No
     current = dict(service.auto_renew or {})
     current.update(last_order_id=placed[-1], last_at=now.isoformat())
     current.pop("short", None)
+    current.pop("short_since", None)
+    current.pop("short_sent", None)
     service.auto_renew = current
     await session.flush()
     return "placed"
@@ -296,15 +325,34 @@ def _when(value: Any) -> datetime | None:
 
 
 async def _short(session: AsyncSession, service: Service, params: dict[str, Any], placed: list[int]) -> str:
-    """Not enough in the wallet: say so once, keep the rule, try again on the next round."""
+    """Not enough in the wallet: notify on first failure and configured intervals, keep the rule, try again on the next round."""
     current = dict(service.auto_renew or {})
     if placed:
         current.update(last_order_id=placed[-1], last_at=utcnow().isoformat())
+    from paurubot.core import settings
+
+    now = utcnow()
+    stage = "initial"
     if current.get("short"):
-        service.auto_renew = current
-        await session.flush()
-        return "short"
-    current["short"] = True
+        start = _when(current.get("short_since"))
+        if start is None or start.tzinfo is None:
+            start = now
+            current["short_since"] = start.isoformat()
+        cfg = await settings.load(session, service.shop_id)
+        sent = int(current.get("short_sent") or 0)
+        due = [
+            h
+            for h in (cfg["short_first_hours"], cfg["short_last_hours"])
+            if sent < h <= 168 and now >= start + timedelta(hours=h)
+        ]
+        if not due:
+            service.auto_renew = current
+            await session.flush()
+            return "short"
+        current["short_sent"] = max(due)
+        stage = str(max(due))
+    else:
+        current.update(short=True, short_since=now.isoformat(), short_sent=0)
     service.auto_renew = current
     await queue.enqueue(
         session,
@@ -313,11 +361,12 @@ async def _short(session: AsyncSession, service: Service, params: dict[str, Any]
         {
             "service_id": service.id,
             "reason": SHORT,
+            "short_since": current["short_since"],
             "balance": _int(params.get("balance")),
             "required": _int(params.get("required")),
         },
         shop_id=service.shop_id,
-        dedupe_key=f"auto_renew:{service.id}:short:{utcnow().isoformat()}",
+        dedupe_key=f"auto_renew:{service.id}:short:{current['short_since']}:{stage}",
     )
     await session.flush()
     return "short"
@@ -329,6 +378,8 @@ async def _stop(session: AsyncSession, service: Service, reason: str) -> str:
         return "stopped"
     current.update(stopped=reason[:48], stopped_at=utcnow().isoformat())
     current.pop("short", None)
+    current.pop("short_since", None)
+    current.pop("short_sent", None)
     service.auto_renew = current
     await queue.enqueue(
         session,

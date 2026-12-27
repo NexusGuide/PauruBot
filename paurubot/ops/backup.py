@@ -81,8 +81,12 @@ async def _run(*args: str, env: dict[str, str]) -> bytes:
     )
     out, err = await proc.communicate()
     if proc.returncode != 0:
-        message = err.decode(errors="replace").strip().splitlines()[-1:] or ["failed"]
-        raise BackupError(f"{args[0]}: {message[0][:300]}")
+        lines = [
+            line
+            for line in err.decode(errors="replace").splitlines()
+            if line.strip() and not line.startswith("Command was:")
+        ]
+        raise BackupError(f"{args[0]}: {lines[-1][:300] if lines else 'failed'}")
     return out
 
 
@@ -268,22 +272,70 @@ async def verify(path: Path, *, passphrase: str | None = None, full: bool = Fals
 
 
 async def restore(path: Path, *, passphrase: str | None = None) -> Contents:
-    """Replace the current database with the backup. Callers stop the other processes first."""
+    """Replace the current database with the backup. Callers stop the other processes first.
+
+    The backup may come from an older schema (a stable release, for example). `pg_restore
+    --clean` then fails on constraints the newer database added, so the current schema is
+    renamed aside and the dump is loaded into a fresh `public`. If the load fails the old
+    schema is renamed back, so a bad archive never leaves an empty database.
+    """
     with tempfile.TemporaryDirectory(prefix=".restore-", dir=backup_dir()) as tmp:
         contents = open_archive(path, Path(tmp), passphrase)
         # Restore drops and recreates objects: the schema owner does it (SEC-F26).
         env = pg_env(get_settings().owner_database_url)
+        aside = f"public_restored_{secrets.token_hex(4)}"
         await _run(
-            "pg_restore",
-            "--clean",
-            "--if-exists",
-            "--no-owner",
-            "--no-privileges",
-            "--single-transaction",
-            "--exit-on-error",
-            f"--dbname={env['PGDATABASE']}",
-            str(contents.dump),
+            "psql",
+            "--no-psqlrc",
+            "-v",
+            "ON_ERROR_STOP=1",
+            "-c",
+            f'ALTER SCHEMA public RENAME TO "{aside}"; CREATE SCHEMA public;',
             env=env,
+        )
+
+        # The new schema has none of the old one's default privileges: give the runtime role its
+        # USAGE up front and set the defaults so the tables pg_restore creates are readable.
+        async def grant_runtime() -> None:
+            from sqlalchemy.ext.asyncio import create_async_engine
+
+            from paurubot.db.roles import ensure_runtime_role
+
+            owner_engine = create_async_engine(get_settings().owner_database_url)
+            try:
+                async with owner_engine.begin() as conn:
+                    await ensure_runtime_role(conn, get_settings().database_url)
+            finally:
+                await owner_engine.dispose()
+
+        await grant_runtime()
+        try:
+            await _run(
+                "pg_restore",
+                "--no-owner",
+                "--no-privileges",
+                "--single-transaction",
+                "--exit-on-error",
+                f"--dbname={env['PGDATABASE']}",
+                str(contents.dump),
+                env=env,
+            )
+        except BackupError:
+            await _run(
+                "psql",
+                "--no-psqlrc",
+                "-v",
+                "ON_ERROR_STOP=1",
+                "-c",
+                f'DROP SCHEMA public CASCADE; ALTER SCHEMA "{aside}" RENAME TO public;',
+                env=env,
+            )
+            raise
+        # Re-apply the rights now that the restored tables exist (including the read-only
+        # alembic_version rule).
+        await grant_runtime()
+        await _run(
+            "psql", "--no-psqlrc", "-v", "ON_ERROR_STOP=1", "-c", f'DROP SCHEMA "{aside}" CASCADE;', env=env
         )
         return Contents(contents.manifest, contents.master_key, Path("db.dump"))
 

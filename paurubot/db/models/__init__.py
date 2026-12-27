@@ -46,6 +46,24 @@ from paurubot.db.models.enums import (
     TicketStatus,
     UsernameMethod,
 )
+from paurubot.db.models.foxima import (
+    CardAccessRule,
+    CardSmsDeposit,
+    ClientTelemetryEvent,
+    ConfigFileRule,
+    CryptoHashClaim,
+    NationalShelf,
+    NationalShelfItem,
+    NationalShelfMap,
+    PublicTrustQueue,
+    SectionMedia,
+    ServiceCustomerNote,
+    ServiceDispute,
+    TemporaryBotText,
+    TestAccountUserOverride,
+    TronadoDisputeEvent,
+    UiDecorMessage,
+)
 from paurubot.db.models.growth import BusinessConnection, Lottery, LotteryEntry, WheelSpin
 from paurubot.db.models.guest_checkout import GuestCheckoutIntent
 from paurubot.db.models.ops import (
@@ -64,6 +82,17 @@ from paurubot.db.models.ops import (
     TicketMessage,
     TrustChannel,
 )
+from paurubot.db.models.partner import (
+    PartnerApplication,
+    PartnerBotConfig,
+    PartnerOrderLedger,
+    PartnerPanelBinding,
+    PartnerPayout,
+    PartnerPayoutRequest,
+    PartnerPreset,
+    PartnerTicket,
+    PartnerTicketMessage,
+)
 from paurubot.db.models.tenancy import (
     Customer,
     ResellerApplication,
@@ -80,6 +109,31 @@ from paurubot.db.models.tenancy import (
 from paurubot.db.models.usage import ServiceUsage
 
 __all__ = [
+    "PartnerApplication",
+    "PartnerBotConfig",
+    "PartnerOrderLedger",
+    "PartnerPanelBinding",
+    "PartnerPayout",
+    "PartnerPayoutRequest",
+    "PartnerPreset",
+    "PartnerTicket",
+    "PartnerTicketMessage",
+    "CardAccessRule",
+    "CardSmsDeposit",
+    "ClientTelemetryEvent",
+    "ConfigFileRule",
+    "CryptoHashClaim",
+    "NationalShelf",
+    "NationalShelfItem",
+    "NationalShelfMap",
+    "PublicTrustQueue",
+    "SectionMedia",
+    "ServiceCustomerNote",
+    "ServiceDispute",
+    "TemporaryBotText",
+    "TestAccountUserOverride",
+    "TronadoDisputeEvent",
+    "UiDecorMessage",
     "CancellationRequest",
     "ServiceClaim",
     "GuestCheckoutIntent",

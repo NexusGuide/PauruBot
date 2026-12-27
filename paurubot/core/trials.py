@@ -1,8 +1,9 @@
 """Trial policy with generations, daily quota and race-free reservations (CAT-04).
 
-A reservation is the unique (shop, customer, generation) row in `trial_grants`. A transaction
-advisory lock also serializes the shared shop quota across different customers. Raising
-`trial_generation` lets every customer try again without resetting the rolling 24-hour quota.
+A reservation is the unique (shop, customer, generation, panel) row in `trial_grants`, so a
+customer may try every allowed panel once per round. A transaction advisory lock also serializes
+the shared shop quota across different customers. Raising `trial_generation` lets every customer
+try again without resetting the rolling 24-hour quota.
 
 A panel can also carry its own rolling 24-hour cap (`options.trial_daily_quota`, F-20): trials go
 to the first panel that allows them and still has room, so a busy panel hands over to the next.
@@ -20,7 +21,7 @@ from sqlalchemy.orm import selectinload
 
 from paurubot.core import settings as shop_settings
 from paurubot.db.base import utcnow
-from paurubot.db.models import Customer, Order, OrderKind, OrderStatus, Panel, TrialGrant
+from paurubot.db.models import Customer, Order, OrderKind, OrderStatus, Panel, Shop, TrialGrant
 from paurubot.worker import queue
 
 # Stable namespaced key; hashing to bigint also supports the full bigint Shop.id range.
@@ -31,6 +32,16 @@ class TrialError(Exception):
     def __init__(self, key: str) -> None:
         super().__init__(key)
         self.key = key
+
+
+def unlimited(customer: Customer | None, policy: dict[str, Any]) -> bool:
+    from paurubot.config import get_settings
+
+    return bool(
+        customer
+        and policy.get("trial_owner_unlimited")
+        and customer.telegram_id in get_settings().owner_telegram_ids
+    )
 
 
 async def eligibility(session: AsyncSession, customer: Customer) -> str | None:
@@ -45,6 +56,19 @@ async def eligibility(session: AsyncSession, customer: Customer) -> str | None:
     policy = await shop_settings.load(session, sale.parent_id) if sale is not None else cfg
     if not cfg["trial_enabled"] or not policy["trial_enabled"]:
         return "trial_disabled"
+    from paurubot.db.models.foxima import TestAccountUserOverride
+
+    if await session.scalar(
+        select(TestAccountUserOverride.id)
+        .where(
+            TestAccountUserOverride.shop_id == customer.shop_id,
+            TestAccountUserOverride.customer_id == customer.id,
+            TestAccountUserOverride.blocked.is_(True),
+            TestAccountUserOverride.panel_id.is_(None),
+        )
+        .limit(1)
+    ):
+        return "trial_user_blocked"
     if sale is not None and (not sale.open or not sale.offers("trial")):
         return "trial_disabled"  # a reseller bot offers trials only when staff allow it (TEN-18)
     from paurubot.core import own_panel
@@ -57,15 +81,35 @@ async def eligibility(session: AsyncSession, customer: Customer) -> str | None:
     if (policy["trial_requires_phone"] or policy["require_phone"]) and not customer.phone:
         return "trial_needs_phone"
     generation = int(policy["trial_generation"] or 1)
-    taken = await session.scalar(
-        select(TrialGrant.id).where(
-            TrialGrant.shop_id == customer.shop_id,
-            TrialGrant.customer_id == customer.id,
-            TrialGrant.generation == generation,
+    repeat = unlimited(customer, policy)
+    if repeat:
+        owner = sale.parent_id if sale is not None else customer.shop_id
+        _, available = await _eligible_panels(session, owner, policy, customer)
+        if not available:
+            return "trial_disabled"
+    elif bool(policy.get("trial_once_per_panel", True)):
+        used, legacy_grant = await _used_trial_panels(session, customer, generation)
+        if legacy_grant:
+            # An older grant without a panel is treated as a shop-wide trial.
+            return "trial_already_used"
+        owner = sale.parent_id if sale is not None else customer.shop_id
+        candidates, available = await _eligible_panels(session, owner, policy, customer, exclude_used=False)
+        if not candidates:
+            return "trial_disabled"
+        unused_available = [panel for panel in available if panel.id not in used]
+        if not unused_available:
+            unused_candidates = [panel for panel in candidates if panel.id not in used]
+            return "trial_quota_reached" if unused_candidates else "trial_already_used"
+    else:
+        taken = await session.scalar(
+            select(TrialGrant.id).where(
+                TrialGrant.shop_id == customer.shop_id,
+                TrialGrant.customer_id == customer.id,
+                TrialGrant.generation == generation,
+            )
         )
-    )
-    if taken:
-        return "trial_already_used"
+        if taken:
+            return "trial_already_used"
     if customer.phone:
         # One number, one trial: a second account with the same phone gets none (REF-04).
         same_phone = await session.scalar(
@@ -81,7 +125,9 @@ async def eligibility(session: AsyncSession, customer: Customer) -> str | None:
         )
         if same_phone is not None:
             return "trial_phone_used"
-    wait = int(policy.get("trial_min_account_minutes") or 0)
+    wait = max(
+        int(policy.get("trial_min_account_minutes") or 0), int(cfg.get("trial_min_account_minutes") or 0)
+    )
     if (
         wait > 0
         and customer.created_at is not None
@@ -89,7 +135,7 @@ async def eligibility(session: AsyncSession, customer: Customer) -> str | None:
     ):
         return "trial_too_new"  # accounts made just to take a trial must wait (REF-04)
     quota = int(policy["trial_daily_quota"] or 0)
-    if quota:
+    if quota and not repeat:
         since = utcnow() - timedelta(days=1)
         today = await session.scalar(
             select(func.count(TrialGrant.id)).where(
@@ -102,6 +148,31 @@ async def eligibility(session: AsyncSession, customer: Customer) -> str | None:
 
 
 PANEL_QUOTA = "trial_daily_quota"
+
+
+def _positive_int(value: object) -> int:
+    return value if type(value) is int and value > 0 else 0
+
+
+def panel_trial_limits(rules: dict[str, Any], panel: Panel) -> dict[str, int]:
+    """Trial days/GB/hours/MB for one panel, with per-panel overrides winning as a set.
+
+    Setting either duration key on the panel (`trial_days`/`trial_hours`) replaces both shop
+    defaults, and likewise either volume key (`trial_gb`/`trial_mb`). Empty panel values inherit
+    the shop trial.
+    """
+    options = panel.options or {}
+    days = _positive_int(options.get("trial_days"))
+    hours = _positive_int(options.get("trial_hours"))
+    if not days and not hours:
+        days = max(1, int(rules.get("trial_days") or 1))
+        hours = max(0, int(rules.get("trial_hours") or 0))
+    gb = _positive_int(options.get("trial_gb"))
+    mb = _positive_int(options.get("trial_mb"))
+    if not gb and not mb:
+        gb = max(1, int(rules.get("trial_gb") or 1))
+        mb = max(0, int(rules.get("trial_mb") or 0))
+    return {"days": days, "hours": hours, "gb": gb, "mb": mb}
 
 
 def panel_quota(panel: Panel) -> int:
@@ -148,11 +219,29 @@ async def _hidden_panels(session: AsyncSession, customer: Customer | None) -> se
     return hidden
 
 
+async def _used_trial_panels(
+    session: AsyncSession, customer: Customer, generation: int
+) -> tuple[set[int], bool]:
+    """Panels this customer already tried in the round; True when an old grant has no panel."""
+    rows = list(
+        await session.scalars(
+            select(TrialGrant.panel_id).where(
+                TrialGrant.shop_id == customer.shop_id,
+                TrialGrant.customer_id == customer.id,
+                TrialGrant.generation == generation,
+            )
+        )
+    )
+    return {int(panel) for panel in rows if panel is not None}, any(panel is None for panel in rows)
+
+
 async def _eligible_panels(
     session: AsyncSession,
     shop_id: int,
-    rules: dict[str, object],
+    rules: dict[str, Any],
     customer: Customer | None = None,
+    *,
+    exclude_used: bool = True,
 ) -> tuple[list[Panel], list[Panel]]:
     """Return (candidates, with_quota_room) respecting health, national mode, capacity and quotas."""
     from paurubot.core import catalog
@@ -177,6 +266,24 @@ async def _eligible_panels(
     if allowed_ids:
         order_map = {pid: idx for idx, pid in enumerate(allowed_ids)}
         rows.sort(key=lambda p: order_map.get(p.id, len(order_map)))
+    repeat = unlimited(customer, rules)
+    if customer is not None and exclude_used and not repeat:
+        generation = int(rules.get("trial_generation") or 1)
+        if bool(rules.get("trial_once_per_panel", True)):
+            used, legacy_grant = await _used_trial_panels(session, customer, generation)
+            if legacy_grant:
+                return [], []
+            rows = [panel for panel in rows if panel.id not in used]
+        elif await session.scalar(
+            select(TrialGrant.id)
+            .where(
+                TrialGrant.shop_id == customer.shop_id,
+                TrialGrant.customer_id == customer.id,
+                TrialGrant.generation == generation,
+            )
+            .limit(1)
+        ):
+            return [], []
     hidden = await _hidden_panels(session, customer)
     candidates: list[Panel] = []
     for panel in rows:
@@ -188,7 +295,7 @@ async def _eligible_panels(
     available: list[Panel] = []
     for panel in candidates:
         quota = panel_quota(panel)
-        if not quota or await panel_used(session, panel.id) < quota:
+        if repeat or not quota or await panel_used(session, panel.id) < quota:
             available.append(panel)
     return candidates, available
 
@@ -216,7 +323,7 @@ async def options(session: AsyncSession, customer: Customer) -> list[Panel]:
 async def _trial_panel(
     session: AsyncSession,
     shop_id: int,
-    rules: dict[str, object],
+    rules: dict[str, Any],
     customer: Customer | None = None,
     chosen_panel_id: int | None = None,
 ) -> Panel:
@@ -225,6 +332,13 @@ async def _trial_panel(
     if chosen_panel_id is not None:
         chosen_id = int(chosen_panel_id)
         if not any(p.id == chosen_id for p in candidates):
+            used: set[int] = set()
+            if customer is not None:
+                used, _legacy = await _used_trial_panels(
+                    session, customer, int(rules.get("trial_generation") or 1)
+                )
+            if chosen_id in used:
+                raise TrialError("trial_already_used")
             raise TrialError("trial_panel_unavailable")
         for panel in available:
             if panel.id == chosen_id:
@@ -264,6 +378,20 @@ async def request(session: AsyncSession, customer: Customer, *, panel_id: int | 
     panels_key = func.hashtextextended(f"{_QUOTA_LOCK_NAMESPACE}panels:{owner}", 0)
     await session.execute(select(func.pg_advisory_xact_lock(panels_key)))
     panel = await _trial_panel(session, owner, rules, customer, chosen_panel_id=panel_id)
+    from paurubot.db.models.foxima import TestAccountUserOverride
+
+    blocked = await session.scalar(
+        select(TestAccountUserOverride.id)
+        .where(
+            TestAccountUserOverride.shop_id == customer.shop_id,
+            TestAccountUserOverride.customer_id == customer.id,
+            TestAccountUserOverride.blocked.is_(True),
+            TestAccountUserOverride.panel_id.in_([panel.id, None]),
+        )
+        .limit(1)
+    )
+    if blocked is not None:
+        raise TrialError("trial_user_blocked")
     if sale is not None:
         fee = int(rules["resale_trial_fee"] or 0)
         if fee > 0:
@@ -272,6 +400,18 @@ async def request(session: AsyncSession, customer: Customer, *, panel_id: int | 
             if await wallet_balance(session, sale.parent_id, sale.reseller.id) < fee:
                 raise TrialError("trial_unavailable")
             extra = {"wholesale": fee, "resale_profile": sale.profile.id}
+    if unlimited(customer, rules):
+        # Keep prior grants for reports. Only free this owner's current slot, under the quota locks.
+        await session.execute(
+            update(TrialGrant)
+            .where(
+                TrialGrant.shop_id == customer.shop_id,
+                TrialGrant.customer_id == customer.id,
+                TrialGrant.panel_id == panel.id,
+                TrialGrant.generation == generation,
+            )
+            .values(generation=-TrialGrant.id)
+        )
     grant_id = await session.scalar(
         insert(TrialGrant)
         .values(
@@ -282,25 +422,24 @@ async def request(session: AsyncSession, customer: Customer, *, panel_id: int | 
             status="reserved",
             created_at=utcnow(),
         )
-        .on_conflict_do_nothing(index_elements=["shop_id", "customer_id", "generation"])
+        .on_conflict_do_nothing(index_elements=["shop_id", "customer_id", "generation", "panel_id"])
         .returning(TrialGrant.id)
     )
     if grant_id is None:
         raise TrialError("trial_already_used")
-    trial_hours = max(0, int(rules.get("trial_hours") or 0))
-    trial_mb = max(0, int(rules.get("trial_mb") or 0))
+    limits = panel_trial_limits(rules, panel)
     trial_params: dict[str, object] = {
         "panel_id": panel.id,
-        "days": int(rules["trial_days"] or 1),
-        "gb": int(rules["trial_gb"] or 1),
+        "days": limits["days"],
+        "gb": limits["gb"],
         "grant_id": grant_id,
         "label": "trial",
         **extra,
     }
-    if trial_hours > 0:
-        trial_params["hours"] = trial_hours
-    if trial_mb > 0:
-        trial_params["mb"] = trial_mb
+    if limits["hours"] > 0:
+        trial_params["hours"] = limits["hours"]
+    if limits["mb"] > 0:
+        trial_params["mb"] = limits["mb"]
     order = Order(
         shop_id=customer.shop_id,
         customer_id=customer.id,
@@ -348,29 +487,52 @@ async def allow_again(session: AsyncSession, customer: Customer) -> bool:
 
 
 async def has_used_current(session: AsyncSession, customer: Customer) -> bool:
-    """True when the customer already claimed a trial in the active generation."""
+    """True when the current round has no trial panel left for this customer."""
     _, rules = await effective_rules(session, customer.shop_id)
+    if unlimited(customer, rules):
+        return False
     generation = int(rules["trial_generation"] or 1)
-    grant = await session.scalar(
-        select(TrialGrant.id)
-        .where(
-            TrialGrant.shop_id == customer.shop_id,
-            TrialGrant.customer_id == customer.id,
-            TrialGrant.generation == generation,
+    if not bool(rules.get("trial_once_per_panel", True)):
+        grant = await session.scalar(
+            select(TrialGrant.id)
+            .where(
+                TrialGrant.shop_id == customer.shop_id,
+                TrialGrant.customer_id == customer.id,
+                TrialGrant.generation == generation,
+            )
+            .limit(1)
         )
-        .limit(1)
+        return grant is not None
+    reason = await eligibility(session, customer)
+    return reason in {"trial_already_used", "trial_quota_reached"}
+
+
+async def _reset_scope(session: AsyncSession, shop_id: int) -> tuple[list[int], int]:
+    """Shops and generation covered by a trial reset (reseller bots share the owner's round)."""
+    from paurubot.core import resale
+
+    sale = await resale.for_shop(session, shop_id)
+    owner = sale.parent_id if sale is not None else shop_id
+    cfg = await shop_settings.load(session, owner, fresh=True)
+    generation = int(cfg["trial_generation"] or 1)
+    if sale is not None:
+        return [shop_id], generation
+    child_ids = list(
+        await session.scalars(
+            select(Shop.id).where(Shop.parent_id == owner, Shop.reseller_profile_id.is_not(None))
+        )
     )
-    return grant is not None
+    return [owner, *child_ids], generation
 
 
-async def _non_buyer_grant_ids(session: AsyncSession, shop_id: int, generation: int) -> list[int]:
+async def _non_buyer_grant_ids(session: AsyncSession, shop_ids: list[int], generation: int) -> list[int]:
     """Current-round trial grants whose owners are not banned, never paid, and have no active trial."""
     from paurubot.db.models import Service, ServiceStatus
 
     has_paid_order = (
         select(Order.id)
         .where(
-            Order.shop_id == shop_id,
+            Order.shop_id == TrialGrant.shop_id,
             Order.customer_id == TrialGrant.customer_id,
             Order.kind != OrderKind.TRIAL,
             Order.status == OrderStatus.COMPLETED,
@@ -380,7 +542,7 @@ async def _non_buyer_grant_ids(session: AsyncSession, shop_id: int, generation: 
     has_active_trial = (
         select(Service.id)
         .where(
-            Service.shop_id == shop_id,
+            Service.shop_id == TrialGrant.shop_id,
             Service.customer_id == TrialGrant.customer_id,
             Service.plan_id.is_(None),
             Service.status == ServiceStatus.ACTIVE,
@@ -391,7 +553,7 @@ async def _non_buyer_grant_ids(session: AsyncSession, shop_id: int, generation: 
         select(TrialGrant.id)
         .join(Customer, Customer.id == TrialGrant.customer_id)
         .where(
-            TrialGrant.shop_id == shop_id,
+            TrialGrant.shop_id.in_(shop_ids),
             TrialGrant.generation == generation,
             Customer.is_banned.is_(False),
             ~has_paid_order,
@@ -403,25 +565,23 @@ async def _non_buyer_grant_ids(session: AsyncSession, shop_id: int, generation: 
 
 async def reset_preview(session: AsyncSession, shop_id: int) -> dict[str, int]:
     """Count grants affected by a full vs. non-buyer trial reset in the current generation."""
-    cfg = await shop_settings.load(session, shop_id, fresh=True)
-    generation = int(cfg["trial_generation"] or 1)
+    shops, generation = await _reset_scope(session, shop_id)
     total = int(
         await session.scalar(
             select(func.count(TrialGrant.id)).where(
-                TrialGrant.shop_id == shop_id, TrialGrant.generation == generation
+                TrialGrant.shop_id.in_(shops), TrialGrant.generation == generation
             )
         )
         or 0
     )
-    non_buyers = len(await _non_buyer_grant_ids(session, shop_id, generation))
+    non_buyers = len(await _non_buyer_grant_ids(session, shops, generation))
     return {"generation": generation, "all": total, "non_buyers": non_buyers}
 
 
 async def reset_non_buyers(session: AsyncSession, shop_id: int) -> tuple[int, int]:
     """Allow non-buying past trial users to claim a trial again without opening a full round."""
-    cfg = await shop_settings.load(session, shop_id, fresh=True)
-    generation = int(cfg["trial_generation"] or 1)
-    ids = await _non_buyer_grant_ids(session, shop_id, generation)
+    shops, generation = await _reset_scope(session, shop_id)
+    ids = await _non_buyer_grant_ids(session, shops, generation)
     if not ids:
         return 0, generation
     result = await session.execute(

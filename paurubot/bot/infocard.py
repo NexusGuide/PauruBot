@@ -142,7 +142,9 @@ def build(t: Texts, service: Service, link: str | None, *, qr: bool = True, foot
         days = t("infocard_on_hold")
 
     panel = service.panel
-    location = panel.location.title if panel and panel.location else (panel.name if panel else "-")
+    location = (
+        t.location_name(panel.location.title) if panel and panel.location else (panel.name if panel else "-")
+    )
     rows = [
         (t("infocard_days_left"), days),
         (t("infocard_ends"), end),

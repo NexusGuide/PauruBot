@@ -18,17 +18,17 @@ export const SECTIONS = [
 export type Section = (typeof SECTIONS)[number];
 
 const FAMILIES: Record<Exclude<Section, "other">, string[]> = {
-  start: ["welcome", "start", "menu", "main", "home", "lang", "terms", "phone", "join", "cmd", "help", "back", "cancel", "trust", "no", "my", "already", "status"],
+  start: ["ui", "welcome", "start", "menu", "main", "home", "lang", "terms", "phone", "join", "cmd", "help", "back", "cancel", "trust", "no", "my", "already", "status"],
   purchase: ["buy", "choose", "plan", "order", "checkout", "custom", "bulk", "renew", "upgrade", "move", "discount", "extra", "stock", "national", "volume", "expiry", "method", "amount", "badge"],
-  payment: ["payment", "pay", "card", "wallet", "topup", "tx", "transfer", "gift", "stars", "crypto", "receipt", "bonus", "gateway", "balance", "void", "history", "canceled", "approved"],
-  services: ["service", "services", "sub", "svc", "usage", "config", "link", "links", "device", "alert", "alerts", "expire", "auto", "infocard", "qr", "app", "apps", "platform", "wireguard", "username", "panel", "account", "accounts", "customer", "all"],
+  payment: ["credit", "payment", "pay", "card", "wallet", "topup", "tx", "transfer", "gift", "stars", "crypto", "receipt", "bonus", "gateway", "balance", "void", "history", "canceled", "approved"],
+  services: ["layout", "pack", "eauto", "pause", "service", "services", "sub", "svc", "usage", "config", "link", "links", "device", "alert", "alerts", "expire", "auto", "infocard", "qr", "app", "apps", "platform", "wireguard", "username", "panel", "account", "accounts", "customer", "all"],
   trial: ["trial"],
-  growth: ["referral", "wheel", "lottery", "loyalty", "tier", "invite", "prize", "marketing"],
-  support: ["ticket", "support", "faq", "dept"],
+  growth: ["games", "club", "rebate", "referral", "wheel", "lottery", "loyalty", "tier", "invite", "prize", "marketing"],
+  support: ["outage", "ticket", "support", "faq", "dept"],
   resellers: ["reseller", "rs", "rb", "acc", "resale", "subreseller", "merchant"],
   web: ["guest"],
   reports: ["report", "notify", "business", "backup", "auth", "staff"],
-  admin: ["adm"],
+  admin: ["section", "import", "preview", "toggle", "adm"],
 };
 const FAMILY_OF = new Map<string, Section>(
   Object.entries(FAMILIES).flatMap(([section, words]) => words.map((word) => [word, section as Section] as const)),

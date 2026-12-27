@@ -13,7 +13,7 @@ from aiogram import BaseMiddleware, Bot
 from aiogram.exceptions import TelegramAPIError
 from aiogram.types import CallbackQuery, Message, PreCheckoutQuery, TelegramObject, Update
 from aiogram.types import User as TgUser
-from sqlalchemy import select
+from sqlalchemy import bindparam, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from paurubot import kv
@@ -53,12 +53,20 @@ class StaffIdentity:
         return self.staff.id if self.staff else None
 
 
+_ACTIVE_STAFF = select(Staff).where(
+    Staff.shop_id == bindparam("sid"),
+    Staff.telegram_id == bindparam("uid"),
+    Staff.is_active.is_(True),
+)
+_ACTIVE_CHANNELS = (
+    select(ForcedChannel)
+    .where(ForcedChannel.shop_id == bindparam("sid"), ForcedChannel.is_active.is_(True))
+    .order_by(ForcedChannel.sort)
+)
+
+
 async def resolve_staff(session: AsyncSession, shop_id: int, telegram_id: int) -> StaffIdentity | None:
-    staff = await session.scalar(
-        select(Staff).where(
-            Staff.shop_id == shop_id, Staff.telegram_id == telegram_id, Staff.is_active.is_(True)
-        )
-    )
+    staff = await session.scalar(_ACTIVE_STAFF, {"sid": shop_id, "uid": telegram_id})
     if staff is not None and staff.role != StaffRole.RESELLER:
         return StaffIdentity(staff.role, staff, frozenset(rbac.permissions_for(staff.role)))
     if telegram_id in get_settings().owner_telegram_ids and await _is_root(session, shop_id):
@@ -136,17 +144,23 @@ class ContextMiddleware(BaseMiddleware):
             financial_update = flood_exempt(event if isinstance(event, Update) else data.get("event_update"))
             if (
                 shop is not None
-                and (shop.reseller_profile_id is not None or shop.own_account_id is not None)
+                and (
+                    shop.reseller_profile_id is not None
+                    or shop.own_account_id is not None
+                    or shop.own_owner_customer_id is not None
+                )
                 and shop.status != ShopStatus.ACTIVE
                 and not financial_update
             ):
-                return None  # a reseller bot that was switched off
+                return None  # a child bot that was switched off
             if shop is None:
                 await _notify(event, "This bot is not set up yet.")
                 return None
             data["shop"] = shop
             cfg = await shop_settings.load(session, shop.id)
             data["cfg"] = cfg
+            session.info["section_banners"] = {}
+            session.info["clean_section_banners"] = bool(cfg.get("menu_cleanup"))
             update = event if isinstance(event, Update) else data.get("event_update")
             business = update is not None and any(
                 getattr(update, name, None) is not None
@@ -157,7 +171,11 @@ class ContextMiddleware(BaseMiddleware):
                     "deleted_business_messages",
                 )
             )
-            if tg_user is None or tg_user.is_bot or business:
+            channel_event = update is not None and any(
+                getattr(update, k, None) is not None
+                for k in ("channel_post", "chat_member", "my_chat_member")
+            )
+            if tg_user is None or tg_user.is_bot or business or channel_event:
                 # Business updates come from people writing to the owner's own account: they are not
                 # bot customers, so nothing is created for them (BOT-07).
                 data["t"] = await texts_for(session, shop.id, shop.default_locale)
@@ -196,6 +214,10 @@ class ContextMiddleware(BaseMiddleware):
                 except Exception:
                     log.debug("could not cache pending start for customer %s", customer.id)
             staff = await resolve_staff(session, shop.id, tg_user.id)
+            if cfg.get("ticket_live_seconds") and not financial_update:
+                from paurubot.bot.ticket_live import leave
+
+                await leave(shop.id, tg_user.id)
             from paurubot.core import trials
             from paurubot.ledger.accounts import wallet_balance
 
@@ -220,12 +242,22 @@ class ContextMiddleware(BaseMiddleware):
                     "ref_code": f"ref_{customer.telegram_id}",
                 },
             )
+            texts.location_settings = {
+                k: cfg[k] for k in ("location_show_prefix", "location_prefixes") if k in cfg
+            }
             data.update(
                 customer=customer,
                 is_new_customer=created,
                 staff=staff,
                 t=texts,
                 trial_used=trial_used,
+            )
+            from paurubot.core import admission
+
+            review = (
+                admission.gate(customer, created, bool(cfg.get("admission_enabled")))
+                if staff is None
+                else None
             )
             if staff is None and not financial_update:
                 if customer.is_banned:
@@ -234,6 +266,10 @@ class ContextMiddleware(BaseMiddleware):
                     return None
                 if not cfg["bot_enabled"]:
                     await _notify(event, texts("maintenance"))
+                    await session.commit()
+                    return None
+                if review:
+                    await _notify(event, texts(review))
                     await session.commit()
                     return None
             started = time.monotonic()
@@ -337,18 +373,17 @@ class GateMiddleware(BaseMiddleware):
 
 
 async def missing_channels(bot: Bot, session: AsyncSession, customer: Customer) -> list[ForcedChannel]:
-    channels = list(
-        await session.scalars(
-            select(ForcedChannel)
-            .where(ForcedChannel.shop_id == customer.shop_id, ForcedChannel.is_active.is_(True))
-            .order_by(ForcedChannel.sort)
-        )
-    )
+    from paurubot.core import child_features
+
+    channels = list(await session.scalars(_ACTIVE_CHANNELS, {"sid": customer.shop_id}))
     now = time.monotonic()
-    for expired in [key for key, expiry in _join_ok.items() if expiry <= now]:
-        _join_ok.pop(expired, None)
+    # Fixed TTL and insertion order keep expired entries at the front.
+    while _join_ok and next(iter(_join_ok.values())) <= now:
+        _join_ok.popitem(last=False)
     cache_key = (customer.shop_id, customer.telegram_id)
     if not channels or _join_ok.get(cache_key, 0) > now:
+        return []
+    if not await child_features.is_enabled(session, customer.shop_id, "forced_join"):
         return []
     missing, _unknown = await channel_rules.missing_members(bot, channels, customer.telegram_id)
     if not missing:

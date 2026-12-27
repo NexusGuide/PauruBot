@@ -1,0 +1,1 @@
+{"draw_row":"Order {oid}, month {month}, rule {rule}, discount {amount}, status {status}","draw_fixed":"fixed","draw_percent":"percentage","draw_empty":"No discounts recorded."}
