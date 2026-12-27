@@ -173,6 +173,12 @@ def cases() -> list[Any]:
         out.append(rbac.permissions_for(role, narrow))
         for perm in (*rbac.PERMISSIONS, "unknown"):
             out.append(rbac.allowed(role, perm, narrow))
+    for role in rbac.MATRIX:
+        for policy in (frozenset(), frozenset({"panels.read", "unknown"})):
+            with patch.dict(rbac.MATRIX, {role: policy}):
+                out.append(rbac.permissions_for(role))
+                out.append(rbac.allowed(role, "panels.read"))
+                out.append(rbac.allowed(role, "panels.write"))
     return out
 
 
@@ -188,6 +194,9 @@ def main() -> None:
         patch.object(pauses, "native", None),
         patch.object(formatting, "native", None),
     ):
+        for role in rbac.MATRIX:
+            if _pauru.grants(role.value, None) != rbac.permissions_for(role):
+                raise RuntimeError(f"Standalone policy mismatch for {role}")
         baseline = cases()
     with (
         patch.object(alerts, "native", _pauru),

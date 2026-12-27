@@ -183,7 +183,6 @@ fn available(flags: Features) -> Vec<&'static str> {
 }
 #[pymodule]
 fn _pauru(m: &Bound<'_, PyModule>) -> PyResult<()> {
-    m.add_function(wrap_pyfunction!(permission, m)?)?;
     m.add_function(wrap_pyfunction!(grants, m)?)?;
     m.add_function(wrap_pyfunction!(valid_staff, m)?)?;
     m.add_function(wrap_pyfunction!(job_backoff, m)?)?;
@@ -274,12 +273,9 @@ fn job_backoff(attempt: i32, jitter: f64) -> f64 {
     pauru_core::retry::backoff(attempt, jitter)
 }
 #[pyfunction]
-fn permission(role: &str, name: &str, narrow: Option<Vec<String>>) -> bool {
-    pauru_core::access::allows(role, name, narrow.as_deref())
-}
-#[pyfunction]
-fn grants(role: &str, narrow: Option<Vec<String>>) -> Vec<&'static str> {
-    pauru_core::access::grants(role, narrow.as_deref())
+#[pyo3(signature=(role,narrow,row=None))]
+fn grants(role: &str, narrow: Option<Vec<String>>, row: Option<Vec<String>>) -> Vec<&'static str> {
+    pauru_core::access::current_grants(role, row.as_deref(), narrow.as_deref())
 }
 #[pyfunction]
 fn valid_staff(
