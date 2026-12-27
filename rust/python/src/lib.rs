@@ -1,4 +1,4 @@
-use pauru_core::{alerts, pricing, renewal};
+use pauru_core::{alerts, pricing, renewal, verification};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 
@@ -69,8 +69,121 @@ fn allowed(current: Option<&str>, wanted: &str) -> bool {
     renewal::allowed(current, wanted)
 }
 
+#[pyfunction(signature=(rule,remaining,days,addon))]
+fn expiry(
+    rule: &str,
+    remaining: Option<i64>,
+    days: i64,
+    addon: bool,
+) -> PyResult<(bool, Option<i128>)> {
+    use renewal::Rule;
+    let change = match rule {
+        "keep" => Rule::Keep,
+        "reset" => Rule::Reset,
+        "append" => Rule::Append,
+        _ => return Err(PyValueError::new_err("unknown expiry rule")),
+    };
+    Ok(renewal::expiry(change, remaining, days, addon))
+}
+type Stored = (bool, Option<i64>, Option<i64>, Option<i128>, bool, i128);
+type Remote = (bool, bool, Option<i64>, i128, i128);
+#[pyfunction]
+fn verify(target: Stored, observed: Remote) -> Vec<&'static str> {
+    let (set_expire, expiry, previous, limit, reset, used_before) = target;
+    let target = verification::Target {
+        set_expire,
+        expiry,
+        previous,
+        limit,
+        reset,
+        used_before,
+    };
+    let (disabled, limits_known, expiry, limit, used) = observed;
+    verification::verify(
+        target,
+        verification::Observed {
+            disabled,
+            limits_known,
+            expiry,
+            limit,
+            used,
+        },
+    )
+}
+#[pyfunction]
+fn reset_confirmed(reset: bool, known: bool, before: i128, used: i128) -> bool {
+    verification::reset_confirmed(reset, known, before, used)
+}
+
+#[pyfunction]
+fn money(n: i64) -> String {
+    pauru_core::display::money(n)
+}
+#[pyfunction]
+fn latin(s: &str) -> String {
+    pauru_core::display::latin(s)
+}
+#[pyfunction]
+fn size(n: f64) -> String {
+    pauru_core::display::size(n)
+}
+#[pyfunction]
+fn jalali(y: i32, m: i32, d: i32) -> Option<(i32, i32, i32)> {
+    pauru_core::display::jalali(y, m, d)
+}
+#[pyfunction]
+fn menu_mode(request: &str, mini: bool) -> &'static str {
+    pauru_core::menu::mode(request, mini)
+}
+type Features = (
+    bool,
+    bool,
+    bool,
+    bool,
+    bool,
+    bool,
+    bool,
+    bool,
+    bool,
+    bool,
+    bool,
+    usize,
+);
+#[pyfunction]
+fn available(flags: Features) -> Vec<&'static str> {
+    let (
+        own,
+        trial,
+        used,
+        hide_used,
+        referral,
+        apps,
+        wheel,
+        lottery,
+        accounts,
+        https,
+        miniapp,
+        languages,
+    ) = flags;
+    pauru_core::menu::Options {
+        own,
+        trial,
+        used,
+        hide_used,
+        referral,
+        apps,
+        wheel,
+        lottery,
+        accounts,
+        https,
+        miniapp,
+        languages,
+    }
+    .available()
+}
 #[pymodule]
 fn _pauru(m: &Bound<'_, PyModule>) -> PyResult<()> {
+    m.add_function(wrap_pyfunction!(pause_action, m)?)?;
     m.add_function(wrap_pyfunction!(low_volume, m)?)?;
     m.add_function(wrap_pyfunction!(expiring, m)?)?;
     m.add_function(wrap_pyfunction!(quiet_release, m)?)?;
@@ -79,5 +192,44 @@ fn _pauru(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(policy, m)?)?;
     m.add_function(wrap_pyfunction!(volume, m)?)?;
     m.add_function(wrap_pyfunction!(allowed, m)?)?;
+    m.add_function(wrap_pyfunction!(expiry, m)?)?;
+    m.add_function(wrap_pyfunction!(verify, m)?)?;
+    m.add_function(wrap_pyfunction!(reset_confirmed, m)?)?;
+    m.add_function(wrap_pyfunction!(money, m)?)?;
+    m.add_function(wrap_pyfunction!(latin, m)?)?;
+    m.add_function(wrap_pyfunction!(size, m)?)?;
+    m.add_function(wrap_pyfunction!(jalali, m)?)?;
+    m.add_function(wrap_pyfunction!(menu_mode, m)?)?;
+    m.add_function(wrap_pyfunction!(available, m)?)?;
     Ok(())
+}
+
+#[pyfunction]
+fn pause_action(
+    snapshot: (i64, i64, bool, bool, bool, i64),
+    now: i64,
+    status: &str,
+    expiry: i64,
+) -> &'static str {
+    use pauru_core::pause::{Action::*, Snapshot};
+    let (original, until, prepared, held, vacation, remaining) = snapshot;
+    match (Snapshot {
+        original,
+        until,
+        prepared,
+        held,
+        vacation,
+        remaining,
+    })
+    .next(now, status, expiry)
+    {
+        Wait => "wait",
+        Cancel => "cancel",
+        Prepare => "prepare",
+        Disable => "disable",
+        Held => "held",
+        Enable => "enable",
+        Restore => "restore",
+        Verify => "verify",
+    }
 }

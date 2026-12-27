@@ -159,7 +159,20 @@ def compute(
 
     # Time.
     set_expire, expire = False, None
-    if policy.time != "keep":
+    if native is not None:
+        remaining = None
+        if before.expire is not None:
+            remaining = 0
+            if policy.time == "append" and days > 0:
+                remaining = (before.expire - now) // timedelta(microseconds=1)
+        set_expire, offset = native.expiry(policy.time, remaining, days, addon)
+        if offset is not None:
+            # Preserve the original local calendar when extending across a UTC offset change.
+            if before.expire is not None and remaining is not None and remaining > 0:
+                expire = before.expire + timedelta(microseconds=offset - remaining)
+            else:
+                expire = now + timedelta(microseconds=offset)
+    elif policy.time != "keep":
         if addon and before.expire is None:
             pass  # extra days on a service without an end date: nothing to extend
         elif days <= 0:
@@ -213,8 +226,39 @@ def _parse(value: object) -> datetime | None:
     return parsed if parsed.tzinfo else parsed.replace(tzinfo=UTC)
 
 
+def _micros(value: datetime | None) -> int | None:
+    if value is None:
+        return None
+    return (value - datetime(1970, 1, 1, tzinfo=UTC)) // timedelta(microseconds=1)
+
+
 def verify(target: dict[str, Any], info: PanelUser, *, check_enabled: bool = True) -> list[str]:
     """Problems found comparing the panel's account with a stored target; empty when confirmed."""
+    if native is not None and info.limits_known:
+        before = target.get("before") or {}
+        set_expire = bool(target.get("set_expire"))
+        wanted = _parse(target.get("expire")) if set_expire else None
+        previous = _parse(before.get("expire")) if wanted else None
+        limit = target.get("limit")
+        return list(
+            native.verify(
+                (
+                    set_expire,
+                    _micros(wanted),
+                    _micros(previous),
+                    int(limit) if limit is not None else None,
+                    bool(target.get("reset")),
+                    int(before.get("used") or 0),
+                ),
+                (
+                    bool(check_enabled and info.status == "disabled"),
+                    True,
+                    _micros(info.expire_at) if set_expire else None,
+                    int(info.data_limit or 0) if limit is not None else 0,
+                    int(info.used_bytes or 0) if target.get("reset") else 0,
+                ),
+            )
+        )
     problems: list[str] = []
     if check_enabled and info.status == "disabled":
         problems.append("still_disabled")
@@ -285,6 +329,8 @@ def reset_confirmed(target: dict[str, Any], info: PanelUser) -> bool:
     Those orders stay uncertain for staff; repeating a destructive reset is not safe.
     """
     before = int((target.get("before") or {}).get("used") or 0)
+    if native is not None and target.get("reset") and can_confirm(info):
+        return bool(native.reset_confirmed(True, True, before, int(info.used_bytes)))
     return bool(
         target.get("reset")
         and can_confirm(info)

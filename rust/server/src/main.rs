@@ -1,0 +1,141 @@
+//! Development listener, intentionally loopback-only until API parity.
+#![forbid(unsafe_code)]
+mod domains;
+mod frontend;
+
+use axum::{
+    Json, Router,
+    extract::{Query, State},
+    http::StatusCode,
+    response::{IntoResponse, Response},
+    routing::get,
+};
+use redis::aio::ConnectionManager;
+use serde_json::{Value, json};
+use sqlx::{PgPool, postgres::PgPoolOptions};
+use std::{env, path::PathBuf, sync::Arc, time::Duration};
+use tokio::{net::TcpListener, sync::OnceCell, time::timeout};
+
+const VERSION: &str = env!("PAURU_VERSION");
+const HEAD: &str = "0062_referrer_lookup";
+type App = Arc<Services>;
+struct Services {
+    db: PgPool,
+    cache: redis::Client,
+    redis: OnceCell<ConnectionManager>,
+    root: PathBuf,
+}
+async fn health() -> Json<Value> {
+    Json(json!({"status":"ok","version":VERSION}))
+}
+async fn ready(State(app): State<App>) -> Response {
+    let check = async {
+        let versions = sqlx::query_scalar::<_, String>("SELECT version_num FROM alembic_version")
+            .fetch_all(&app.db)
+            .await
+            .ok()?;
+        if versions != [HEAD] {
+            return None;
+        }
+        let mut con = app
+            .redis
+            .get_or_try_init(|| app.cache.get_connection_manager())
+            .await
+            .ok()?
+            .clone();
+        let pong: String = redis::cmd("PING").query_async(&mut con).await.ok()?;
+        (pong == "PONG").then_some(())
+    };
+    if matches!(timeout(Duration::from_secs(3), check).await, Ok(Some(()))) {
+        Json(json!({"status":"ready","version":VERSION})).into_response()
+    } else {
+        (
+            StatusCode::SERVICE_UNAVAILABLE,
+            Json(json!({"status":"not_ready"})),
+        )
+            .into_response()
+    }
+}
+
+#[derive(serde::Deserialize)]
+struct Ask {
+    domain: Option<String>,
+}
+async fn tls(State(app): State<App>, Query(q): Query<Ask>) -> StatusCode {
+    let Some(host) = q.domain.as_deref().and_then(domains::normalize) else {
+        return StatusCode::NOT_FOUND;
+    };
+    let query =
+        sqlx::query_scalar::<_, bool>("SELECT EXISTS (SELECT 1 FROM shop_domains WHERE host=$1)")
+            .bind(host)
+            .fetch_one(&app.db);
+    match timeout(Duration::from_secs(3), query).await {
+        Ok(Ok(true)) => StatusCode::OK,
+        Ok(Ok(false)) => StatusCode::NOT_FOUND,
+        _ => StatusCode::SERVICE_UNAVAILABLE,
+    }
+}
+async fn shutdown() {
+    #[cfg(unix)]
+    {
+        let mut term = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
+            .expect("SIGTERM");
+        tokio::select! {_=term.recv()=>(),_=tokio::signal::ctrl_c()=>()}
+    }
+    #[cfg(not(unix))]
+    let _ = tokio::signal::ctrl_c().await;
+}
+#[tokio::main(worker_threads = 2)]
+async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    if env::args().nth(1).as_deref() == Some("--version") {
+        println!("{VERSION}");
+        return Ok(());
+    }
+    let url = env::var("DATABASE_URL")
+        .map_err(|_| "missing DATABASE_URL")?
+        .replacen("postgresql+asyncpg://", "postgresql://", 1);
+    let db = PgPoolOptions::new()
+        .max_connections(5)
+        .acquire_timeout(Duration::from_secs(2))
+        .after_connect(|conn, _| {
+            Box::pin(async move {
+                sqlx::query("SET default_transaction_read_only = on")
+                    .execute(&mut *conn)
+                    .await?;
+                sqlx::query("SET statement_timeout = 2500")
+                    .execute(conn)
+                    .await?;
+                Ok(())
+            })
+        })
+        .connect_lazy(&url)
+        .map_err(|_| "invalid DATABASE_URL")?;
+    let cache = redis::Client::open(env::var("REDIS_URL").map_err(|_| "missing REDIS_URL")?)
+        .map_err(|_| "invalid REDIS_URL")?;
+    let root = PathBuf::from(env::var_os("FRONTEND_DIR").unwrap_or_else(|| "frontend/dist".into()));
+    let app = Arc::new(Services {
+        db,
+        cache,
+        redis: OnceCell::new(),
+        root,
+    });
+    let router = Router::new()
+        .route("/healthz", get(health))
+        .route("/readyz", get(ready))
+        .route("/internal/tls-ask", get(tls))
+        .merge(frontend::routes())
+        .with_state(app.clone());
+    let port = env::var("PAURU_RUST_PORT")
+        .unwrap_or_else(|_| "8081".into())
+        .parse::<u16>()?;
+    let listener = TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, port)).await?;
+    eprintln!(
+        "pauru-server {VERSION} listening on {}",
+        listener.local_addr()?
+    );
+    axum::serve(listener, router)
+        .with_graceful_shutdown(shutdown())
+        .await?;
+    app.db.close().await;
+    Ok(())
+}

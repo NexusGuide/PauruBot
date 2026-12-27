@@ -15,6 +15,8 @@ from tests import factories
     "kind", [PanelKind.MARZBAN, PanelKind.PASARGUARD, PanelKind.MARZNESHIN, PanelKind.REMNAWAVE]
 )
 async def test_cycle(session, monkeypatch, early, kind):
+    now = utcnow()
+    monkeypatch.setattr(pauses, "utcnow", lambda: now)
     shop = await factories.shop(session)
     panel = await factories.panel(session, shop, kind)
     c = await factories.customer(session, shop)
@@ -49,6 +51,8 @@ async def test_cycle(session, monkeypatch, early, kind):
     await session.flush()
     assert s.disabled_reason == "vacation"
     if early:
+        # Exercise the one-second boundary deterministically.
+        now += timedelta(seconds=1)
         assert await pauses.resume(session, c, s.id)
     target = s.pause_state["until"] + s.pause_state["remaining"]
     tomorrow = utcnow() + timedelta(days=1)

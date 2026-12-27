@@ -2,5 +2,9 @@
 #![forbid(unsafe_code)]
 
 pub mod alerts;
+pub mod display;
+pub mod menu;
+pub mod pause;
 pub mod pricing;
 pub mod renewal;
+pub mod verification;

@@ -1,6 +1,6 @@
 # PauruBot Rust migration on dev
 
-The compatibility baseline is stable v0.6.3. The Rust domain crate has no Python, database, network or Telegram dependencies. The PyO3 extension is a temporary adapter for existing callers. PostgreSQL migrations, authentication, payment settlement, service writes, panel verification, queue leases, Telegram delivery and the web app still use their existing implementations.
+The compatibility baseline is stable v0.6.3. The Rust domain crate has no Python, database, network or Telegram dependencies. The PyO3 extension is a temporary adapter for existing callers. PostgreSQL migrations, authentication, payment settlement, service writes, panel I/O, queue leases, Telegram delivery and the React interface still use their existing implementations.
 
 ## Run on Linux
 
@@ -8,9 +8,9 @@ Use Rust 1.90 and the project's Python environment (CPython 3.12 or later). From
 
 ```sh
 cargo fmt --manifest-path rust/Cargo.toml --all --check
-cargo test --locked --manifest-path rust/Cargo.toml -p pauru-core
+cargo test --locked --manifest-path rust/Cargo.toml --workspace
 cargo clippy --locked --manifest-path rust/Cargo.toml --workspace --all-targets -- -D warnings
-PYO3_NO_PYTHON=1 cargo build --manifest-path rust/Cargo.toml --locked --release
+PYO3_NO_PYTHON=1 cargo build --manifest-path rust/Cargo.toml --locked --release -p pauru-python
 cp rust/target/release/lib_pauru.so paurubot/_pauru.so
 PYTHONPATH=. python scripts/rust_parity.py
 ```
@@ -21,8 +21,25 @@ The dev Docker build compiles the extension and runs the same offline comparison
 
 - Alerts use integer traffic thresholds, time thresholds and shop-local quiet hours. Python retains calendar and time zone conversion.
 - Quotes use integer rounding to hundreds with half-even ties, fixed and percentage codes and discount caps. Price calculations beyond the compatibility range use the original Python rules. Customer eligibility, code validity, redemption and reseller floors stay with the existing application.
-- Renewals handle policy selection, carried and unlimited volume, usage reset and legal state transitions. Python retains expiry arithmetic, stored snapshots, retry records and writes.
+- Renewals handle policy selection, carried and unlimited volume, usage reset and legal state transitions. Rust computes expiry offsets and checks panel read-backs for mismatched limits, expiry and reset evidence. Python applies timezone-aware offsets and owns stored snapshots, retry records and writes.
+- Pause decisions distinguish retries from new disables and partial resumes. Database locks, tenant checks and panel updates stay in Python.
+- Menu visibility and mode, Persian digits, Jalali dates, currency and byte formatting use the same opt-in bridge.
 
 The comparison script checks both implementations with the same inputs and all renewal state pairs. Run the existing service, pricing and renewal suites twice against a disposable test database with the flag set to 0 and 1. Test fixtures reset the database schema and Redis. Never point them at a live instance.
 
-Next, port the remaining renewal target and verification rules, followed by persistence and worker transactions. Keep side effects single-writer and compare read-only results before moving traffic. Do not use the size of the extension as a measure of the memory or performance of the complete bot.
+## Standalone development server
+
+Build from the repository root. The server uses the project version at compile time. It binds only to loopback, defaults to port 8081 and uses read-only PostgreSQL sessions. Supply local DATABASE_URL and REDIS_URL values. Set FRONTEND_DIR to a built frontend directory or use frontend/dist.
+
+```sh
+cargo build --manifest-path rust/Cargo.toml --locked -p pauru-server
+rust/target/debug/pauru-server
+```
+
+The server implements health and readiness, the internal domain check, redirects, admin and mini-app shells, assets and install branding. The readiness check expects the current Alembic head and Redis PONG. Update HEAD in server/src/main.rs when migrations change. Test against the repository's Alembic heads with a disposable local database ending in _test and a local Redis instance. The smoke script creates a unique schema and removes it on exit.
+
+```sh
+PYTHONPATH=. python scripts/rust_server_smoke.py rust/target/debug/pauru-server
+```
+
+The server does not yet handle authenticated application APIs, worker jobs or Telegram updates. Do not route production traffic to this listener. Keep side effects single-writer and compare read-only results before moving traffic. The extension size does not predict complete bot memory usage.

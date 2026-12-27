@@ -4,6 +4,7 @@ import html
 from datetime import UTC, datetime
 
 from paurubot.config import get_settings
+from paurubot.native import core as native
 
 GB = 1024**3
 
@@ -13,7 +14,10 @@ def esc(value: object) -> str:
 
 
 def money(amount: int | None) -> str:
-    return f"{int(amount or 0):,}"
+    n = int(amount or 0)
+    if native is not None and -(2**63) <= n < 2**63:
+        return str(native.money(n))
+    return f"{n:,}"
 
 
 # Extended Arabic-Indic (U+06F0..) and Arabic-Indic (U+0660..) digits, built from code points.
@@ -24,6 +28,8 @@ LATIN_DIGITS = str.maketrans(_EXT_DIGITS + _ARABIC_DIGITS, "0123456789" * 2)
 
 
 def to_latin_digits(text: str) -> str:
+    if native is not None and isinstance(text, str):
+        return str(native.latin(text))
     return text.translate(LATIN_DIGITS)
 
 
@@ -38,6 +44,8 @@ def parse_int(text: str | None) -> int | None:
 
 def size(num_bytes: int | None) -> str:
     value = float(num_bytes or 0)
+    if native is not None and isinstance(num_bytes, (int, type(None))):
+        return str(native.size(value))
     for unit in ("B", "KB", "MB", "GB", "TB"):
         if value < 1024 or unit == "TB":
             if unit in ("B", "KB"):
@@ -48,6 +56,9 @@ def size(num_bytes: int | None) -> str:
 
 
 def gregorian_to_jalali(gy: int, gm: int, gd: int) -> tuple[int, int, int]:
+    if native is not None and 1 <= gy <= 9999 and 1 <= gm <= 12 and 1 <= gd <= 31:
+        year, month, day = native.jalali(gy, gm, gd)
+        return year, month, day
     g_days = [0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334]
     gy2 = gy + 1 if gm > 2 else gy
     days = (

@@ -15,6 +15,7 @@ from paurubot.db.models import (
     Shop,
     ShopStatus,
 )
+from paurubot.native import core as native
 from paurubot.provisioning import lifecycle
 
 
@@ -93,6 +94,32 @@ async def request(db: AsyncSession, c: Customer, sid: int, days: int = 1, reason
     return True
 
 
+def _action(snapshot: tuple[int, int, bool, bool, bool, int], now: int, status: str, expiry: int) -> str:
+    if native is not None:
+        return str(native.pause_action(snapshot, now, status, expiry))
+    original, until, prepared, held, vacation, remaining = snapshot
+    if not held:
+        if expiry != original or status not in ("active", "disabled"):
+            return "cancel"
+        if not prepared:
+            return "prepare" if status == "active" and now < until else "cancel"
+        if status == "disabled":
+            return "held"
+        if now >= until:
+            return "cancel"
+        return "disable" if expiry > now else "wait"
+    if now < until or not vacation:
+        return "wait"
+    target = until + remaining
+    # A split write can leave just the enable operation outstanding. A one-second
+    # pause with unchanged original expiry still needs the new expiry written.
+    if status == "disabled" and abs(expiry - target) <= 1 and (expiry == target or expiry != original):
+        return "enable"
+    if expiry == original and status in ("disabled", "expired"):
+        return "restore"
+    return "verify"
+
+
 async def process(db: AsyncSession, s: Service) -> None:
     async with lifecycle.exclusive(db, s):
         state = s.pause_state or {}
@@ -120,38 +147,37 @@ async def process(db: AsyncSession, s: Service) -> None:
         if not remote or not remote.expire_at or not remote.limits_known:
             return
         expiry = int(remote.expire_at.timestamp())
-        if not state.get("held"):
-            if expiry != state["expiry"] or remote.status not in ("active", "disabled"):
-                s.pause_state = None
-                return
-            if not state.get("prepared"):
-                if remote.status != "active" or now >= until:
-                    s.pause_state = None
-                    return
-                s.pause_state = {**state, "prepared": True, "start": now, "remaining": expiry - now}
-                return
-            if remote.status == "active":
-                if now >= until:
-                    s.pause_state = None
-                    return
-                remaining = expiry - now
-                if remaining <= 0:
-                    return
+        snapshot = (
+            state["expiry"],
+            until,
+            bool(state.get("prepared")),
+            bool(state.get("held")),
+            s.disabled_reason == "vacation",
+            state["remaining"],
+        )
+        action = _action(snapshot, now, remote.status, expiry)
+        if action == "wait":
+            return
+        if action == "cancel":
+            s.pause_state = None
+            return
+        if action == "prepare":
+            s.pause_state = {**state, "prepared": True, "start": now, "remaining": expiry - now}
+            return
+        if action in ("disable", "held"):
+            if action == "disable":
                 remote = await driver.update_user(ref, enabled=False)
                 if remote.status != "disabled":
                     raise RuntimeError("pause not confirmed")
-                state = {**state, "remaining": remaining, "start": now}
+                state = {**state, "remaining": expiry - now, "start": now}
             s.disabled_reason = "vacation"
             s.status = ServiceStatus.DISABLED
             s.pause_state = {**state, "held": True}
             return
-        if now < until or s.disabled_reason != "vacation":
-            return
         target = until + state["remaining"]
-        # A split update may have changed the expiry before enabling failed.
-        if abs(expiry - target) <= 1 and remote.status == "disabled":
+        if action == "enable":
             remote = await driver.update_user(ref, enabled=True)
-        elif expiry == state["expiry"] and remote.status in ("disabled", "expired"):
+        elif action == "restore":
             remote = await driver.update_user(
                 ref, enabled=True, expire_at=datetime.fromtimestamp(target, UTC)
             )

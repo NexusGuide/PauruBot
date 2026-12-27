@@ -16,6 +16,7 @@ from aiogram.types import (
 
 from paurubot.config import get_settings
 from paurubot.i18n import Texts
+from paurubot.native import core as native
 
 # Button id → locale key of its label.
 BUTTONS: dict[str, str] = {
@@ -116,6 +117,25 @@ def styled(text: str, style: dict[str, str] | None, **kwargs: Any) -> KeyboardBu
 
 
 def available(cfg: dict[str, Any], *, trial_used: bool = False) -> set[str]:
+    if native is not None:
+        return set(
+            native.available(
+                (
+                    bool(cfg.get("own_bot")),
+                    bool(cfg.get("trial_enabled")),
+                    trial_used,
+                    bool(cfg.get("trial_hide_after_use")),
+                    bool(cfg.get("referral_enabled")),
+                    bool(cfg.get("download_apps")),
+                    bool(cfg.get("wheel_enabled")),
+                    bool(cfg.get("lottery_enabled")),
+                    bool(cfg.get("panel_accounts_enabled")),
+                    get_settings().public_url.startswith("https://"),
+                    bool(cfg.get("miniapp_enabled", True)),
+                    len(cfg.get("languages") or []),
+                )
+            )
+        )
     hidden = set()
     if not cfg.get("trial_enabled") or (trial_used and cfg.get("trial_hide_after_use")):
         hidden.add("trial")
@@ -143,6 +163,8 @@ def available(cfg: dict[str, Any], *, trial_used: bool = False) -> set[str]:
 def menu_mode(cfg: dict[str, Any]) -> str:
     """reply, inline or miniapp (BOT-12); the Mini App mode needs an https address."""
     mode = str(cfg.get("menu_mode") or "reply")
+    if native is not None:
+        return str(native.menu_mode(mode, mode == "miniapp" and "miniapp" in available(cfg)))
     if mode == "miniapp" and "miniapp" not in available(cfg):
         return "inline"
     return mode if mode in {"reply", "inline", "miniapp"} else "reply"

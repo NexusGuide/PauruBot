@@ -77,6 +77,25 @@ pub fn allowed(current: Option<&str>, wanted: &str) -> bool {
     )
 }
 
+/// Compute the target as an offset from now. None with set=true clears expiry.
+pub fn expiry(rule: Rule, remaining: Option<i64>, days: i64, addon: bool) -> (bool, Option<i128>) {
+    if rule == Rule::Keep || (addon && remaining.is_none()) {
+        return (false, None);
+    }
+    if days <= 0 {
+        return (true, None);
+    }
+    let carry = if rule == Rule::Append {
+        remaining.unwrap_or_default().max(0)
+    } else {
+        0
+    };
+    (
+        true,
+        Some(i128::from(carry) + i128::from(days) * 86_400_000_000),
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
