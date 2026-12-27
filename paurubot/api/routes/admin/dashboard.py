@@ -77,13 +77,80 @@ Viewer = Annotated[StaffContext, Depends(require("dashboard.view"))]
 
 
 @router.get("/dashboard")
-async def dashboard(ctx: Viewer, db: DB, range_: str = Query("30d", alias="range")) -> dict[str, Any]:
+async def dashboard(
+    ctx: Viewer, db: DB, range_: str = Query("30d", alias="range"), badges: bool = False
+) -> dict[str, Any]:
     shop = ctx.shop_id
     now = datetime.now(UTC)
     day, week, month = now - timedelta(days=1), now - timedelta(days=7), now - timedelta(days=30)
 
     async def count(stmt: Any) -> int:
         return int(await db.scalar(stmt) or 0)
+
+    # Navigation never needs revenue, host metrics, or a full panel list.
+    if badges:
+        if ctx.scoped:
+            return {}
+        counts: dict[str, Any] = {}
+        if ctx.can("payments.read"):
+            counts["pending_receipts"] = await count(
+                select(func.count(Payment.id)).where(
+                    Payment.shop_id == shop, Payment.status == PaymentStatus.VERIFYING
+                )
+            )
+        if ctx.can("tickets.read"):
+            counts["open_tickets"] = await count(
+                select(func.count(Ticket.id)).where(
+                    Ticket.shop_id == shop, Ticket.status == TicketStatus.OPEN
+                )
+            )
+        return counts
+
+    if ctx.scoped:
+        # Resellers see their own numbers only; shop-wide figures stay private.
+        from paurubot.api.admin_common import reseller_profile, reseller_scope
+        from paurubot.ledger.accounts import wallet_balance
+
+        scope = await reseller_scope(db, ctx) or []
+        profile = await reseller_profile(db, ctx)
+        scoped_data: dict[str, Any] = {
+            "active_services": await count(
+                select(func.count(Service.id)).where(
+                    Service.shop_id == shop,
+                    Service.customer_id.in_(scope),
+                    Service.status == ServiceStatus.ACTIVE,
+                )
+            ),
+            "orders_month": await count(
+                select(func.count(Order.id)).where(
+                    Order.shop_id == shop,
+                    Order.customer_id.in_(scope),
+                    Order.status == OrderStatus.COMPLETED,
+                    Order.completed_at >= month,
+                )
+            ),
+            "spent_month": await count(
+                select(func.coalesce(func.sum(Order.amount), 0)).where(
+                    Order.shop_id == shop,
+                    Order.customer_id.in_(scope),
+                    Order.status == OrderStatus.COMPLETED,
+                    Order.completed_at >= month,
+                )
+            ),
+        }
+        if profile is not None:
+            scoped_data["reseller"] = {
+                "balance": await wallet_balance(db, profile.shop_id, profile.customer_id),
+                "billing_mode": profile.billing_mode,
+                "debt": profile.billing_debt,
+                "credit_limit": profile.credit_limit,
+                "suspended": profile.suspended_at is not None,
+                "discount_percent": profile.discount_percent,
+                "expires_at": profile.expires_at.isoformat() if profile.expires_at else None,
+                "level": 1 if profile.parent_id is None else 2,
+                "sub_resellers": len(scope) - 1,
+            }
+        return scoped_data
 
     completed = (Order.shop_id == shop, Order.status == OrderStatus.COMPLETED)
     revenue = select(func.coalesce(func.sum(Order.amount), 0)).where(*completed)
@@ -105,47 +172,34 @@ async def dashboard(ctx: Viewer, db: DB, range_: str = Query("30d", alias="range
     }
     range_key = range_ if range_ in spans else "30d"
     start = now - spans[range_key]
-    bucket = (
-        func.date_trunc("hour", Order.completed_at) if range_key == "24h" else cast(Order.completed_at, Date)
-    )
+    # Equal elapsed-time buckets. Grouping by calendar date used to discard
+    # sales between the rolling window's start and the next midnight.
+    step = timedelta(hours=1) if range_key == "24h" else timedelta(days=1)
+    slots = spans[range_key] // step
+    pattern = "%Y-%m-%dT%H:%M" if range_key == "24h" else "%Y-%m-%d"
+    bucket = func.floor(func.extract("epoch", Order.completed_at - start) / step.total_seconds())
     range_rows = await db.execute(
-        select(bucket, func.sum(Order.amount), func.count(Order.id))
-        .where(*completed, Order.completed_at >= start)
-        .group_by(bucket)
-        .order_by(bucket)
+        select(bucket.label("slot"), func.sum(Order.amount), func.count(Order.id))
+        .where(*completed, Order.completed_at >= start, Order.completed_at < now)
+        .group_by("slot")
     )
-    if range_key == "24h":
-        range_series = [
-            {
-                "bucket": (start + timedelta(hours=i + 1)).strftime("%Y-%m-%dT%H:00"),
-                "revenue": 0,
-                "orders": 0,
-            }
-            for i in range(24)
-        ]
-        points = {item["bucket"]: item for item in range_series}
-        for row in range_rows:
-            key = row[0].strftime("%Y-%m-%dT%H:00")
-            if key in points:
-                points[key]["revenue"] = int(row[1] or 0)
-                points[key]["orders"] = int(row[2])
-    else:
-        range_series = [
-            {"bucket": (start + timedelta(days=i + 1)).date().isoformat(), "revenue": 0, "orders": 0}
-            for i in range(spans[range_key].days)
-        ]
-        points = {item["bucket"]: item for item in range_series}
-        for row in range_rows:
-            key = row[0].isoformat()
-            if key in points:
-                points[key]["revenue"] = int(row[1] or 0)
-                points[key]["orders"] = int(row[2])
+    range_series: list[dict[str, Any]] = []
+    for i in range(slots):
+        label = (start + step * (i + 1)).strftime(pattern)
+        range_series.append({"bucket": label, "revenue": 0, "orders": 0})
+    for slot, amount, orders in range_rows:
+        point = range_series[int(slot)]
+        point["revenue"] = int(amount or 0)
+        point["orders"] = int(orders)
+    previous = await count(
+        revenue.where(Order.completed_at >= start - spans[range_key], Order.completed_at < start)
+    )
     category_rows = await db.execute(
         select(func.coalesce(Category.title, "—"), func.sum(Order.amount), func.count(Order.id))
         .select_from(Order)
         .outerjoin(Plan, Plan.id == Order.plan_id)
         .outerjoin(Category, Category.id == Plan.category_id)
-        .where(*completed, Order.completed_at >= start)
+        .where(*completed, Order.completed_at >= start, Order.completed_at < now)
         .group_by(Category.title)
         .order_by(func.sum(Order.amount).desc())
     )
@@ -183,6 +237,7 @@ async def dashboard(ctx: Viewer, db: DB, range_: str = Query("30d", alias="range
         ),
         "series": [{"day": d, **series.get(d, {"revenue": 0, "orders": 0})} for d in days],
         "range": range_key,
+        "previous_revenue": previous,
         "range_series": range_series,
         "categories": categories,
         "panels": [
@@ -198,46 +253,6 @@ async def dashboard(ctx: Viewer, db: DB, range_: str = Query("30d", alias="range
         ],
         "host": _host_metrics(),
     }
-    if ctx.scoped:
-        # Resellers see their own numbers only; shop-wide figures stay private.
-        from paurubot.api.admin_common import reseller_profile, reseller_scope
-        from paurubot.ledger.accounts import wallet_balance
-
-        scope = await reseller_scope(db, ctx) or []
-        profile = await reseller_profile(db, ctx)
-        data = {
-            "active_services": await count(
-                select(func.count(Service.id)).where(
-                    Service.customer_id.in_(scope), Service.status == ServiceStatus.ACTIVE
-                )
-            ),
-            "orders_month": await count(
-                select(func.count(Order.id)).where(
-                    Order.customer_id.in_(scope),
-                    Order.status == OrderStatus.COMPLETED,
-                    Order.completed_at >= month,
-                )
-            ),
-            "spent_month": await count(
-                select(func.coalesce(func.sum(Order.amount), 0)).where(
-                    Order.customer_id.in_(scope),
-                    Order.status == OrderStatus.COMPLETED,
-                    Order.completed_at >= month,
-                )
-            ),
-        }
-        if profile is not None:
-            data["reseller"] = {
-                "balance": await wallet_balance(db, profile.shop_id, profile.customer_id),
-                "billing_mode": profile.billing_mode,
-                "debt": profile.billing_debt,
-                "credit_limit": profile.credit_limit,
-                "suspended": profile.suspended_at is not None,
-                "discount_percent": profile.discount_percent,
-                "expires_at": profile.expires_at.isoformat() if profile.expires_at else None,
-                "level": 1 if profile.parent_id is None else 2,
-                "sub_resellers": len(scope) - 1,
-            }
     return data
 
 
