@@ -27,11 +27,16 @@ struct Session {
 #[derive(Clone, Copy)]
 pub(crate) enum Action<'a> {
     Report(super::admin::Report<'a>),
+    Tickets(super::tickets::Request<'a>),
+    Listing(super::catalog::Listing),
+    Change(super::job_actions::Change<'a>),
     List,
     Profile,
     Logout,
 }
 pub(crate) enum Failure {
+    NotFound,
+    Conflict(&'static str),
     Forbidden,
     Invalid,
     Csrf,
@@ -95,11 +100,14 @@ async fn read(app: &App, headers: &HeaderMap, action: Action<'_>) -> Result<Valu
     ) {
         return Err(Failure::Revoked);
     }
-    if matches!(action, Action::Logout) {
+    if matches!(action, Action::Logout | Action::Change(_)) {
         use subtle::ConstantTimeEq;
         let supplied = headers.get("x-csrf-token").ok_or(Failure::Csrf)?;
         if data.csrf.is_empty() || !bool::from(data.csrf.as_bytes().ct_eq(supplied.as_bytes())) {
             return Err(Failure::Csrf);
+        }
+        if matches!(action, Action::Change(_)) {
+            return identity(app, data, action).await;
         }
         let (deleted, _): (i64, i64) = redis::pipe()
             .atomic()
@@ -116,7 +124,10 @@ async fn read(app: &App, headers: &HeaderMap, action: Action<'_>) -> Result<Valu
         }
         return Ok(json!({"ok":true}));
     }
-    if matches!(action, Action::Profile | Action::Report(_)) {
+    if matches!(
+        action,
+        Action::Profile | Action::Listing(_) | Action::Report(_) | Action::Tickets(_)
+    ) {
         return identity(app, data, action).await;
     }
     let mut keys: Vec<String> = cache
@@ -169,6 +180,8 @@ pub(crate) async fn response(app: &App, headers: &HeaderMap, action: Action<'_>)
             return super::admin::download(value);
         }
         Ok(Ok(value)) => (StatusCode::OK, value),
+        Ok(Err(Failure::NotFound)) => (StatusCode::NOT_FOUND, json!({"error":"not_found"})),
+        Ok(Err(Failure::Conflict(reason))) => (StatusCode::CONFLICT, json!({"error":reason})),
         Ok(Err(Failure::Forbidden)) => (StatusCode::FORBIDDEN, json!({"error":"forbidden"})),
         Ok(Err(Failure::Invalid)) => return invalid(),
         Ok(Err(Failure::Csrf)) => (StatusCode::FORBIDDEN, json!({"error":"csrf_failed"})),
@@ -211,9 +224,13 @@ impl From<sqlx::Error> for Failure {
 async fn identity(app: &App, data: Session, action: Action<'_>) -> Result<Value, Failure> {
     use sqlx::Row;
     let mut tx = app.db.begin().await?;
-    sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
-        .execute(&mut *tx)
-        .await?;
+    sqlx::query(if matches!(action, Action::Change(_)) {
+        "SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ WRITE"
+    } else {
+        "SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY"
+    })
+    .execute(&mut *tx)
+    .await?;
     let staff=sqlx::query("SELECT s.role,s.username,s.display_name,s.reseller_profile_id,h.parent_id,h.own_mode
  FROM staff s JOIN shops h ON h.id=s.shop_id WHERE s.id=$1 AND s.shop_id=$2 AND s.is_active AND s.session_version=$3")
  .bind(data.staff_id).bind(data.shop_id).bind(data.session_version).fetch_optional(&mut *tx).await?.ok_or(Failure::Revoked)?;
@@ -295,6 +312,45 @@ async fn identity(app: &App, data: Session, action: Action<'_>) -> Result<Value,
             features.insert(spec.key.clone(), json!(enabled));
         }
         result["child_features"] = Value::Object(features);
+    }
+    if let Action::Listing(listing) = action {
+        if data.acting_shop_id.is_some_and(|target| target != shop)
+            || !grants.contains(&listing.permission())
+        {
+            return Err(Failure::Forbidden);
+        }
+        let payload = listing.fetch(&mut tx, shop, role == "reseller").await?;
+        tx.commit().await?;
+        return Ok(payload);
+    }
+    if let Action::Tickets(request) = action {
+        if data.acting_shop_id.is_some_and(|target| target != shop)
+            || !grants.contains(&"tickets.read")
+        {
+            return Err(Failure::Forbidden);
+        }
+        let owner = if role == "reseller" {
+            let id = staff
+                .try_get::<Option<i64>, _>("reseller_profile_id")?
+                .ok_or(Failure::Forbidden)?;
+            Some(sqlx::query_scalar::<_,i64>("SELECT customer_id FROM reseller_profiles WHERE id=$1 AND shop_id=$2 AND is_active AND (expires_at IS NULL OR expires_at>now())")
+              .bind(id).bind(shop).fetch_optional(&mut *tx).await?.ok_or(Failure::Forbidden)?)
+        } else {
+            None
+        };
+        let payload = request.fetch(&mut tx, shop, data.staff_id, owner).await?;
+        tx.commit().await?;
+        return Ok(payload);
+    }
+    if let Action::Change(change) = action {
+        if data.acting_shop_id.is_some_and(|target| target != shop)
+            || !grants.contains(&"settings.write")
+        {
+            return Err(Failure::Forbidden);
+        }
+        let payload = change.apply(&mut tx, data.staff_id, shop).await?;
+        tx.commit().await?;
+        return Ok(payload);
     }
     if let Action::Report(report) = action {
         // Never silently return the parent records for a stale child selection.

@@ -1,9 +1,12 @@
 //! Development listener, intentionally loopback-only until API parity.
 #![forbid(unsafe_code)]
 mod admin;
+mod catalog;
 mod domains;
 mod frontend;
+mod job_actions;
 mod sessions;
+mod tickets;
 
 use axum::{
     Json, Router,
@@ -147,7 +150,15 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         redis: OnceCell::new(),
         root,
     });
+    let mutations = if env::var("PAURU_RUST_JOB_WRITES").as_deref() == Ok("1") {
+        job_actions::routes()
+    } else {
+        Router::new()
+    };
     let router = Router::new()
+        .merge(mutations)
+        .merge(tickets::routes())
+        .merge(catalog::routes())
         .route("/healthz", get(health))
         .route("/api/auth/sessions", get(sessions::sessions))
         .route("/api/auth/me", get(sessions::me))

@@ -61,4 +61,12 @@ Login, bearer authentication, switching shops and revoking other sessions still 
 
 ## Admin reports
 
-The loopback server implements browser-authenticated reads for `GET /api/admin/jobs`, `GET /api/admin/audit` and `GET /api/admin/audit.csv`. It checks permissions and reads the effective shop’s rows within the same repeatable-read transaction. An invalid acting-shop selection fails closed. Job payloads and claim tokens are excluded. The audit export returns at most 5,000 rows with a UTF-8 BOM and spreadsheet formula protection. The action filter matches a literal prefix. Timestamps use UTC. Writes, bearer requests and production routing remain on the existing service.
+The loopback server implements browser-authenticated reads for `GET /api/admin/jobs`, `GET /api/admin/audit` and `GET /api/admin/audit.csv`. It checks permissions and reads the effective shop’s rows within the same repeatable-read transaction. An invalid acting-shop selection fails closed. Job payloads and claim tokens are excluded. The audit export returns at most 5,000 rows with a UTF-8 BOM and spreadsheet formula protection. The action filter matches a literal prefix. Timestamps use UTC. Bearer requests and production routing remain on the existing service.
+
+## Development job operations
+
+Set `PAURU_RUST_JOB_WRITES=1` on the loopback server only against an isolated development database to register the four job actions under `/api/admin/jobs`. Single-job retry and cancellation require a matching shop. Batch retry handles at most 5,000 dead jobs. Clearing marks dead and failed jobs canceled. These actions require a staff browser session, CSRF header and `settings.write`. They use read-write transactions with audit insertion before commit. Other PostgreSQL access remains read-only by default. Leave the flag unset to omit these routes.
+
+## Catalog and help desk reads
+
+The browser session listener also provides the catalog, department list, canned replies, ticket list and detail, and ticket statistics under `/api/admin`. Stock counts exclude other shops and do not load configuration payloads. The ticket list supports status, priority, department, assignment and waiting filters. Reseller requests use the authenticated profile’s customer ID. Staff notes and raw attachment identifiers are excluded from reseller responses. The statistics use the latest 500 tickets with a public staff response.

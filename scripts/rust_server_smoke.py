@@ -22,10 +22,10 @@ from paurubot import __version__
 from paurubot.db.migrate import alembic_config
 
 
-def sessions(client: httpx.Client, url: str, staff: int) -> None:
+def sessions(client: httpx.Client, url: str, staff: int, writes: bool) -> None:
     cache = Redis.from_url(url)
     index = f"staff_sessions:{staff}"
-    tokens = [uuid4().hex for _ in range(10)]
+    tokens = [uuid4().hex for _ in range(11)]
     keys = ["session:" + sha256(t.encode()).hexdigest() for t in tokens]
     path = "/api/auth/sessions"
 
@@ -36,7 +36,7 @@ def sessions(client: httpx.Client, url: str, staff: int) -> None:
     try:
         for n, key in enumerate(keys):
             record = dict(
-                staff_id=staff + {4: 1, 6: 2, 7: 3, 8: 4, 9: 5}.get(n, 0),
+                staff_id=staff + {4: 1, 6: 2, 7: 3, 8: 4, 9: 5, 10: 6}.get(n, 0),
                 acting_shop_id=2 if n in (1, 6, 8) else None,
                 shop_id=2 if n in (2, 7) else 1,
                 session_version=0 if n == 3 else 1,
@@ -83,7 +83,37 @@ def sessions(client: httpx.Client, url: str, staff: int) -> None:
                 assert admin(resource + "?" + invalid).status_code == 422
             assert admin(resource + "?offset=99").json()["items"] == []
             assert admin(resource + "?limit=1").json()["total"] == 2
-            assert admin(resource, 1).json()["items"][0]["id"] == 3
+            assert admin(resource, 1).json()["items"][0]["id"] == (3 if resource == "audit" else 5)
+        assert [d["id"] for d in admin("ticket-departments").json()["items"]] == [2, 1]
+        assert admin("canned-replies", 10).status_code == 404
+        assert len(admin("canned-replies?department_id=2").json()["items"]) == 1
+        assert len(admin("canned-replies?department_id=1").json()["items"]) == 2
+        assert admin("catalog", 6).status_code == 403
+        catalog = admin("catalog").json()
+        assert catalog["locations"] == [] and catalog["categories"] == []
+        panel, stock = catalog["plans"]
+        assert panel["services"] == 2 and "stock" not in panel
+        assert stock["stock"] == {"sold": 1, "available": 1, "disabled": 0, "reserved": 0}
+        assert admin("catalog", 1).json()["plans"][0]["stock"]["sold"] == 0
+        assert admin("tickets", 6).status_code == 403
+        assert admin("tickets?status=unknown").status_code == 422
+        assert admin("tickets?assigned=none&priority=urgent&awaiting=true").json()["total"] == 1
+        assert admin("tickets?department_id=0&awaiting=false").json()["total"] == 1
+        assert admin("tickets?offset=4").json() == {"items": [], "total": 2}
+        assert admin("tickets", 1).json()["items"][0]["id"] == 3
+        assert admin("tickets/3").status_code == 404
+        assert admin("tickets/1", 10).status_code == 404
+        assert admin("tickets", 10).json()["total"] == 1
+        own = admin("tickets/2", 10).json()
+        assert own["customer"] == "علی · #12"
+        assert [m["text"] for m in own["messages"]] == ["public"]
+        assert own["messages"][0]["has_attachment"] and "attachment_file_id" not in own["messages"][0]
+        assert len(admin("tickets/2").json()["messages"]) == 2
+        stats = admin("tickets/stats").json()
+        assert stats["avg_first_reply_minutes"] == 7 and stats["satisfaction_percent"] == 50
+        own_stats = admin("tickets/stats", 10).json()
+        assert own_stats["avg_first_reply_minutes"] == 5 and own_stats["satisfaction_percent"] == 100
+        assert admin("tickets/stats", 1).json()["avg_first_reply_minutes"] is None
         export = admin("audit.csv")
         assert export.status_code == 200 and export.content.startswith(b"\xef\xbb\xbf")
         assert export.headers["content-disposition"].startswith('attachment; filename="audit-')
@@ -100,6 +130,41 @@ def sessions(client: httpx.Client, url: str, staff: int) -> None:
         assert jobs["total"] == 1 and jobs["counts"]["dead"] == 1 and jobs["counts"]["paused"] == 0
         assert len(jobs["counts"]) == 8 and "payload" not in jobs["items"][0]
         assert "claim_token" not in jobs["items"][0]
+
+        def change(route: str, n: int = 0, queue: str | None = None):
+            return client.post(
+                "/api/admin/jobs/" + route,
+                headers={"cookie": "pb_session=" + tokens[n], "x-csrf-token": "private"},
+                json={"queue": queue},
+            )
+
+        if writes:
+            assert client.post("/api/admin/jobs/1/cancel", headers=headers).status_code == 403
+            assert change("1/cancel", 7).status_code == 403
+            assert change("3/cancel").status_code == 404
+            assert change("1/retry").status_code == 409
+            assert change("2/cancel").status_code == 409
+            assert change("3/cancel", 1).status_code == 409
+            assert change("retry-dead", 1, "notify").json() == {"retried": 1}
+            assert change("clear-dead", 1, "notify").json() == {"cleared": 1}
+            assert admin("jobs?status=canceled", 1).json()["items"][0]["id"] == 5
+            assert admin("jobs?status=queued", 1).json()["items"][0]["id"] == 4
+            assert admin("audit?entity=job", 1).json()["total"] == 2
+            assert change("clear-dead", queue="a" * 33).status_code == 422
+            assert change("retry-dead", queue="unrelated").json() == {"retried": 0}
+            assert change("clear-dead", queue="unrelated").json() == {"cleared": 0}
+            # The test schema deliberately rejects the audit insert for this queue.
+            assert change("retry-dead", queue="rollback").status_code == 503
+            assert admin("jobs?status=dead").json()["total"] == 1
+            assert change("2/retry").json() == {"ok": True}
+            assert change("2/retry").status_code == 409
+            assert change("1/cancel").json() == {"ok": True}
+            assert change("1/cancel").status_code == 409
+            assert admin("audit?entity=job").json()["total"] == 4
+            assert admin("jobs?status=canceled").json()["total"] == 1
+            assert admin("jobs?status=running", 1).json()["total"] == 1
+        else:
+            assert change("1/cancel").status_code == 404
         logout = "/api/auth/logout"
         assert client.post(logout, headers=headers).status_code == 403
         assert client.post(logout, headers={**headers, "x-csrf-token": "invalid"}).status_code == 403
@@ -114,8 +179,15 @@ def sessions(client: httpx.Client, url: str, staff: int) -> None:
         cache.close()
 
 
-def probe(root: Path, db: str, redis: str, expected: int, staff: int = 0) -> None:
-    env = dict(os.environ, DATABASE_URL=db, REDIS_URL=redis, PAURU_RUST_PORT="0", FRONTEND_DIR=str(root))
+def probe(root: Path, db: str, redis: str, expected: int, staff: int = 0, writes: bool = False) -> None:
+    env = dict(
+        os.environ,
+        PAURU_RUST_JOB_WRITES="1" if writes else "0",
+        DATABASE_URL=db,
+        REDIS_URL=redis,
+        PAURU_RUST_PORT="0",
+        FRONTEND_DIR=str(root),
+    )
     with subprocess.Popen([sys.argv[1]], env=env, stderr=subprocess.PIPE, text=True) as proc:
         try:
             assert proc.stderr
@@ -126,7 +198,7 @@ def probe(root: Path, db: str, redis: str, expected: int, staff: int = 0) -> Non
                 assert client.get("/readyz").status_code == expected
                 if expected != 200:
                     return
-                sessions(client, redis, staff)
+                sessions(client, redis, staff, writes)
                 assert client.get("/").headers["location"] == "/admin/"
                 assert client.get("/admin/users").text == "admin"
                 assert client.get("/app/").text == "app"
@@ -162,12 +234,44 @@ async def main() -> None:
                 CREATE TABLE staff(id bigint PRIMARY KEY,shop_id bigint,is_active bool,session_version int,role text,username text,display_name text,reseller_profile_id bigint);
                 CREATE TABLE reseller_profiles(id bigint,shop_id bigint,is_active bool,expires_at timestamptz,permissions json,parent_id bigint);
                 INSERT INTO reseller_profiles VALUES(1,1,true,NULL,'["services.read","staff.manage"]',NULL),(2,1,true,now()-interval '1 day','["services.read"]',NULL),(3,2,true,NULL,'["services.read"]',NULL);
+                ALTER TABLE reseller_profiles ADD COLUMN customer_id bigint;
+                INSERT INTO reseller_profiles VALUES (4,1,true,NULL,'["tickets.read","tickets.reply"]',NULL,12);
+                CREATE TABLE ticket_departments(id bigint,shop_id bigint,title text,sort int,is_active bool,log_chat_id bigint,log_thread_id bigint);
+                INSERT INTO ticket_departments(id,shop_id,title,sort) VALUES(1,1,'Sales',2),(2,1,'Help',1),(3,2,'Child',0);
+                CREATE TABLE canned_replies(id bigint,shop_id bigint,title text,text text,sort int,department_id bigint);
+                INSERT INTO canned_replies VALUES(1,1,'Hi','hello',0,NULL),(2,1,'Sale','price',1,1),(3,2,'Other','x',1,NULL);
+                CREATE TABLE locations(id bigint,shop_id bigint,title text,sort int,flag text,is_active bool);
+                CREATE TABLE categories(id bigint,shop_id bigint,title text,sort int,parent_id bigint,is_active bool);
+                CREATE TABLE plans(id bigint PRIMARY KEY,shop_id bigint,title text,description text,category_id bigint,location_id bigint,panel_id bigint,
+                  price bigint,days int,data_gb int,ip_limit int,audience text,renewable bool,sort int,is_active bool,button_style json,on_hold bool,
+                  panel_options json,username_prefix text,addons json,delivery text,renew_mode text);
+                INSERT INTO plans(id,shop_id,title,sort,delivery) VALUES (1,1,'Stock',2,'stock'),(2,1,'Panel',1,'panel'),(3,2,'Other',1,'stock');
+                CREATE TABLE services(shop_id bigint,plan_id bigint);
+                INSERT INTO services VALUES(1,2),(1,2),(2,2);
+                CREATE TABLE stock_items(shop_id bigint,plan_id bigint,status text,payload_enc text);
+                INSERT INTO stock_items VALUES(1,1,'sold','hidden'),(1,1,'available','hidden'),(2,1,'sold','hidden');
+                CREATE TABLE customers(id bigint,shop_id bigint,username text,first_name text,telegram_id bigint);
+                INSERT INTO customers VALUES(11,1,'owner',NULL,22),(12,1,NULL,'علی',-1),(13,2,'other',NULL,24);
+                CREATE TABLE tickets(id bigint PRIMARY KEY,shop_id bigint,customer_id bigint,status text,subject text,source text,
+                  department_id bigint,priority text,is_complaint bool,assigned_staff_id bigint,
+                  last_customer_at timestamptz,last_staff_at timestamptz,created_at timestamptz,updated_at timestamptz,service_context json,service_id bigint);
+                INSERT INTO tickets(id,shop_id,customer_id,status,priority,last_customer_at,created_at,updated_at)
+                 VALUES (1,1,11,'closed','low',now(),now(),now()),(2,1,12,'open','urgent',now(),now(),now()),(3,2,13,'answered','high',NULL,now(),now());
+                CREATE TABLE ticket_messages(id bigint,ticket_id bigint,author_type text,author_id bigint,text text,attachment_kind text,
+                  is_internal bool,created_at timestamptz,reaction text,attachment_expired bool,attachment_file_id text,attachment_size int);
+                INSERT INTO ticket_messages(id,ticket_id,author_type,text,is_internal,created_at,reaction,attachment_file_id)
+                 VALUES (1,2,'staff','internal note',true,now(),NULL,NULL),
+                 (2,2,'staff','public',false,now()+interval '5 minutes','up','hidden'),
+                 (3,1,'staff','reply',false,now()+interval '9 minutes','down',NULL);
                 CREATE TABLE shops(id bigint, parent_id bigint,own_mode text,title text,bot_username text);
                 INSERT INTO shops VALUES (1,NULL,NULL,'Main',NULL),(2,1,'partner_panels','Child',NULL);
-                CREATE TABLE audit_log(id bigint,shop_id bigint,actor_type text,actor_id bigint,action text,entity text,entity_id bigint,before json,after json,ip text,created_at timestamptz);
+                CREATE TABLE audit_log(id bigserial,shop_id bigint,actor_type text,actor_id bigint,action text,entity text,entity_id bigint,before json,after json CHECK ((after->>'queue') IS DISTINCT FROM 'rollback'),ip text,created_at timestamptz);
                 INSERT INTO audit_log VALUES (1,1,'staff',42,'shop.edit','shop',1,NULL,'{}',NULL,now()),(2,1,'system',42,'job.done','=cell',1,NULL,NULL,NULL,now()),(3,2,'staff',42,'shop.edit','shop',2,NULL,NULL,NULL,now());
-                CREATE TABLE jobs(id bigint,shop_id bigint,queue text,kind text,status text,attempts int,max_attempts int,run_at timestamptz,last_error text,created_at timestamptz,finished_at timestamptz,payload json,claim_token text);
+                ALTER SEQUENCE audit_log_id_seq RESTART WITH 10;
+                CREATE TABLE jobs(id bigint,shop_id bigint,queue text,kind text,status text,attempts int,max_attempts int,run_at timestamptz,last_error text,created_at timestamptz,finished_at timestamptz,payload json,claim_token text,lease_until timestamptz,updated_at timestamptz);
                 INSERT INTO jobs(id,shop_id,status,created_at) VALUES (1,1,'queued',now()),(2,1,'dead',now()),(3,2,'running',now());
+                INSERT INTO jobs(id,shop_id,queue,status) VALUES (4,2,'notify','dead'),(5,2,'notify','failed');
+                UPDATE jobs SET queue='rollback' WHERE id=2;
                 CREATE TABLE shop_settings(shop_id int,key text,value jsonb);
                 INSERT INTO shop_settings VALUES (1,'child_bot_default_features','{"broadcasts":false}'),(2,'child_bot_features','{"card_payments":true}'),(1,'install_app',
                     '{"name":"Shop","revision":"2","icons":{"icon-192.png":"bmV3"}}');
@@ -190,10 +294,11 @@ async def main() -> None:
                 f"""INSERT INTO {schema}.staff(id,shop_id,is_active,session_version,role,reseller_profile_id) VALUES
                ($1::bigint,1,true,1,'owner',NULL),($1+1,1,false,1,'owner',NULL),
                ($1+2,1,true,1,'reseller',1),($1+3,2,true,1,'merchant',NULL),
-               ($1+4,1,true,1,'reseller',2),($1+5,1,true,1,'reseller',3)""",
+               ($1+4,1,true,1,'reseller',2),($1+5,1,true,1,'reseller',3),($1+6,1,true,1,'reseller',4)""",
                 staff,
             )
             probe(root, dsn, redis, 200, staff)
+            probe(root, dsn, redis, 200, staff, writes=True)
             probe(root, dsn, "redis://127.0.0.1:1", 503)
     finally:
         await conn.execute(f"DROP SCHEMA IF EXISTS {schema} CASCADE")
