@@ -75,6 +75,25 @@ def sessions(client: httpx.Client, url: str, staff: int, writes: bool) -> None:
         def admin(route: str, n: int = 0):
             return client.get("/api/admin/" + route, headers={"cookie": "pb_session=" + tokens[n]})
 
+        directory = admin("staff").json()
+        assert directory["items"][0]["id"] == staff
+        assert all("session_version" not in s and s["role"] != "merchant" for s in directory["items"])
+        assert admin("staff", 1).status_code == 403
+        assert admin("settlements", 6).status_code == 403
+        assert admin("reseller-prices?plan_id=7&profile_id=8").json()["items"] == [
+            {"id": 1, "plan_id": 7, "group_id": None, "profile_id": 8, "price": 321}
+        ]
+        assert admin("reseller-prices?group_id=1").json()["items"] == []
+        summary = admin("settlements").json()
+        assert summary["balances"] == [
+            {"provider": "demo", "collected": 100, "settled": 60, "outstanding": 40}
+        ]
+        assert [r["id"] for r in summary["items"]] == [1]
+        assert admin("payments/4/matches").status_code == 404
+        assert admin("payments/1/matches?minutes=0").status_code == 422
+        candidates = admin("payments/1/matches").json()["items"]
+        assert [r["id"] for r in candidates] == [2]
+        assert candidates[0]["created_at"].endswith("Z")
         invalid_page = client.get(
             "/api/admin/tickets?limit=0&offset=-1", headers={**headers, "x-request-id": "test-id-123"}
         )
@@ -264,6 +283,17 @@ async def main() -> None:
                 INSERT INTO services VALUES(1,2),(1,2),(2,2);
                 CREATE TABLE stock_items(shop_id bigint,plan_id bigint,status text,payload_enc text);
                 INSERT INTO stock_items VALUES(1,1,'sold','hidden'),(1,1,'available','hidden'),(2,1,'sold','hidden');
+                ALTER TABLE staff ADD COLUMN telegram_id bigint, ADD COLUMN created_at timestamptz, ADD COLUMN last_login_at timestamptz;
+                CREATE TABLE reseller_prices(id bigint,shop_id bigint,plan_id bigint,profile_id bigint,group_id bigint,price bigint);
+                INSERT INTO reseller_prices VALUES(1,1,7,8,NULL,321),(2,2,7,8,NULL,999);
+                CREATE TABLE ledger_accounts(shop_id bigint,kind text,code text,balance bigint);
+                INSERT INTO ledger_accounts VALUES(1,'gateway','gateway:demo',-40),(2,'gateway','gateway:demo',-900);
+                CREATE TABLE settlements(id bigint,shop_id bigint,provider text,amount bigint,reference text,note text,staff_id bigint,created_at timestamptz);
+                INSERT INTO settlements(id,shop_id,provider,amount) VALUES(1,1,'demo',60),(2,2,'demo',900);
+                CREATE TABLE payments(id bigint,shop_id bigint,customer_id bigint,provider text,status text,amount bigint,currency text,created_at timestamptz,expires_at timestamptz);
+                INSERT INTO payments VALUES(1,1,11,'demo','paid',100,'IRT',now(),NULL),
+                  (2,1,12,'demo','pending',100,'IRT',now(),NULL),(3,1,11,'demo','verifying',100,'IRT',now(),now()-interval '1 hour'),
+                  (4,2,13,'demo','pending',100,'IRT',now(),NULL),(5,1,11,'demo','pending',100,'USD',now(),NULL);
                 CREATE TABLE customers(id bigint,shop_id bigint,username text,first_name text,telegram_id bigint);
                 INSERT INTO customers VALUES(11,1,'owner',NULL,22),(12,1,NULL,'علی',-1),(13,2,'other',NULL,24);
                 CREATE TABLE tickets(id bigint PRIMARY KEY,shop_id bigint,customer_id bigint,status text,subject text,source text,

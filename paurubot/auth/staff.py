@@ -135,7 +135,7 @@ async def reseller_allow_list(session: AsyncSession, staff: Staff) -> list[str] 
     if staff.role != StaffRole.RESELLER or staff.reseller_profile_id is None:
         return None
     profile = await session.get(ResellerProfile, staff.reseller_profile_id)
-    if profile is None or not profile.is_current:
+    if profile is None or profile.shop_id != staff.shop_id or not profile.is_current:
         return []
     rights = list(profile.permissions or [])
     if "resellers.bot" not in rights and profile.parent_id is None:

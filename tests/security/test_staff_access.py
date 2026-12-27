@@ -126,3 +126,19 @@ async def test_metrics_endpoint_is_private(env) -> None:  # type: ignore[no-unty
     # Behind Caddy with TRUST_PROXY_HOPS=0 the peer is the proxy's private address: still refused.
     relayed = await env["client"].get("/metrics", headers={"x-forwarded-for": "203.0.113.9"})
     assert relayed.status_code == 403
+
+
+async def test_reseller_permissions_stay_in_home_shop(session):  # type: ignore[no-untyped-def]
+    from paurubot.auth.staff import reseller_allow_list
+    from paurubot.db.models import ResellerProfile, Staff
+
+    home = await factories.shop(session, "Home")
+    other = await factories.shop(session, "Other")
+    customer = await factories.customer(session, other)
+    profile = ResellerProfile(shop_id=other.id, customer_id=customer.id, permissions=["services.read"])
+    session.add(profile)
+    await session.flush()
+    staff = Staff(shop_id=home.id, role=StaffRole.RESELLER, reseller_profile_id=profile.id)
+    assert await reseller_allow_list(session, staff) == []
+    staff.shop_id = other.id
+    assert await reseller_allow_list(session, staff) == ["services.read"]

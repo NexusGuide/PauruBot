@@ -7,6 +7,7 @@ fn row(record: &mut Value) {
         "updated_at",
         "last_customer_at",
         "last_staff_at",
+        "last_login_at",
         "run_at",
         "finished_at",
     ] {

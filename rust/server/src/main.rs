@@ -3,6 +3,7 @@
 mod admin;
 mod catalog;
 mod correlation;
+mod directory;
 mod domains;
 mod frontend;
 mod job_actions;
@@ -161,6 +162,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .merge(mutations)
         .merge(tickets::routes())
         .merge(catalog::routes())
+        .merge(directory::routes())
         .route("/healthz", get(health))
         .route("/api/auth/sessions", get(sessions::sessions))
         .route("/api/auth/me", get(sessions::me))

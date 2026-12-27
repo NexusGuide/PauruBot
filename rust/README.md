@@ -57,11 +57,13 @@ On dev, the native bridge validates and merges journal lines, calculates balance
 
 The development listener accepts existing browser sessions on `GET /api/auth/me`, `GET /api/auth/sessions` and `POST /api/auth/logout`. It reads staff state from PostgreSQL and validates the Redis session version and shop. The profile endpoint handles acting shops, reseller grants, profile expiry and child feature overrides. The sessions endpoint omits stale and foreign rows without pruning the Redis index. Logout requires a matching CSRF header and removes the current Redis session and index membership. Use isolated development Redis and PostgreSQL services.
 
-Login, bearer authentication, switching shops and revoking other sessions still use Python. The standalone responses do not yet include the application-wide correlation ID. The native permission matrix is checked against the existing matrix by the parity script and against docs/AUTHZ.md in the dev security suite.
+Login, bearer authentication, switching shops and revoking other sessions still use Python. The listener returns X-Request-ID and includes the same correlation ID in session and validation errors. The native permission matrix is checked against the existing matrix by the parity script and against docs/AUTHZ.md in the dev security suite.
 
 ## Admin reports
 
 The loopback server implements browser-authenticated reads for `GET /api/admin/jobs`, `GET /api/admin/audit` and `GET /api/admin/audit.csv`. It checks permissions and reads the effective shop’s rows within the same repeatable-read transaction. An invalid acting-shop selection fails closed. Job payloads and claim tokens are excluded. The audit export returns at most 5,000 rows with a UTF-8 BOM and spreadsheet formula protection. The action filter matches a literal prefix. Timestamps use UTC. Bearer requests and production routing remain on the existing service.
+
+The same listener supports GET requests under `/api/admin` for `staff`, `reseller-prices`, `settlements` and `payments/{payment_id}/matches`. Staff output excludes credentials. Settlement reports use the gateway ledger for outstanding balances and show up to 50 recent records. Matching considers up to 20 other pending or verifying payments with the same amount and currency, excluding expired records. These reports do not approve receipts or move money.
 
 ## Development job operations
 

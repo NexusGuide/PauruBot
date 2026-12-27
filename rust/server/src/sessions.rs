@@ -26,6 +26,7 @@ struct Session {
 }
 #[derive(Clone, Copy)]
 pub(crate) enum Action<'a> {
+    Directory(super::directory::Request),
     Report(super::admin::Report<'a>),
     Tickets(super::tickets::Request<'a>),
     Listing(super::catalog::Listing),
@@ -126,7 +127,11 @@ async fn read(app: &App, headers: &HeaderMap, action: Action<'_>) -> Result<Valu
     }
     if matches!(
         action,
-        Action::Profile | Action::Listing(_) | Action::Report(_) | Action::Tickets(_)
+        Action::Profile
+            | Action::Directory(_)
+            | Action::Listing(_)
+            | Action::Report(_)
+            | Action::Tickets(_)
     ) {
         return identity(app, data, action).await;
     }
@@ -319,6 +324,17 @@ async fn identity(app: &App, data: Session, action: Action<'_>) -> Result<Value,
             features.insert(spec.key.clone(), json!(enabled));
         }
         result["child_features"] = Value::Object(features);
+    }
+    if let Action::Directory(request) = action {
+        if data.acting_shop_id.is_some_and(|target| target != shop)
+            || role == "reseller"
+            || !grants.contains(&request.permission())
+        {
+            return Err(Failure::Forbidden);
+        }
+        let payload = request.fetch(&mut tx, shop).await?;
+        tx.commit().await?;
+        return Ok(payload);
     }
     if let Action::Listing(listing) = action {
         if data.acting_shop_id.is_some_and(|target| target != shop)
