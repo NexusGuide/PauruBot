@@ -66,6 +66,9 @@ class Service(Base, UpdatedMixin):
     deleted_at: Mapped[datetime | None] = mapped_column()
     delete_reason: Mapped[str | None] = mapped_column(String(255))
     # Why the bot disabled it ("ban", "reseller"), so the matching unban re-enables only those (SVC-06).
+    pause_state: Mapped[dict[str, Any] | None] = mapped_column(JSON(none_as_null=True))
+    emergency_review: Mapped[dict[str, Any] | None] = mapped_column(JSON(none_as_null=True))
+    group_hold: Mapped[dict[str, Any] | None] = mapped_column(JSON(none_as_null=True))
     disabled_reason: Mapped[str | None] = mapped_column(String(32))
     staff_note: Mapped[str | None] = mapped_column(String(255))  # seen by staff only
     # Opaque token of the shop-branded subscription link /s/<token> (SVC-08).
@@ -107,6 +110,18 @@ class Service(Base, UpdatedMixin):
             # Unknown history counts from now: later, never earlier, than the real moment.
             self.limited_at = utcnow()
         return value
+
+    @property
+    def volume_muted(self) -> bool:
+        return bool(self.customer_id and (self.alerts_sent or {}).get("_volume_muted_by") == self.customer_id)
+
+    def set_volume_muted(self, muted: bool) -> None:
+        alerts = dict(self.alerts_sent or {})
+        if muted:
+            alerts["_volume_muted_by"] = self.customer_id
+        else:
+            alerts.pop("_volume_muted_by", None)
+        self.alerts_sent = alerts
 
     @property
     def remaining_bytes(self) -> int | None:

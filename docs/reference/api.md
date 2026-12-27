@@ -26,14 +26,19 @@ Every route the server answers, with who may call it. Staff routes accept the ad
 | GET | `/api/admin/backups/{name}` | `backups.manage` | Download backup |
 | GET | `/api/admin/backups` | `backups.manage` | List backups |
 | POST | `/api/admin/backups` | `backups.manage` | Start backup |
+| DELETE | `/api/admin/broadcast-button-sets/{set_id}` | `broadcast.send` | Remove button set |
+| GET | `/api/admin/broadcast-button-sets` | `broadcast.send` | Button sets |
+| POST | `/api/admin/broadcast-button-sets` | `broadcast.send` | Add button set |
 | GET | `/api/admin/broadcasts/audience` | `broadcast.send` | Audience size |
 | POST | `/api/admin/broadcasts/clear` | `broadcast.send` | Remove every finished broadcast from the history; running and paused ones stay. |
 | GET | `/api/admin/broadcasts/targeted/audience` | `broadcast.send` | Targeted audience size |
 | POST | `/api/admin/broadcasts/targeted` | `broadcast.send` | Create targeted broadcast |
 | POST | `/api/admin/broadcasts/test` | `broadcast.send` | Send test broadcast |
 | POST | `/api/admin/broadcasts/{broadcast_id}/cancel` | `broadcast.send` | Cancel broadcast |
+| GET | `/api/admin/broadcasts/{broadcast_id}/failures` | `broadcast.send` | Broadcast failures |
 | POST | `/api/admin/broadcasts/{broadcast_id}/pause` | `broadcast.send` | Pause broadcast |
 | POST | `/api/admin/broadcasts/{broadcast_id}/resume` | `broadcast.send` | Resume broadcast |
+| POST | `/api/admin/broadcasts/{broadcast_id}/retry` | `broadcast.send` | Retry broadcast |
 | DELETE | `/api/admin/broadcasts/{broadcast_id}` | `broadcast.send` | Delete broadcast |
 | GET | `/api/admin/broadcasts` | `broadcast.send` | List broadcasts |
 | POST | `/api/admin/broadcasts` | `broadcast.send` | Create broadcast |
@@ -157,6 +162,8 @@ Every route the server answers, with who may call it. Staff routes accept the ad
 | POST | `/api/admin/inbox/dismiss` | `dashboard.view` | Dismiss |
 | POST | `/api/admin/inbox/reset` | `dashboard.view` | Bring back every inbox item this staff member dismissed. |
 | GET | `/api/admin/inbox` | `dashboard.view` | Inbox |
+| GET | `/api/admin/install-brand/{target}` | `settings.write` | Current |
+| POST | `/api/admin/install-brand/{target}` | `settings.write` | Update |
 | POST | `/api/admin/jobs/clear-dead` | `settings.write` | Clear dead jobs |
 | POST | `/api/admin/jobs/retry-dead` | `settings.write` | Put every dead job of this shop (optionally one queue) back in line (JOB-05). |
 | POST | `/api/admin/jobs/{job_id}/cancel` | `settings.write` | Cancel job |
@@ -251,8 +258,10 @@ Every route the server answers, with who may call it. Staff routes accept the ad
 | PATCH | `/api/admin/partner-bots/{shop_id}` | `resellers.manage` | Update partner |
 | GET | `/api/admin/partner-bots` | `resellers.manage` | List partner bots |
 | POST | `/api/admin/partner-bots` | `resellers.manage` | Create partner |
+| POST | `/api/admin/payments/batch/old-receipts` | `payments.review` | Old receipts |
 | POST | `/api/admin/payments/{payment_id}/approve` | `payments.review` | Approve |
 | POST | `/api/admin/payments/{payment_id}/confirm-void` | `payments.refund` | Step one of a void (REF-01): type the amount to confirm, like a large refund. |
+| GET | `/api/admin/payments/{payment_id}/matches` | `payments.read` | Payment matches |
 | GET | `/api/admin/payments/{payment_id}/receipt` | `payments.read` | Receipt image |
 | POST | `/api/admin/payments/{payment_id}/reject` | `payments.review` | Reject |
 | POST | `/api/admin/payments/{payment_id}/tonpay-reconcile` | `payments.review` | Reconcile |
@@ -305,6 +314,7 @@ Every route the server answers, with who may call it. Staff routes accept the ad
 | POST | `/api/admin/services` | `services.create` | Free service created by staff (CAT-06); goes through the normal provisioning queue. |
 | GET | `/api/admin/settings/export` | `settings.write` | The shop's settings and edited bot texts as one file, without any secret. |
 | POST | `/api/admin/settings/import` | `settings.write` | Apply a settings file: the same checks as saving each setting; secrets and unknown keys are |
+| POST | `/api/admin/settings/undo-appearance` | `settings.write` | Undo appearance |
 | GET | `/api/admin/settings` | `settings.read` | Read settings |
 | PUT | `/api/admin/settings` | `settings.write` | Write settings |
 | GET | `/api/admin/settlements` | `reports.read` | Settlements view |
@@ -340,6 +350,7 @@ Every route the server answers, with who may call it. Staff routes accept the ad
 | POST | `/api/admin/tickets/{ticket_id}/note` | `tickets.reply` | Add ticket note |
 | POST | `/api/admin/tickets/{ticket_id}/reopen` | `tickets.reply` | Reopen ticket |
 | POST | `/api/admin/tickets/{ticket_id}/reply` | `tickets.reply` | Reply |
+| POST | `/api/admin/tickets/{ticket_id}/resolve` | `tickets.reply` | Resolve ticket |
 | GET | `/api/admin/tickets/{ticket_id}` | `tickets.read` | Ticket detail |
 | PATCH | `/api/admin/tickets/{ticket_id}` | `tickets.reply` | Update ticket |
 | GET | `/api/admin/tickets` | `tickets.read` | List tickets |
@@ -504,6 +515,7 @@ Every route the server answers, with who may call it. Staff routes accept the ad
 | POST | `/api/webapp/services/{service_id}/rename` | Mini App initData | Service rename |
 | POST | `/api/webapp/services/{service_id}/revoke` | Mini App initData | Service revoke |
 | GET | `/api/webapp/services/{service_id}/usage` | Mini App initData | Service usage |
+| POST | `/api/webapp/services/{service_id}/volume-alert` | Mini App initData | Volume alert |
 | GET | `/api/webapp/services/{service_id}` | Mini App initData | Service detail |
 | GET | `/api/webapp/services` | Mini App initData | Services |
 | GET | `/api/webapp/staff/dashboard` | Mini App initData | Dashboard |
@@ -537,7 +549,9 @@ Every route the server answers, with who may call it. Staff routes accept the ad
 | GET | `/api/webapp/wallet/transfer-policy` | Mini App initData | Policy |
 | POST | `/api/webapp/wallet/transfers/confirm` | Mini App initData | Confirm |
 | POST | `/api/webapp/wallet/transfers/quote` | Mini App initData | Quote |
+| POST | `/api/webapp/wheel/claim` | Mini App initData | Wheel claim |
 | POST | `/api/webapp/wheel/spin` | Mini App initData | Wheel spin |
+| GET | `/api/webapp/wheel/targets` | Mini App initData | Wheel targets |
 | GET | `/api/webapp/wheel` | Mini App initData | Wheel info |
 
 ## `/api/webhooks`

@@ -378,3 +378,22 @@ async def test_a_trial_order_uses_the_panel_trial_limits(session) -> None:  # ty
     assert order.params["days"] == 4
     assert order.params["mb"] == 700
     assert "hours" not in order.params
+
+
+async def test_owner_trials_toggle(session, monkeypatch):
+    from paurubot.config import get_settings
+
+    shop = await factories.shop(session)
+    panel = await factories.panel(session, shop, trial_daily_quota=1)
+    c = await factories.customer(session, shop)
+    other = await factories.customer(session, shop)
+    monkeypatch.setattr(get_settings(), "owner_telegram_ids", [c.telegram_id])
+    await shop_settings.set_many(session, shop.id, {"trial_panel_ids": [panel.id], "trial_daily_quota": 1})
+    await trials.request(session, c, panel_id=panel.id)
+    assert await trials.eligibility(session, c) is not None
+    await shop_settings.set_many(session, shop.id, {"trial_owner_unlimited": True})
+    assert not await trials.has_used_current(session, c)
+    assert await trials.eligibility(session, other) == "trial_quota_reached"
+    await trials.request(session, c, panel_id=panel.id)
+    await shop_settings.set_many(session, shop.id, {"trial_owner_unlimited": False})
+    assert await trials.eligibility(session, c) is not None

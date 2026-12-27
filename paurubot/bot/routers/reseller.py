@@ -50,6 +50,21 @@ async def hub_text(session: AsyncSession, customer: Customer, profile: ResellerP
         lines.append(t("reseller_billing_usage", price=money(profile.gb_price)))
     elif profile.billing_mode == "hourly":
         lines.append(t("reseller_billing_hourly", price=money(profile.hourly_price)))
+    if profile.credit_limit and profile.is_metered:
+        from datetime import timedelta
+
+        from paurubot.core import credit_month
+
+        for statement in await credit_month.recent(session, profile):
+            lines.append(
+                t(
+                    "credit_line_month",
+                    month=(statement.cutoff - timedelta(days=1)).strftime("%Y-%m"),
+                    amount=money(statement.amount),
+                    remaining=money(statement.remaining),
+                    due=statement.due.strftime("%Y-%m-%d"),
+                )
+            )
     if profile.billing_debt:
         lines.append(t("reseller_debt_line", debt=money(profile.billing_debt)))
     if profile.suspended_at is not None:

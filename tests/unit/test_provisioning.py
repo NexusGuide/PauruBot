@@ -278,3 +278,106 @@ async def test_marzneshin_driver_details(session, fakes) -> None:  # type: ignor
     users, total = await driver.list_users(0, 100)
     assert total == 1 and users[0].username == "held_1"
     assert await driver.get_user(PanelRef("missing")) is None
+
+
+@pytest.mark.parametrize("kind", [PanelKind.MARZBAN, PanelKind.PASARGUARD])
+async def test_auto_emergency(session, fakes, kind):
+    from paurubot.core import settings
+    from paurubot.db.base import utcnow
+    from paurubot.db.models import Order
+
+    shop, panel, plan, cust, _ = await _setup(session, fakes, kind)
+    await settings.set_many(
+        session,
+        shop.id,
+        {
+            "emergency_enabled": True,
+            "emergency_auto": True,
+            "emergency_hours": 3,
+            "emergency_gb": 2,
+            "emergency_daily": 1,
+        },
+    )
+    original = await _buy(session, cust, OrderKind.PURCHASE, plan=plan)
+    await drain(session, "provision")
+    await session.refresh(original)
+    service = await session.get(Service, original.service_id)
+    service.status = ServiceStatus.LIMITED
+    await sync.evaluate_alerts(session, service, ServiceStatus.ACTIVE)
+    await session.commit()
+    assert await drain(session, "provision") == 1
+    pack = await session.scalar(select(Order).where(Order.shop_id == shop.id, Order.source == "emergency"))
+    assert pack and pack.status == OrderStatus.COMPLETED and pack.service_id != original.service_id
+    result = await session.get(Service, pack.service_id)
+    assert result.data_limit == 2 * GB
+    assert abs((result.expire_at - utcnow()).total_seconds() - 10800) < 60
+
+
+@pytest.mark.parametrize("kind", ["days", "volume", "service"])
+async def test_wheel_panel_delivery(session, fakes, kind):
+    from paurubot.core import growth, wheel_delivery
+    from paurubot.db.models import Order, WheelSpin
+
+    shop, panel, plan, cust, _ = await _setup(session, fakes)
+    original = await _buy(session, cust, OrderKind.PURCHASE, plan=plan)
+    await drain(session, "provision")
+    await session.refresh(original)
+    service = await session.get(Service, original.service_id)
+    expiry = service.expire_at
+    result = await growth.spin(
+        session,
+        cust,
+        {
+            "wheel_enabled": True,
+            "wheel_service_panel": panel.id,
+            "wheel_service_days": 7,
+            "wheel_prizes": [
+                {"kind": kind, "label": "win", "weight": 1, "value": 2},
+                {"kind": "nothing", "label": "-", "weight": 0},
+            ],
+        },
+    )
+    if kind != "service":
+        assert await wheel_delivery.claim(session, cust, result.spin_id, service.id)
+    await session.commit()
+    assert await drain(session, "provision") == 1
+    win = await session.get(WheelSpin, result.spin_id)
+    order = await session.get(Order, win.delivery["order_id"], populate_existing=True)
+    assert order.status == OrderStatus.COMPLETED
+    delivered = await session.get(Service, order.service_id, populate_existing=True)
+    if kind == "service":
+        assert delivered.id != service.id and delivered.data_limit == 2 * GB
+    elif kind == "volume":
+        assert delivered.data_limit == 52 * GB
+    else:
+        assert delivered.expire_at - expiry == timedelta(days=2)
+
+
+async def test_personal_staff_service(session, fakes, monkeypatch):
+    from unittest.mock import AsyncMock
+
+    from paurubot.bot.context import StaffIdentity
+    from paurubot.bot.routers import staff_self
+    from paurubot.core import settings
+    from paurubot.db.models import StaffRole
+    from paurubot.ledger.accounts import wallet_balance
+
+    shop, panel, plan, c, _ = await _setup(session, fakes)
+    staff = StaffIdentity(StaffRole.ADMIN, None, frozenset({"services.write", "wallet.adjust"}))
+    monkeypatch.setattr(staff_self, "resolve_staff", AsyncMock(return_value=staff))
+    args = session, shop, c, c.telegram_id, plan.id
+    assert not await staff_self.issue(*args)
+    await settings.set_many(session, shop.id, {"staff_self_enabled": True})
+    assert not await staff_self.issue(session, shop, c, c.telegram_id + 1, plan.id)
+    before = await wallet_balance(session, shop.id, c.id)
+    await settings.set_many(session, shop.id, {"staff_self_plans": [plan.id + 1]})
+    assert not await staff_self.issue(*args)
+    await settings.set_many(session, shop.id, {"staff_self_plans": [plan.id]})
+    order = await staff_self.issue(*args)
+    assert order and order.amount == 0 and order.customer_id == c.id
+    assert not await staff_self.issue(*args)
+    await session.commit()
+    assert await drain(session, "provision") == 1
+    await session.refresh(order)
+    assert order.status == OrderStatus.COMPLETED and order.service_id
+    assert before == await wallet_balance(session, shop.id, c.id)

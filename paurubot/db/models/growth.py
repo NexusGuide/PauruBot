@@ -18,10 +18,12 @@ class WheelSpin(Base, TimestampMixin):
     id: Mapped[int] = mapped_column(primary_key=True)
     shop_id: Mapped[int] = mapped_column(ForeignKey("shops.id", ondelete="CASCADE"), index=True)
     customer_id: Mapped[int] = mapped_column(ForeignKey("customers.id", ondelete="CASCADE"))
+    bonus: Mapped[bool] = mapped_column(default=False, server_default="false")
     label: Mapped[str] = mapped_column(String(64))
     kind: Mapped[str] = mapped_column(String(16))
     value: Mapped[int] = mapped_column(default=0)
     code: Mapped[str | None] = mapped_column(String(32))
+    delivery: Mapped[dict[str, Any] | None] = mapped_column(JSON(none_as_null=True))
 
 
 class Lottery(Base, TimestampMixin):
@@ -72,3 +74,18 @@ class BusinessConnection(Base, TimestampMixin):
     enabled: Mapped[bool] = mapped_column(default=True)
     can_reply: Mapped[bool] = mapped_column(default=False)
     replies: Mapped[int] = mapped_column(Integer, default=0)
+
+
+class ClubEntry(Base, TimestampMixin):
+    __tablename__ = "club_entries"
+    __table_args__ = (
+        UniqueConstraint("shop_id", "customer_id", "event"),
+        Index("ix_club_history", "shop_id", "customer_id", "id"),
+    )
+    id: Mapped[int] = mapped_column(primary_key=True)
+    shop_id: Mapped[int] = mapped_column(ForeignKey("shops.id", ondelete="CASCADE"))
+    customer_id: Mapped[int] = mapped_column(ForeignKey("customers.id", ondelete="CASCADE"))
+    delta: Mapped[int] = mapped_column()
+    balance: Mapped[int] = mapped_column()
+    event: Mapped[str] = mapped_column(String(128))
+    reason: Mapped[str] = mapped_column(String(180))

@@ -259,13 +259,17 @@ def main_menu(
     rows = _build_rows(layout)
     if not rows:
         rows = _build_rows(DEFAULT_LAYOUT)
+    if cfg.get("menu_restart_row") or cfg.get("keyboard_restart"):
+        rows.append([KeyboardButton(text="/start")])
     if is_staff:
         rows.append([styled(t("btn_admin"), styles.get("admin"))])
     if not rows:
         return ReplyKeyboardRemove()
-    # Not persistent: the phone's back button and the keyboard icon must be able to fold it away,
-    # or it covers half the chat on small screens and nothing can close it.
-    return ReplyKeyboardMarkup(keyboard=rows, resize_keyboard=True)
+    return ReplyKeyboardMarkup(
+        keyboard=rows,
+        resize_keyboard=True,
+        is_persistent=bool(cfg.get("menu_persistent") or cfg.get("keyboard_persistent")),
+    )
 
 
 def validate_help(value: Any) -> list[dict[str, str]]:

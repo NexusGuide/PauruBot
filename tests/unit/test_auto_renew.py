@@ -264,3 +264,60 @@ async def test_due_cursor_reaches_later_due_services(session, monkeypatch) -> No
     assert first == [rows[0].id, rows[1].id]
     assert second == [rows[2].id, rows[3].id]
     assert await auto_renew.due(session, after_id=second[-1], through_id=rows[-1].id) == []
+
+
+async def test_custom_early_renewal(session) -> None:  # type: ignore[no-untyped-def]
+    from paurubot.core import settings
+
+    shop, person, plan, service = await _setup(session, balance=250_000, used=0)
+    now = utcnow()
+    service.expire_at = now + timedelta(hours=72)
+    plan.renew_mode = "restart_reset"
+    await session.flush()
+    assert service.id not in await auto_renew.due(session, now=now)
+    await settings.set_many(session, shop.id, {"auto_renew_lead_hours": 72})
+    assert service.id in await auto_renew.due(session, now=now)
+    assert await auto_renew.run_service(session, service.id, now=now) == "idle"
+    assert await wallet_balance(session, shop.id, person.id) == 250_000
+    plan.renew_mode = "extend_carry"
+    await session.flush()
+    assert await auto_renew.run_service(session, service.id, now=now) == "placed"
+
+
+async def test_short_notice_rounds_up(session, fake_bot) -> None:  # type: ignore[no-untyped-def]
+    from paurubot.bot.callbacks import Wallet
+
+    _, _, _, service = await _setup(session, balance=30_001)
+    assert await auto_renew.run_service(session, service.id) == "short"
+    job = SimpleNamespace(
+        payload={"service_id": service.id, "reason": auto_renew.SHORT, "required": 100_000},
+        kind="auto_renew_notice",
+    )
+    await handlers.auto_renew_notice(session, job)  # type: ignore[arg-type]
+    sent = fake_bot.last(SendMessage)
+    assert sent.reply_markup
+    assert (
+        sent.reply_markup.inline_keyboard[-1][0].callback_data
+        == Wallet(action="amount", amount=70_000).pack()
+    )
+
+
+async def test_short_reminders(session) -> None:  # type: ignore[no-untyped-def]
+    from paurubot.core import settings
+
+    shop, cust, _, service = await _setup(session, balance=30000)
+    with pytest.raises(settings.SettingError):
+        await settings.set_many(session, shop.id, {"short_last_hours": 169})
+    await settings.set_many(session, shop.id, {"short_first_hours": 2, "short_last_hours": 168})
+    assert await auto_renew.run_service(session, service.id) == "short"
+    for hours, count in [(1, 1), (2, 2), (2, 2), (168, 3), (169, 3)]:
+        service.auto_renew = {
+            **service.auto_renew,
+            "short_since": (utcnow() - timedelta(hours=hours)).isoformat(),
+        }
+        await session.flush()
+        await auto_renew.run_service(session, service.id)
+        assert await _notices(session, service.id) == count
+    await wallet.reward(session, shop.id, cust.id, 100000, key=f"fund-{cust.id}")
+    assert await auto_renew.run_service(session, service.id) == "placed"
+    assert "short_since" not in service.auto_renew

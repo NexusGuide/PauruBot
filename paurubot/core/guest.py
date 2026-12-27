@@ -195,9 +195,13 @@ async def claim(session: AsyncSession, token: str, customer: Customer) -> int:
     )
     if not claimed.rowcount:  # type: ignore[attr-defined]
         raise GuestError("guest_claim_invalid")
-    moved = await session.execute(
-        update(Service).where(Service.customer_id == guest.id).values(customer_id=customer.id)
+    moved = list(
+        await session.scalars(select(Service).where(Service.customer_id == guest.id).with_for_update())
     )
+    for service in moved:
+        service.set_volume_muted(False)
+        service.customer_id = customer.id
+    await session.flush()
     accounts = await session.execute(
         update(PanelAccount).where(PanelAccount.customer_id == guest.id).values(customer_id=customer.id)
     )
@@ -231,7 +235,7 @@ async def claim(session: AsyncSession, token: str, customer: Customer) -> int:
     cfg = await shop_settings.load(session, customer.shop_id)
     await growth.refresh_tier(session, customer, cfg)
     return (
-        int(getattr(moved, "rowcount", 0) or 0)
+        len(moved)
         + int(getattr(accounts, "rowcount", 0) or 0)
         + int(getattr(stock_moved, "rowcount", 0) or 0)
     )

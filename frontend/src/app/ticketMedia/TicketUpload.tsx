@@ -3,7 +3,7 @@ import { useApp } from "../state";
 import { initData } from "../telegram";
 import { fileMime, validFile } from "./model";
 
-export function TicketUpload({ id, disabled, onSaved, onBusy }: { id: number; disabled: boolean; onSaved: () => void; onBusy: (busy: boolean) => void }) {
+export function TicketUpload({ id, maxMb, disabled, onSaved, onBusy }: { id: number; maxMb: number; disabled: boolean; onSaved: () => void; onBusy: (busy: boolean) => void }) {
   const { t } = useApp();
   const [draft, setDraft] = useState<{ file: File; key: string } | null>(null);
   const [progress, setProgress] = useState<number | null>(null), [error, setError] = useState("");
@@ -12,6 +12,7 @@ export function TicketUpload({ id, disabled, onSaved, onBusy }: { id: number; di
   useEffect(() => { live.current = true; return () => { live.current = false; const current = xhr.current; xhr.current = null; current?.abort(); }; }, []);
   const send = () => {
     if (!draft || disabled || xhr.current) return;
+    if (draft.file.size > maxMb * 1024 ** 2) { setError(t("err_ticket_file_too_large")); return; }
     const current = new XMLHttpRequest(); xhr.current = current;
     setError(""); setProgress(0); onBusy(true);
     current.open("POST", `/api/webapp/tickets/${id}/attachments`);
@@ -30,17 +31,28 @@ export function TicketUpload({ id, disabled, onSaved, onBusy }: { id: number; di
       let confirmed = false;
       let reason = "tickets_file_uncertain";
       try { const body = JSON.parse(current.responseText); confirmed = current.status === 200 && body.ticket?.id === id && Number.isSafeInteger(body.message_id);
-        if (current.status >= 400 && current.status < 500) reason = body.error === "ticket_file_quota" ? "tickets_file_quota" : body.error === "ticket_request_conflict" ? "tickets_file_conflict" : "tickets_file_rejected"; } catch { /* unknown response: keep replay key */ }
+        if (current.status >= 400 && current.status < 500) {
+          switch (body.error) {
+            case "ticket_file_quota": reason = "tickets_file_quota"; break;
+            case "ticket_request_conflict": reason = "tickets_file_conflict"; break;
+            case "ticket_files_disabled":
+            case "ticket_rate_limited":
+            case "ticket_closed":
+            case "ticket_file_too_large": reason = "err_" + body.error; break;
+            default: reason = "tickets_file_rejected";
+          }
+        } } catch { /* unknown response: keep replay key */ }
       finish(confirmed, reason);
     };
     current.onerror = current.ontimeout = current.onabort = () => finish(false);
     current.send(draft.file);
   };
   return <section className="app-card p-4" aria-label={t("tickets_file")}>
-    <p className="app-hint text-sm">{t("tickets_file_hint")}</p>
+    <p className="app-hint text-sm">{t("tickets_file_hint", { max: maxMb })}</p>
     <input aria-label={t("tickets_file")} type="file" accept="image/png,image/jpeg,text/plain,.txt,.log" disabled={disabled || progress !== null || !!draft} onChange={e => {
       const file = e.target.files?.[0]; e.target.value = "";
       if (!file) return;
+      if (file.size > maxMb * 1024 ** 2) { setError(t("err_ticket_file_too_large")); return; }
       if (!validFile(file)) { setError(t("tickets_file_invalid")); return; }
       setDraft({ file, key: crypto.randomUUID() }); setError("");
     }} />

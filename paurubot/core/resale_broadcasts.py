@@ -18,6 +18,7 @@ async def sent_today(session: AsyncSession, shop_id: int) -> int:
         await session.scalar(
             select(func.count(Broadcast.id)).where(
                 Broadcast.shop_id == shop_id,
+                Broadcast.audience["retry_of"].as_integer().is_(None),
                 Broadcast.created_at >= start,
                 Broadcast.created_at < end,
                 Broadcast.status != JobStatus.CANCELED,

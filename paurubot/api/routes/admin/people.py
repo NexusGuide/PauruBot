@@ -1114,8 +1114,16 @@ async def reply(
                 shop_id=ctx.shop_id,
             )
         else:
-            await tickets.add_message(db, ticket, author_type="staff", author_id=ctx.staff.id, text=body.text)
-            await queue.enqueue(db, "notify", "ticket_reply", {"ticket_id": ticket.id}, shop_id=ctx.shop_id)
+            message = await tickets.add_message(
+                db, ticket, author_type="staff", author_id=ctx.staff.id, text=body.text
+            )
+            await queue.enqueue(
+                db,
+                "notify",
+                "ticket_reply",
+                {"ticket_id": ticket.id, "message_id": message.id},
+                shop_id=ctx.shop_id,
+            )
     except tickets.TicketError as exc:
         raise HTTPException(status_code=409, detail=exc.key) from exc
     return {"ok": True}
@@ -1258,6 +1266,25 @@ async def _staff_ticket(db: DB, ticket_id: int, ctx: StaffContext) -> Ticket:
     if await reseller_customer_id(db, ctx) is not None:
         raise HTTPException(status_code=404, detail="not_found")
     return await _ticket(db, ticket_id, ctx)
+
+
+class TicketDecisionBody(BaseModel):
+    duplicate_of: int | None = Field(None, gt=0, lt=2**63, strict=True)
+    reason: str | None = Field(None, max_length=1000)
+
+
+@router.post("/tickets/{ticket_id}/resolve")
+async def resolve_ticket(ticket_id: int, body: TicketDecisionBody, ctx: Replier, db: DB) -> dict[str, bool]:
+    from paurubot.core.ticket_decisions import resolve
+
+    await _staff_ticket(db, ticket_id, ctx)
+    try:
+        await resolve(
+            db, ctx.shop_id, ticket_id, ctx.actor, duplicate_of=body.duplicate_of, reason=body.reason
+        )
+    except tickets.TicketError as exc:
+        raise HTTPException(status_code=409, detail=exc.key) from exc
+    return {"ok": True}
 
 
 class TicketUpdateBody(BaseModel):

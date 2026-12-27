@@ -151,6 +151,8 @@ class ContextMiddleware(BaseMiddleware):
             data["shop"] = shop
             cfg = await shop_settings.load(session, shop.id)
             data["cfg"] = cfg
+            session.info["section_banners"] = {}
+            session.info["clean_section_banners"] = bool(cfg.get("menu_cleanup"))
             update = event if isinstance(event, Update) else data.get("event_update")
             business = update is not None and any(
                 getattr(update, name, None) is not None
@@ -161,7 +163,11 @@ class ContextMiddleware(BaseMiddleware):
                     "deleted_business_messages",
                 )
             )
-            if tg_user is None or tg_user.is_bot or business:
+            channel_event = update is not None and any(
+                getattr(update, k, None) is not None
+                for k in ("channel_post", "chat_member", "my_chat_member")
+            )
+            if tg_user is None or tg_user.is_bot or business or channel_event:
                 # Business updates come from people writing to the owner's own account: they are not
                 # bot customers, so nothing is created for them (BOT-07).
                 data["t"] = await texts_for(session, shop.id, shop.default_locale)
@@ -200,6 +206,10 @@ class ContextMiddleware(BaseMiddleware):
                 except Exception:
                     log.debug("could not cache pending start for customer %s", customer.id)
             staff = await resolve_staff(session, shop.id, tg_user.id)
+            if cfg.get("ticket_live_seconds") and not financial_update:
+                from paurubot.bot.ticket_live import leave
+
+                await leave(shop.id, tg_user.id)
             from paurubot.core import trials
             from paurubot.ledger.accounts import wallet_balance
 
@@ -224,12 +234,22 @@ class ContextMiddleware(BaseMiddleware):
                     "ref_code": f"ref_{customer.telegram_id}",
                 },
             )
+            texts.location_settings = {
+                k: cfg[k] for k in ("location_show_prefix", "location_prefixes") if k in cfg
+            }
             data.update(
                 customer=customer,
                 is_new_customer=created,
                 staff=staff,
                 t=texts,
                 trial_used=trial_used,
+            )
+            from paurubot.core import admission
+
+            review = (
+                admission.gate(customer, created, bool(cfg.get("admission_enabled")))
+                if staff is None
+                else None
             )
             if staff is None and not financial_update:
                 if customer.is_banned:
@@ -238,6 +258,10 @@ class ContextMiddleware(BaseMiddleware):
                     return None
                 if not cfg["bot_enabled"]:
                     await _notify(event, texts("maintenance"))
+                    await session.commit()
+                    return None
+                if review:
+                    await _notify(event, texts(review))
                     await session.commit()
                     return None
             started = time.monotonic()

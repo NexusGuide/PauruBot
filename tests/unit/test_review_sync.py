@@ -101,3 +101,30 @@ def test_label_prefers_display_name() -> None:
     assert review_sync.label(SimpleNamespace(id=4, display_name="Sara", username="s")) == "Sara"
     assert review_sync.label(SimpleNamespace(id=4, display_name=None, username="s")) == "s"
     assert review_sync.label(SimpleNamespace(id=4, display_name=None, username=None)) == "#4"
+
+
+async def test_cleanup_deletes_copies_but_skips_tapped_message(fake: Any) -> None:
+    from aiogram.methods import DeleteMessage
+
+    refs = [{"chat": 100, "msg": 1, "photo": True}, {"chat": 200, "msg": 2, "photo": False}]
+    assert not await review_sync.edit_all(None, refs, "decision", skip=(200, 2), cleanup=True)
+    assert [(c.chat_id, c.message_id) for c in fake.calls if isinstance(c, DeleteMessage)] == [(100, 1)]
+    assert not any(isinstance(c, (EditMessageCaption, EditMessageText)) for c in fake.calls)
+
+
+async def test_cleanup_falls_back_to_caption(fake: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    from aiogram.exceptions import TelegramBadRequest
+    from aiogram.methods import DeleteMessage
+
+    original = fake.make_request
+
+    async def reject_delete(bot: Any, method: Any, **kwargs: Any) -> Any:
+        if isinstance(method, DeleteMessage):
+            raise TelegramBadRequest(method=method, message="message can't be deleted")
+        return await original(bot, method, **kwargs)
+
+    monkeypatch.setattr(fake, "make_request", reject_delete)
+    assert not await review_sync.edit_all(
+        None, [{"chat": 100, "msg": 1, "photo": True}], "decision", cleanup=True
+    )
+    assert fake.last(EditMessageCaption).caption == "decision"

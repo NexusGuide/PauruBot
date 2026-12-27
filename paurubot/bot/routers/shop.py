@@ -65,6 +65,8 @@ async def show_categories(
     customer: Customer,
     t: Texts,
     loc: int,
+    *,
+    returning: bool = False,
 ) -> None:
     custom = await custom_available(session, shop.id)
     # One step up is the locations when there is a choice of them; otherwise this is the first
@@ -91,6 +93,7 @@ async def show_categories(
             loc=loc,
             cat=0,
             every=True,
+            returning=returning,
             custom=custom,
         )
         return
@@ -113,9 +116,14 @@ async def plans_or_durations(
     loc: int,
     cat: int,
     every: bool,
+    returning: bool = False,
     custom: bool = False,
 ) -> None:
     """The plans, or first their durations when the shop sells by duration (Foxima parity)."""
+    if isinstance(event, CallbackQuery) and isinstance(event.message, Message) and not returning:
+        from paurubot.bot.routers.foxima import send_section_banner
+
+        await send_section_banner(event.message, session, shop_id=customer.shop_id, section_id="tariffs")
     days = sorted({int(p.days) for p in plans})
     if len(days) > 1 and (await shop_settings.load(session, shop.id)).get("buy_by_duration"):
         await show(
@@ -156,9 +164,9 @@ async def pick_duration(
         await show(call, t("no_plans"))
         return
     back = (
-        Shop(step="loc", loc=callback_data.loc).pack()
+        Shop(step="loc", loc=callback_data.loc, kind="return").pack()
         if every
-        else Shop(step="cat", loc=callback_data.loc, cat=callback_data.cat).pack()
+        else Shop(step="cat", loc=callback_data.loc, cat=callback_data.cat, kind="return").pack()
     )
     await show(
         call, t("choose_plan"), keyboards.plans_kb(t, await priced(session, plans, customer), back_cb=back)
@@ -233,7 +241,9 @@ async def pick_location(
     t: Texts,
 ) -> None:
     await call.answer()
-    await show_categories(call, session, shop, customer, t, callback_data.loc)
+    await show_categories(
+        call, session, shop, customer, t, callback_data.loc, returning=callback_data.kind == "return"
+    )
 
 
 @router.callback_query(Shop.filter(F.step == "cat"))
@@ -294,6 +304,7 @@ async def pick_category(
         loc=callback_data.loc,
         cat=callback_data.cat,
         every=False,
+        returning=callback_data.kind == "return",
     )
 
 
@@ -644,9 +655,31 @@ async def renew_or_upgrade(
     t: Texts,
     cfg: dict[str, Any],
 ) -> None:
-    service = await session.get(Service, callback_data.id)
-    if service is None or service.customer_id != customer.id:
-        await call.answer(t("service_not_found"), show_alert=True)
+    await show_service_plans(call, callback_data, session, customer, t, cfg)
+
+
+async def show_service_plans(
+    call: Message | CallbackQuery,
+    callback_data: Svc,
+    session: AsyncSession,
+    customer: Customer,
+    t: Texts,
+    cfg: dict[str, Any],
+) -> None:
+    from paurubot.bot.routers.services import _renewable, owned
+
+    async def unavailable(key: str) -> None:
+        if isinstance(call, CallbackQuery):
+            await call.answer(t(key), show_alert=True)
+        else:
+            await call.answer(t(key))
+
+    service = await owned(session, customer, callback_data.id)
+    if service is None or service.shop_id != customer.shop_id:
+        await unavailable("service_not_found")
+        return
+    if callback_data.action == "renew" and (service.is_trial or not _renewable(service)):
+        await unavailable("no_plans_for_service")
         return
     plans = await catalog.plans_for_service(session, customer.shop_id, customer, service)
     plans = [p for p in plans if p.delivery != "stock"]
@@ -658,10 +691,19 @@ async def renew_or_upgrade(
 
         plans = [p for p in plans if orders.upgradable(p, service, floor, fx_base_price(cfg, p))]
     if not plans:
-        await call.answer(t("no_plans_for_service"), show_alert=True)
+        await unavailable("no_plans_for_service")
         return
-    await call.answer()
+    if isinstance(call, CallbackQuery):
+        await call.answer()
     kind = OrderKind.RENEW.value if callback_data.action == "renew" else OrderKind.UPGRADE.value
+    if (
+        callback_data.action == "renew"
+        and isinstance(call, CallbackQuery)
+        and isinstance(call.message, Message)
+    ):
+        from paurubot.bot.routers.foxima import send_section_banner
+
+        await send_section_banner(call.message, session, shop_id=customer.shop_id, section_id="renew")
     await show(
         call,
         t(f"choose_{callback_data.action}_plan"),

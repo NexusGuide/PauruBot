@@ -71,6 +71,7 @@ export interface Paged<T> {
 }
 
 export interface Me {
+  timezone?: string;
   id: number;
   shop_id: number;
   username: string;
@@ -297,6 +298,7 @@ export interface CustomerResellerSummary {
 }
 
 export interface CustomerDetail {
+  indicators?: { days: number; rejected: number } | null;
   customer: Customer;
   balance: number;
   total_spent?: number;
@@ -454,6 +456,7 @@ export interface PanelStats {
 }
 
 export interface Discount {
+  performance?: { completed: number; sales: number };
   id: number;
   code: string;
   kind: string;

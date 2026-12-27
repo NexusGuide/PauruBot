@@ -5,9 +5,16 @@ from __future__ import annotations
 from typing import Any
 
 from aiogram import Bot, F, Router
-from aiogram.filters import Command
+from aiogram.filters import Command, CommandObject
 from aiogram.fsm.context import FSMContext
-from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, Message
+from aiogram.fsm.state import State, StatesGroup
+from aiogram.types import (
+    BufferedInputFile,
+    CallbackQuery,
+    InlineKeyboardButton,
+    InlineKeyboardMarkup,
+    Message,
+)
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -39,6 +46,73 @@ def marketing_keyboard(t: Texts, opt_out: bool) -> InlineKeyboardMarkup:
             ]
         ]
     )
+
+
+class Advanced(StatesGroup):
+    text = State()
+
+
+def advanced_keyboard(t: Texts, customer: Customer) -> InlineKeyboardMarkup:
+    kb = InlineKeyboardBuilder()
+    from paurubot.bot.callbacks import Svc
+
+    kb.button(text=t("layout_title"), callback_data=Svc(action="layout"))
+    kb.button(text=t("qr_create_text"), callback_data="advanced:qr")
+    kb.attach(InlineKeyboardBuilder.from_markup(marketing_keyboard(t, customer.marketing_opt_out)))
+    kb.button(text=t("btn_back"), callback_data=Nav(to="home"))
+    kb.adjust(1)
+    return kb.as_markup()
+
+
+@router.message(Command("advanced"), F.chat.type == "private")
+async def advanced_menu(message: Message, state: FSMContext, t: Texts, customer: Customer) -> None:
+    await state.clear()
+    await message.answer(t("advanced_menu"), reply_markup=advanced_keyboard(t, customer))
+
+
+@router.callback_query(F.data == "advanced:qr", F.message.chat.type == "private")
+async def qr_prompt(call: CallbackQuery, state: FSMContext, t: Texts) -> None:
+    await call.answer()
+    if isinstance(call.message, Message):
+        await state.clear()
+        await state.set_state(Advanced.text)
+        await call.message.answer(t("qr_prompt_text"))
+
+
+@router.message(Command("qr"), F.chat.type == "private")
+async def qr_command(
+    message: Message, state: FSMContext, t: Texts, customer: Customer, command: CommandObject
+) -> None:
+    await state.clear()
+    await state.set_state(Advanced.text)
+    await render_text_qr(message, state, t, customer, command.args)
+
+
+@router.message(Advanced.text, F.chat.type == "private", ~F.text.startswith("/"))
+async def qr_input(message: Message, state: FSMContext, t: Texts, customer: Customer) -> None:
+    await render_text_qr(message, state, t, customer, message.text)
+
+
+async def render_text_qr(
+    message: Message, state: FSMContext, t: Texts, customer: Customer, text: str | None
+) -> None:
+    from asyncio import to_thread
+
+    from paurubot.bot.views import qr_png
+
+    if not text or not text.strip() or len(text) > 512:
+        await message.answer(t("qr_prompt_text"))
+        return
+    png = await to_thread(qr_png, text)
+    if not png:
+        await message.answer(t("qr_prompt_text"))
+        return
+    await message.answer_photo(
+        BufferedInputFile(png, filename="qr.png"),
+        caption=t("advanced_menu"),
+        reply_markup=advanced_keyboard(t, customer),
+    )
+    await state.clear()
 
 
 def marketing_text(t: Texts, opt_out: bool) -> str:
@@ -82,6 +156,9 @@ async def trial(message: Message, session: AsyncSession, customer: Customer, t: 
     if reason:
         await message.answer(t(reason))
         return
+    from paurubot.bot.routers.foxima import send_section_banner
+
+    await send_section_banner(message, session, shop_id=customer.shop_id, section_id="trial")
     _, rules = await trials.effective_rules(session, customer.shop_id)
     if rules.get("trial_choose_panel"):
         panels = await trials.options(session, customer)
@@ -293,7 +370,17 @@ async def show_tickets(
     header = t("tickets_miniapp_header") if miniapp_url else t("tickets_header")
     text = header + (("\n" + t("support_contact", support=support)) if support else "")
     faq = (cfg or {}).get("support_faq") or []
-    await show(event, text, keyboards.tickets_kb(t, items, has_faq=bool(faq), miniapp_url=miniapp_url))
+    await show(
+        event,
+        text,
+        keyboards.tickets_kb(
+            t,
+            items,
+            has_faq=bool(faq),
+            miniapp_url=miniapp_url,
+            intake=(cfg or {}).get("ticket_intake", True),
+        ),
+    )
 
 
 @router.message(Btn("btn_tickets"))
@@ -306,6 +393,9 @@ async def tickets_entry(
     state: FSMContext,
 ) -> None:
     await state.clear()
+    from paurubot.bot.routers.foxima import send_section_banner
+
+    await send_section_banner(message, session, shop_id=customer.shop_id, section_id="support")
     await show_tickets(message, session, customer, t, cfg)
 
 
@@ -434,11 +524,22 @@ async def ticket_department(
     await _ask_subject(call, t, state)
 
 
+def _ticket_prompt(t: Texts, cfg: dict[str, Any]) -> str:
+    limit = cfg.get("ticket_body_max", 3500)
+    if not cfg.get("ticket_files_enabled", True):
+        return t("ticket_prompt_text", limit=limit)
+    return t("ticket_prompt_media", limit=limit, size=cfg.get("ticket_file_mb", 4))
+
+
 @router.message(TicketStates.subject, F.text)
-async def ticket_subject(message: Message, t: Texts, state: FSMContext) -> None:
-    await state.update_data(subject=(message.text or "")[:128])
+async def ticket_subject(message: Message, t: Texts, state: FSMContext, cfg: dict[str, Any]) -> None:
+    subject = (message.text or "").strip()
+    if not 1 <= len(subject) <= 128:
+        await message.answer(t("ticket_bad_subject"))
+        return
+    await state.update_data(subject=subject)
     await state.set_state(TicketStates.message)
-    await message.answer(t("ticket_ask_message"))
+    await message.answer(_ticket_prompt(t, cfg))
 
 
 async def _own_ticket(session: AsyncSession, customer: Customer, ticket_id: int) -> Ticket | None:
@@ -466,21 +567,37 @@ async def ticket_message(
     state: FSMContext,
 ) -> None:
     file_id, kind = _attachment(message)
-    text = message.text or message.caption
+    text = (message.text or message.caption or "").strip() or None
     if not text and not file_id:
-        await message.answer(t("ticket_ask_message"))
+        await message.answer(_ticket_prompt(t, cfg))
         return
     data = await state.get_data()
     try:
+        await session.refresh(customer, ["id"], with_for_update=True)
+        media = message.photo[-1] if message.photo else message.document
+        size = media.file_size if media else None
+        if media and size is None:
+            raise tickets.TicketError("ticket_file_too_large")
+        await tickets.check_submission(
+            session,
+            customer,
+            cfg,
+            opening=not data.get("ticket_id"),
+            text=text,
+            size=size,
+        )
         if data.get("ticket_id"):
             ticket = await _own_ticket(session, customer, int(data["ticket_id"]))
             if ticket is None:
                 raise tickets.TicketError("ticket_not_found")
+            await session.refresh(ticket, with_for_update=True)
+            await tickets.prepare_reply(session, ticket, cfg)
         else:
             ticket = await tickets.open_ticket(
                 session,
                 customer,
                 data.get("subject") or "-",
+                open_limit=cfg.get("ticket_open_limit", 3),
                 department_id=int(data["department_id"]) if data.get("department_id") else None,
             )
         await tickets.add_message(
@@ -493,6 +610,9 @@ async def ticket_message(
             attachment_kind=kind,
         )
     except tickets.TicketError as exc:
+        if exc.key in {"ticket_body_long", "ticket_file_too_large", "ticket_files_disabled"}:
+            await message.answer(t(exc.key), reply_markup=keyboards.cancel(t))
+            return
         await state.clear()
         await message.answer(t(exc.key), reply_markup=menu(t, cfg, staff))
         return
@@ -505,16 +625,23 @@ async def ticket_message(
 
 @router.callback_query(TicketCb.filter(F.action == "view"))
 async def ticket_view(
-    call: CallbackQuery, callback_data: TicketCb, session: AsyncSession, customer: Customer, t: Texts
+    call: CallbackQuery,
+    cfg: dict[str, Any],
+    callback_data: TicketCb,
+    session: AsyncSession,
+    customer: Customer,
+    t: Texts,
 ) -> None:
     ticket = await _own_ticket(session, customer, callback_data.id)
     if ticket is None:
         await call.answer(t("ticket_not_found"), show_alert=True)
         return
-    if ticket.status == TicketStatus.CLOSED:
-        await call.answer(t("ticket_closed"), show_alert=True)
-        return
     await call.answer()
+    from paurubot.bot.rich_ticket import conversation
+
+    entries: list[tuple[str, str]] = []
+    from paurubot.bot.ticket_live import display, transcript
+
     lines = [
         t(
             "ticket_title",
@@ -526,9 +653,31 @@ async def ticket_view(
     for item in await tickets.messages(session, ticket.id):
         who = t("ticket_you") if item.author_type == "customer" else t("ticket_support")
         body = esc(item.text or "") + (" 📎" if item.attachment_file_id else "")
+        entries.append(
+            (
+                f"{who} · {jdate(item.created_at, with_time=True)}",
+                (item.text or "") + (" 📎" if item.attachment_file_id else ""),
+            )
+        )
         lines.append(f"<b>{who}</b> · {jdate(item.created_at, with_time=True)}\n{body}")
-    await show(
-        call, "\n\n".join(lines)[-3900:], keyboards.ticket_kb(t, ticket.id, ticket.status.value == "closed")
+    await display(
+        session,
+        call,
+        ticket,
+        "customer",
+        transcript(lines),
+        keyboards.ticket_kb(
+            t, ticket.id, ticket.status.value == "closed", can_reopen=tickets.can_reopen(ticket, cfg)
+        ),
+        rich_options={
+            "payload": conversation(
+                f"#{ticket.id} · {ticket.subject} · {t(f'ticket_status_{ticket.status.value}')}",
+                entries,
+                t.locale == "fa",
+            )
+        }
+        if len("\n\n".join(lines)) <= 3900
+        else {},
     )
 
 
@@ -540,16 +689,20 @@ async def ticket_reply(
     customer: Customer,
     t: Texts,
     state: FSMContext,
+    cfg: dict[str, Any],
 ) -> None:
     ticket = await _own_ticket(session, customer, callback_data.id)
     if ticket is None:
         await call.answer(t("ticket_not_found"), show_alert=True)
         return
+    if ticket.status == TicketStatus.CLOSED and not tickets.can_reopen(ticket, cfg):
+        await call.answer(t("ticket_closed"), show_alert=True)
+        return
     await call.answer()
     await state.set_state(TicketStates.reply)
     await state.update_data(ticket_id=ticket.id)
     if isinstance(call.message, Message):
-        await call.message.answer(t("ticket_ask_message"), reply_markup=keyboards.cancel(t))
+        await call.message.answer(_ticket_prompt(t, cfg), reply_markup=keyboards.cancel(t))
 
 
 @router.callback_query(TicketCb.filter(F.action == "close"))

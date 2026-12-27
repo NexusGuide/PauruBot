@@ -89,7 +89,7 @@ async def test_service_contention_does_not_use_failure_budget(monkeypatch) -> No
     await runner._run_job(
         "test", runner.QueueSpec({"test": AsyncMock(side_effect=runner.Defer("busy"))}, on_dead=hook), job
     )
-    deferred.assert_awaited_once_with(session, job, "busy")
+    deferred.assert_awaited_once_with(session, job, "busy", seconds=30)
     fail.assert_not_awaited()
     hook.assert_not_awaited()
 

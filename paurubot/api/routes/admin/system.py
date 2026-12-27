@@ -21,6 +21,7 @@ from paurubot.api.admin_common import Page, owned, page_params, paginate, plain,
 from paurubot.api.channels import require_channel, resolve_channel
 from paurubot.api.deps import DB, StaffContext, require
 from paurubot.audit.log import record
+from paurubot.config import get_settings
 from paurubot.core import channels as channel_rules
 from paurubot.core import settings as shop_settings
 from paurubot.db.base import utcnow
@@ -39,6 +40,7 @@ from paurubot.db.models import (
     Payment,
     PaymentStatus,
     Plan,
+    ShopSetting,
     SupportContact,
     TrustChannel,
 )
@@ -357,7 +359,7 @@ async def write_settings(
     button_looks.forget(ctx.shop_id)
     after = shop_settings.public_view(await shop_settings.load(db, ctx.shop_id, fresh=True))
     changed = {k: after[k] for k in body.values}
-    if {"loyalty_enabled", "loyalty_tiers"} & set(body.values):
+    if {"loyalty_enabled", "loyalty_tiers", "club_tiers"} & set(body.values):
         await queue.enqueue(
             db,
             "ops",
@@ -1188,15 +1190,15 @@ SOLD = (OrderStatus.COMPLETED,)
 
 
 def _range(start: date | None, end: date | None) -> tuple[datetime, datetime, date, date]:
-    today = utcnow().date()
+    today = utcnow().astimezone(get_settings().tz).date()
     end = end or today
     start = start or end - timedelta(days=29)
     if start > end:
         raise HTTPException(status_code=422, detail="bad_range")
     if (end - start).days > 366:
         raise HTTPException(status_code=422, detail="range_too_long")
-    lo = datetime.combine(start, time.min).replace(tzinfo=utcnow().tzinfo)
-    hi = datetime.combine(end + timedelta(days=1), time.min).replace(tzinfo=utcnow().tzinfo)
+    lo = datetime.combine(start, time.min).replace(tzinfo=get_settings().tz)
+    hi = datetime.combine(end + timedelta(days=1), time.min).replace(tzinfo=get_settings().tz)
     return lo, hi, start, end
 
 
@@ -1214,7 +1216,7 @@ async def _sales(db: DB, ctx: StaffContext, lo: datetime, hi: datetime) -> dict[
     ]
     if scope is not None:
         base.append(Order.customer_id.in_(scope))
-    day = cast(Order.completed_at, Date)
+    day = cast(func.timezone(get_settings().timezone, Order.completed_at), Date)
     by_day = (
         await db.execute(
             select(day, func.count(Order.id), func.coalesce(func.sum(Order.amount), 0))
@@ -1383,8 +1385,10 @@ async def export_xlsx(
     scope = await reseller_scope(db, ctx)
     if scope is not None and kind == "customers":
         raise HTTPException(status_code=403, detail="forbidden")
-    lo = datetime.combine(start, time.min).replace(tzinfo=utcnow().tzinfo) if start else None
-    hi = datetime.combine(end + timedelta(days=1), time.min).replace(tzinfo=utcnow().tzinfo) if end else None
+    lo = datetime.combine(start, time.min).replace(tzinfo=get_settings().tz) if start else None
+    hi = (
+        datetime.combine(end + timedelta(days=1), time.min).replace(tzinfo=get_settings().tz) if end else None
+    )
     content = await build(db, kind, ctx.shop_id, start=lo, end=hi, customer_ids=scope)
     await record(
         db,
@@ -1457,7 +1461,6 @@ async def _require_root_shop(db: AsyncSession, ctx: StaffContext) -> Any:
 
 
 async def _backup_schedule(db: AsyncSession) -> dict[str, Any]:
-    from paurubot.config import get_settings
     from paurubot.ops import backup_schedule
 
     settings = get_settings()
@@ -1522,7 +1525,6 @@ async def save_backup_schedule(body: BackupScheduleBody, ctx: Backups, db: DB) -
 
 @router.post("/backups")
 async def start_backup(ctx: Backups, db: DB) -> dict[str, Any]:
-    from paurubot.config import get_settings
 
     await _require_root_shop(db, ctx)
     if not get_settings().backup_passphrase.get_secret_value():
@@ -1543,7 +1545,6 @@ async def start_backup(ctx: Backups, db: DB) -> dict[str, Any]:
 @router.post("/backups/{name}/verify")
 async def verify_backup(name: str, ctx: Backups, db: DB) -> dict[str, Any]:
     """Check that an archive opens and its database dump is whole (ClockBot's «verify last»)."""
-    from paurubot.config import get_settings
     from paurubot.ops import backup
 
     await _require_root_shop(db, ctx)
@@ -1818,7 +1819,7 @@ async def migration_upload(ctx: Owner, db: DB, file: UploadFile = File(...)) -> 
 
 class MigrationRunBody(BaseModel):
     token: str = Field(pattern=r"^[a-f0-9]{24}$")
-    source: Literal["mirza", "faoxima", "wizwiz"] | None = None
+    source: Literal["mirza", "faoxima", "wizwiz", "ddbot"] | None = None
     panel_map: dict[str, int] = Field(default_factory=dict)
     dry_run: bool = True
 
@@ -1892,9 +1893,29 @@ def _portable(key: str) -> bool:
     )
 
 
+LOOK_FIELDS = frozenset(
+    {
+        "menu_layout",
+        "button_styles",
+        "button_looks",
+        "premium_emoji_enabled",
+        "premium_emojis",
+        "menu_mode",
+        "menu_cleanup",
+    }
+)
+
+
+def appearance_settings(cfg: dict[str, Any]) -> dict[str, Any]:
+    return {key: cfg[key] for key in sorted(LOOK_FIELDS) if key in cfg and _portable(key)}
+
+
 @router.get("/settings/export")
 async def export_settings(
-    ctx: Annotated[StaffContext, Depends(require("settings.write"))], response: Response, db: DB
+    ctx: Annotated[StaffContext, Depends(require("settings.write"))],
+    response: Response,
+    db: DB,
+    appearance: bool = False,
 ) -> dict[str, Any]:
     """The shop's settings and edited bot texts as one file, without any secret."""
     response.headers["Cache-Control"] = "no-store"
@@ -1913,7 +1934,9 @@ async def export_settings(
     return {
         "format": EXPORT_FORMAT,
         "version": 1,
-        "settings": {key: cfg[key] for key in sorted(cfg) if _portable(key)},
+        "settings": appearance_settings(cfg)
+        if appearance
+        else {key: cfg[key] for key in sorted(cfg) if _portable(key)},
         "texts": [{"locale": row.locale, "key": row.key, "value": row.value} for row in texts],
     }
 
@@ -1942,6 +1965,12 @@ async def import_settings(
     if body.texts and not ctx.can("texts.write"):  # checked first: nothing is written half way
         raise HTTPException(status_code=403, detail="forbidden")
     values = {key: value for key, value in body.settings.items() if _portable(key)}
+    from paurubot.core.shops import lock_shop
+
+    await lock_shop(db, ctx.shop_id)
+    before = await shop_settings.load(db, ctx.shop_id, fresh=True)
+    old = {k: before[k] for k in values if k in UNDO_FIELDS}
+    previous_texts: list[dict[str, Any]] = []
     skipped = len(body.settings) - len(values)
     if values:
         await write_settings(SettingsBody(values=values), ctx, db)
@@ -1959,11 +1988,28 @@ async def import_settings(
                     BotText.shop_id == ctx.shop_id, BotText.locale == item.locale, BotText.key == item.key
                 )
             )
+            previous_texts.append(
+                {
+                    "locale": item.locale,
+                    "key": item.key,
+                    "before": row.value if row else None,
+                    "after": item.value,
+                }
+            )
             if row is None:
                 db.add(BotText(shop_id=ctx.shop_id, locale=item.locale, key=item.key, value=item.value))
             else:
                 row.value = item.value
             imported_texts += 1
+    if old or previous_texts:
+        current = await shop_settings.load(db, ctx.shop_id, fresh=True)
+        await db.merge(
+            ShopSetting(
+                shop_id=ctx.shop_id,
+                key="last_look_import",
+                value={"before": old, "after": {k: current[k] for k in old}, "texts": previous_texts},
+            )
+        )
     if imported_texts:
         from paurubot.bot import button_looks
 
@@ -2257,3 +2303,61 @@ async def run_cron_now(name: str, ctx: Settings, db: DB) -> dict[str, Any]:
         after={"name": name},
     )
     return {"ok": True, "name": name}
+
+
+UNDO_FIELDS = {
+    "menu_layout",
+    "button_styles",
+    "button_looks",
+    "premium_emoji_enabled",
+    "premium_emojis",
+    "menu_mode",
+    "menu_cleanup",
+}
+
+
+@router.post("/settings/undo-appearance")
+async def undo_appearance(ctx: Settings, db: DB) -> dict[str, bool]:
+    from paurubot.bot import button_looks
+    from paurubot.core.shops import lock_shop
+
+    await lock_shop(db, ctx.shop_id)
+    row = await db.get(ShopSetting, (ctx.shop_id, "last_look_import"), with_for_update=True)
+    if row is None:
+        raise HTTPException(404, "appearance_undo_missing")
+    snapshot_data = row.value
+    if snapshot_data["texts"] and not ctx.can("texts.write"):
+        raise HTTPException(403, "forbidden")
+    cfg = await shop_settings.load(db, ctx.shop_id, fresh=True)
+    if any(cfg[k] != v for k, v in snapshot_data["after"].items()):
+        raise HTTPException(409, "appearance_undo_changed")
+    for item in reversed(snapshot_data["texts"]):
+        text_row = await db.scalar(
+            select(BotText)
+            .where(
+                BotText.shop_id == ctx.shop_id, BotText.key == item["key"], BotText.locale == item["locale"]
+            )
+            .with_for_update()
+        )
+        if text_row is None or text_row.value != item["after"]:
+            raise HTTPException(409, "appearance_undo_changed")
+        if item["before"] is None:
+            await db.delete(text_row)
+        else:
+            text_row.value = item["before"]
+    if snapshot_data["before"]:
+        await write_settings(SettingsBody(values=snapshot_data["before"]), ctx, db)
+    await db.delete(row)
+    await record(
+        db,
+        shop_id=ctx.shop_id,
+        actor=ctx.actor,
+        action="settings.undo_appearance",
+        entity="shop",
+        entity_id=ctx.shop_id,
+    )
+    await db.commit()
+    i18n.invalidate(ctx.shop_id)
+    button_looks.forget(ctx.shop_id)
+    shop_settings.invalidate(ctx.shop_id)
+    return {"ok": True}

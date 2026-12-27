@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { ApiError, call, type Order, type OrderDetails, type Payment } from "../api";
-import { PAGE_SIZE, useAction, useList } from "../hooks";
+import { PAGE_SIZE, useAction, useList, useLoad } from "../hooks";
 import { useSession } from "../session";
 import {
   Async,
@@ -22,6 +22,7 @@ import {
   Textarea,
   Toggle,
   When,
+  useConfirm,
   useTypedConfirm,
   type Column,
 } from "../ui";
@@ -30,7 +31,7 @@ import {
 const PAYMENT_CHIPS = ["verifying", "paid", "pending", "created", "failed", "expired", "refunded", "disputed", "voided"];
 const ORDER_CHIPS = ["completed", "provisioning", "paid", "awaiting_payment", "pending", "failed", "refunded", "canceled"];
 const VOID_REASONS = ["fake_receipt", "wrong_amount", "duplicate", "mistake", "other"];
-const PROVIDERS = ["card", "zarinpal", "stars", "usdt_trc20", "trx", "ton", "nowpayments", "plisio", "aqayepardakht", "tetra98", "variza", "abangateway", "blupal", "tronado", "cubepay", "atlaspay"];
+const PROVIDERS = ["card", "bbc", "cardpay", "zarinpal", "stars", "usdt_trc20", "trx", "ton", "nowpayments", "plisio", "zibal", "aqayepardakht", "tetra98", "variza", "abangateway", "blupal", "tronado", "cubepay", "atlaspay"];
 
 export function formatOrderSpecs(
   details: OrderDetails | undefined,
@@ -202,6 +203,23 @@ export function Orders() {
   );
 }
 
+function ReceiptMatches({ id, close }: { id: number; close: () => void }) {
+  const { locale } = useSession();
+  const fa = locale === "fa";
+  const result = useLoad<{ items: { id: number; customer: string; created_at: string; provider: string }[] }>(
+    `/api/admin/payments/${id}/matches`,
+  );
+  return <Async {...result}>{({ items }) => items.length ? (
+    <section className="space-y-2 rounded-xl bg-[var(--bg)] p-3 text-sm">
+      <h3 className="font-semibold">{fa ? "پرداخت‌های منتظر هم‌مبلغ در ۱۲۰ دقیقهٔ اخیر (تا ۲۰ مورد)" : "Pending matches in the last 120 minutes (up to 20)"}</h3>
+      <p>{fa ? "یکسان بودن مبلغ به‌تنهایی تأیید پرداخت نیست." : "Matching amounts alone do not confirm payment."}</p>
+      {items.map(item => <Link key={item.id} to={`/payments?id=${item.id}`} onClick={close} className="block underline">
+        #{item.id} · <bdi>{item.customer}</bdi> · {item.provider} · <When iso={item.created_at} time />
+      </Link>)}
+    </section>
+  ) : <></>}</Async>;
+}
+
 export function PaymentSheet({
   payment,
   onClose,
@@ -295,9 +313,9 @@ export function PaymentSheet({
               <Button tone="danger" onClick={() => setRejecting(true)}>
                 {t("reject")}
               </Button>
-              <Button tone="approve" icon="check" busy={busy} onClick={() => void approve()}>
+              {payment.failure_reason !== "rial_order_mismatch" && <Button tone="approve" icon="check" busy={busy} onClick={() => void approve()}>
                 {t("approve")}
-              </Button>
+              </Button>}
             </>
           )
         ) : voidable ? (
@@ -317,6 +335,7 @@ export function PaymentSheet({
       }
     >
       <div className="flex flex-col gap-5">
+        {payment.failure_reason === "rial_order_mismatch" && <p>{t("rial_order_review")}</p>}
         {payment.review_amount !== null && (
           <p className="rounded-xl bg-saffron-100 px-3 py-2 text-[0.85rem] font-semibold text-saffron-700">
             {t("payment_amount_differs", { amount: payment.review_amount.toLocaleString() })}
@@ -341,6 +360,7 @@ export function PaymentSheet({
             [t("reviewed_at"), <When key="rv" iso={payment.reviewed_at} time />],
           ]}
         />
+        {reviewable && (payment.receipt_text || payment.has_receipt) && <ReceiptMatches key={payment.id} id={payment.id} close={onClose} />}
         {payment.receipt_text && (
           <div>
             <p className="mb-1 text-[0.78rem] text-[var(--hint)]">{t("receipt_text")}</p>
@@ -418,7 +438,27 @@ export function PaymentSheet({
 }
 
 export function Payments() {
-  const { t } = useSession();
+  const { t, can, locale, toast, errorText } = useSession();
+  const confirmBatch = useConfirm();
+  const [hours, setHours] = useState(72);
+  const [busyBatch, setBusyBatch] = useState(false);
+  const fa = locale === "fa";
+  async function reviewOld() {
+    const ids = list.data?.items.map(p => p.id) ?? [];
+    if (!ids.length) return;
+    const send = (ids: number[], apply: boolean) => call<{ ids: number[] }>("/api/admin/payments/batch/old-receipts", { method: "POST", body: { ids, hours, apply } });
+    setBusyBatch(true);
+    try {
+      const preview = await send(ids, false);
+      if (!preview.ids.length) return toast(fa ? "رسید واجد شرایطی در این صفحه نیست" : "No eligible receipts on this page");
+      const title = fa ? "رد رسیدهای قدیمی" : "Reject old receipts";
+      if (!await confirmBatch({ title, body: (fa ? "شناسه‌های پرداخت در این صفحه " : "Payment IDs on this page ") + preview.ids.join(", "), confirm: title, danger: true })) return;
+      const done = await send(preview.ids, true);
+      toast((fa ? "تعداد رسیدهای ردشده " : "Rejected receipts ") + done.ids.length);
+      await list.reload();
+    } catch (err) { toast(errorText(err), "error"); }
+    finally { setBusyBatch(false); }
+  }
   const list = useList<Payment>("/api/admin/payments", ["status", "provider", "customer_id", "id"]);
   const [open, setOpen] = useState<Payment | null>(null);
 
@@ -451,6 +491,12 @@ export function Payments() {
 
   return (
     <Page title={t("nav_payments")} wide>
+      {can("payments.review") && <div className="flex flex-wrap items-center gap-2">
+        <label>{fa ? "حداقل سن رسید در این صفحه به ساعت" : "Minimum receipt age on this page in hours"}
+          <input className="mx-2 w-24 rounded border bg-transparent p-2" type="number" min={1} max={8760} value={hours} onChange={e => setHours(Number(e.target.value))} />
+        </label>
+        <Button busy={busyBatch} disabled={!Number.isInteger(hours) || hours < 1 || hours > 8760 || !list.data?.items.length} onClick={() => void reviewOld()}>{fa ? "پیش‌نمایش رد گروهی" : "Preview batch rejection"}</Button>
+      </div>}
       <div className="flex flex-col gap-3">
         <Chips
           label={t("filter_status")}

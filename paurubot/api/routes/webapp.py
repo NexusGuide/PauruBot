@@ -43,6 +43,7 @@ from paurubot.core import (
     tickets,
     trials,
 )
+from paurubot.core.location_names import display as location_name
 from paurubot.db.base import utcnow
 from paurubot.db.models import (
     AccountPlan,
@@ -153,6 +154,7 @@ async def _referral_rewards(session: Any, customer: Customer, cfg: dict[str, Any
 def _service_base(service: Service, cfg: dict[str, Any] | None = None) -> dict[str, Any]:
     return {
         "id": service.id,
+        "volume_muted": service.volume_muted,
         "label": service.label or service.panel_username,
         "username": service.panel_username,
         "status": service.status.value,
@@ -165,7 +167,9 @@ def _service_base(service: Service, cfg: dict[str, Any] | None = None) -> dict[s
         # When the data ran out (SEC-F15); the Mini App keys its "data used up" alert by it.
         "limited_at": _iso(service.limited_at),
         "subscription_url": customer_link(service, cfg) if cfg is not None else service.subscription_url,
-        "location": service.panel.location.title if service.panel and service.panel.location else None,
+        "location": location_name(service.panel.location.title, cfg)
+        if service.panel and service.panel.location
+        else None,
         "location_id": service.panel.location_id if service.panel else None,
         "plan_id": service.plan_id,
         "panel_id": service.panel_id,
@@ -256,6 +260,7 @@ def order_view(order: Order) -> dict[str, Any]:
         "base_price": order.base_price,
         "reseller_discount": order.reseller_discount,
         "code_discount": order.code_discount,
+        **({"surprise": True} if (order.params or {}).get("surprise") else {}),
         "amount": order.amount,
         "service_id": order.service_id,
         "plan_id": order.plan_id,
@@ -272,6 +277,10 @@ def order_view(order: Order) -> dict[str, Any]:
                 "queued",
                 "queued_until",
                 "queued_start_at",
+                "volume_only",
+                "fixed_start",
+                "follow_expiry",
+                "combined_start",
                 "national",
                 # admin account orders: what they add, the renewal they give, whether codes apply
                 "gb",
@@ -349,6 +358,8 @@ async def me(ctx: WebApp) -> dict[str, Any]:
             # A dedicated bot follows the main shop's language: nothing to switch there (OPB).
             "languages": [locale] if cfg.get("own_bot") else cfg["languages"],
             "brand": brand.view(cfg),
+            "allow_mode": cfg.get("miniapp_allow_mode", True),
+            "allow_palette": cfg.get("miniapp_allow_palette", False),
         },
         "partner_apply": getattr(ctx.shop, "parent_id", None) is None
         and bool(cfg.get("partner_program_enabled", True)),
@@ -370,7 +381,7 @@ async def me(ctx: WebApp) -> dict[str, Any]:
                 {
                     "id": p.id,
                     "name": p.name,
-                    "location": p.location.title if p.location else None,
+                    "location": location_name(p.location.title, cfg) if p.location else None,
                     "flag": p.location.flag if p.location else None,
                     **trials.panel_trial_limits(trial_rules, p),
                 }
@@ -457,6 +468,16 @@ class AlertPreferencesBody(BaseModel):
     alerts_muted: StrictBool
 
 
+@router.post("/services/{service_id}/volume-alert")
+async def volume_alert(service_id: int, body: AlertPreferencesBody, ctx: WebApp) -> dict[str, Any]:
+    from paurubot.core.customer_preferences import set_volume_alert
+
+    service = await set_volume_alert(ctx.session, ctx.customer, service_id, body.alerts_muted)
+    if service is None:
+        raise HTTPException(status_code=404, detail="service_not_found")
+    return {"service": service_view(service, ctx.cfg)}
+
+
 @router.post("/me/alerts")
 async def set_alert_preferences(body: AlertPreferencesBody, ctx: WebApp) -> dict[str, bool]:
     return await customer_preferences.set_alerts(ctx.session, ctx.customer, muted=body.alerts_muted)
@@ -503,7 +524,9 @@ async def catalog_view(ctx: WebApp) -> dict[str, Any]:
         )
     )
     return {
-        "locations": [{"id": loc.id, "title": loc.title, "flag": loc.flag} for loc in locations],
+        "locations": [
+            {"id": loc.id, "title": location_name(loc.title, ctx.cfg), "flag": loc.flag} for loc in locations
+        ],
         "categories": await _category_views(ctx, categories),
         "plans": [await _priced_view(ctx, p) for p in plans],
         "custom": _custom_offer(ctx),
@@ -693,6 +716,10 @@ class OrderBody(BaseModel):
     location_id: int | None = None
     # Optional custom UTC start date/time for a reserved renewal (SVC-02).
     start_at: datetime | None = None
+    volume_only: bool = False
+    fixed_start: bool = False
+    follow_expiry: bool = False
+    combined_start: bool = False
 
 
 async def _owned_service(ctx: WebApp, service_id: int | None) -> Service | None:
@@ -777,6 +804,10 @@ async def _create_order(body: OrderBody, ctx: WebApp) -> Order:
             custom_gb=body.custom_gb if body.kind == "purchase" and not plan else 0,
             custom_days=body.custom_days if body.kind == "purchase" and not plan else 0,
             move_to=await _move_panel(ctx, service, body.location_id) if body.kind == "move" else None,
+            volume_only=body.volume_only,
+            fixed_start=body.fixed_start,
+            follow_expiry=body.follow_expiry,
+            combined_start=body.combined_start,
             start_at=body.start_at if body.kind == "renew" else None,
         )
         try:
@@ -905,7 +936,10 @@ async def _payment_view(ctx: WebApp, started: payments.Started) -> dict[str, Any
         }
     elif checkout.redirect_url:
         view["redirect_url"] = checkout.redirect_url
-        view["pay_amount"] = payments.amount_to_pay(payment)
+        if exact := payments.exact_rial(payment):
+            view["pay_amount_rial"] = exact
+        else:
+            view["pay_amount"] = payments.amount_to_pay(payment)
     return view
 
 
@@ -1071,7 +1105,7 @@ async def history(ctx: WebApp, before: int | None = None) -> dict[str, Any]:
                 "id": e.id,
                 "amount": e.amount,
                 "balance_after": e.balance_after,
-                "kind": j.kind.split(":")[-1],
+                "kind": "reversal" if j.kind.startswith("reversal:") else j.kind.split(":")[-1],
                 "created_at": _iso(e.created_at),
             }
             for e, j in rows
@@ -1129,7 +1163,11 @@ async def service_groups(ctx: WebApp) -> dict[str, Any]:
     """How many services the customer has in each location (F-19); the list filters by `group`."""
     from paurubot.api import service_pages
 
-    return {"groups": await service_pages.groups(ctx.session, ctx.shop.id, ctx.customer.id)}
+    groups = await service_pages.groups(ctx.session, ctx.shop.id, ctx.customer.id)
+    for group in groups:
+        if isinstance(group["title"], str):
+            group["title"] = location_name(group["title"], ctx.cfg)
+    return {"groups": groups}
 
 
 @router.get("/services/{service_id}")
@@ -1201,7 +1239,11 @@ async def service_usage(service_id: int, ctx: WebApp, days: int = Query(default=
 async def service_links(service_id: int, ctx: WebApp) -> dict[str, Any]:
     service = await _owned_service(ctx, service_id)
     assert service is not None
-    return {"links": await lifecycle.links(ctx.session, service)}
+    from paurubot.panels.config_links import telegram_proxy
+
+    links = await lifecycle.links(ctx.session, service)
+    proxies = {str(i): url for i, link in enumerate(links) if (url := telegram_proxy(link))}
+    return {"links": links, "telegram_proxies": proxies} if proxies else {"links": links}
 
 
 @router.post("/services/{service_id}/revoke")
@@ -1289,7 +1331,10 @@ async def move_options(service_id: int, ctx: WebApp) -> dict[str, Any]:
     targets = await orders.move_targets(ctx.session, service)
     return {
         "price": int(ctx.cfg.get("move_price") or 0),
-        "targets": [{"location_id": loc.id, "title": loc.title, "flag": loc.flag} for loc, _panel in targets],
+        "targets": [
+            {"location_id": loc.id, "title": location_name(loc.title, ctx.cfg), "flag": loc.flag}
+            for loc, _panel in targets
+        ],
     }
 
 
@@ -1418,6 +1463,8 @@ async def my_tickets(
         .order_by(TicketDepartment.sort, TicketDepartment.id)
     )
     return {
+        "intake": ctx.cfg.get("ticket_intake", True),
+        "body_max": ctx.cfg.get("ticket_body_max", 3500),
         "items": [_ticket_view(row) for row in page],
         "next_before": page[-1].id if len(rows) > 20 else None,
         # New-ticket choices stay active-only. History can include a closed desk,
@@ -1458,8 +1505,14 @@ async def new_ticket(body: TicketBody, ctx: WebApp) -> dict[str, Any]:
     if service is not None and service.shop_id != ctx.shop.id:
         raise HTTPException(status_code=404, detail="service_not_found")
     try:
+        await tickets.check_submission(ctx.session, ctx.customer, ctx.cfg, opening=True, text=body.text)
         ticket = await tickets.open_ticket(
-            ctx.session, ctx.customer, body.subject, source="webapp", department_id=body.department_id
+            ctx.session,
+            ctx.customer,
+            body.subject,
+            source="webapp",
+            department_id=body.department_id,
+            open_limit=ctx.cfg.get("ticket_open_limit", 3),
         )
         ticket.request_key, ticket.request_hash = body.request_key, fingerprint
         if service is not None:
@@ -1495,6 +1548,10 @@ async def ticket_thread(
     return {
         "ticket": _ticket_view(ticket),
         "next_before": page[-1].id if len(rows) > 100 else None,
+        "can_reopen": tickets.can_reopen(ticket, ctx.cfg),
+        "files_enabled": ctx.cfg.get("ticket_files_enabled", True),
+        "file_mb": min(4, int(ctx.cfg.get("ticket_file_mb", 4))),
+        "body_max": ctx.cfg.get("ticket_body_max", 3500),
         "messages": [
             {
                 "id": row.id,
@@ -1520,11 +1577,14 @@ class TicketReplyBody(BaseModel):
 async def ticket_answer(ticket_id: int, body: TicketReplyBody, ctx: WebApp) -> dict[str, Any]:
     from paurubot.core import ticket_media
 
+    await ctx.session.refresh(ctx.customer, ["id"], with_for_update=True)
     ticket = await _own_ticket(ctx, ticket_id, lock=True)
     fingerprint = ticket_media.fingerprint({"text": body.text})
     if await ticket_media.replayed(ctx.session, ticket, ctx.customer.id, body.request_key, fingerprint):
         return {"ticket": _ticket_view(ticket)}
     try:
+        await tickets.check_submission(ctx.session, ctx.customer, ctx.cfg, text=body.text)
+        await tickets.prepare_reply(ctx.session, ticket, ctx.cfg)
         message = await tickets.add_message(
             ctx.session, ticket, author_type="customer", author_id=ctx.customer.id, text=body.text
         )
@@ -1634,10 +1694,12 @@ async def wheel_info(ctx: WebApp) -> dict[str, Any]:
         "enabled": enabled,
         "style": style,
         "buyers_only": bool(cfg.get("wheel_buyers_only")),
+        "min_balance": int(cfg.get("wheel_min_balance") or 0),
         "cooldown_hours": int(cfg.get("wheel_every_hours") or 24),
         "can_spin": can_spin,
         "reason": reason,
         "next_spin_at": next_at.isoformat() if next_at else None,
+        "bonus_spins": ctx.customer.bonus_spins if style == "wheel" else 0,
         "prizes": list(cfg.get("wheel_prizes") or []) if style == "wheel" else [],
         "dice_prize_amount": int(cfg.get("wheel_dice_prize") or 0) if style in ("dice", "slot") else 0,
         "last_spin": (
@@ -1683,9 +1745,11 @@ async def wheel_spin(ctx: WebApp) -> dict[str, Any]:
         "prize": outcome.prize,
         "code": outcome.code,
         "rolled": rolled,
-        "won": outcome.prize.get("kind") != "none",
+        "won": outcome.prize.get("kind") not in {"none", "nothing"},
+        "spin_id": outcome.spin_id,
         "balance": await wallet_balance(ctx.session, ctx.shop.id, ctx.customer.id),
         "next_spin_at": next_at.isoformat() if next_at else None,
+        "bonus_spins": ctx.customer.bonus_spins if style == "wheel" else 0,
     }
 
 
@@ -1928,3 +1992,29 @@ async def partner_install_status(install_id: str, ctx: WebApp) -> dict[str, Any]
     if data is None or data.get("owner") != f"customer:{ctx.customer.id}":
         raise HTTPException(status_code=404, detail="install_not_found")
     return data
+
+
+class WheelClaimBody(BaseModel):
+    spin_id: int = Field(gt=0, le=2147483647)
+    service_id: int = Field(gt=0, le=2147483647)
+
+
+@router.post("/wheel/claim")
+async def wheel_claim(ctx: WebApp, body: WheelClaimBody) -> dict[str, int]:
+    from paurubot.core import wheel_delivery
+
+    order = await wheel_delivery.claim(ctx.session, ctx.customer, body.spin_id, body.service_id)
+    if order is None:
+        raise HTTPException(status_code=409, detail="wheel_unavailable")
+    await ctx.session.commit()
+    return {"order_id": order.id}
+
+
+@router.get("/wheel/targets")
+async def wheel_targets(
+    ctx: WebApp, spin_id: int = Query(gt=0, le=2147483647), after: int = Query(0, ge=0, le=2147483647)
+) -> dict[str, Any]:
+    from paurubot.core import wheel_delivery
+
+    ids = await wheel_delivery.targets(ctx.session, ctx.customer, spin_id, after)
+    return {"ids": ids[:10], "more": len(ids) > 10}

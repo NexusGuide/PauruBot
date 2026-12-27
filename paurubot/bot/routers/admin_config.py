@@ -108,6 +108,18 @@ _GROUPS: dict[str, tuple[str, ...]] = {
     ),
     "cubepay": ("cubepay_enabled", "cubepay_api_key", "cubepay_fee_percent"),
     "atlaspay": ("atlaspay_enabled", "atlaspay_api_key"),
+    "zibal": ("zibal_enabled", "zibal_merchant", "zibal_sandbox"),
+    "bbc": (
+        "bbc_enabled",
+        "bbc_api_key",
+    ),
+    "cardpay": (
+        "cardpay_enabled",
+        "cardpay_api_key",
+        "cardpay_url",
+        "cardpay_secret",
+        "cardpay_bank_card_id",
+    ),
 }
 # Only keys this build knows about; a gateway missing from SPECS drops out of the menu.
 CONFIG: dict[str, tuple[str, ...]] = {}

@@ -129,6 +129,9 @@ def ref(service: Service) -> PanelRef:
 
 def apply_panel_user(service: Service, info: PanelUser, *, coefficient: float = 1.0) -> None:
     counted = int(info.used_bytes * coefficient) if coefficient != 1.0 else info.used_bytes
+    if service.status == ServiceStatus.ON_HOLD and not service.used_bytes and not service.online_at:
+        # A panel may switch to active before its traffic counters catch up.
+        service.alerts_sent = {**(service.alerts_sent or {}), "_waiting_connection": True}
     service.used_bytes = counted
     if info.limits_known:
         service.data_limit = info.data_limit
@@ -290,6 +293,8 @@ async def _create_service(session: AsyncSession, order: Order) -> Service:
                 options[dst] = override
     elif params.get("custom"):
         custom = params["custom"]
+        if order.source == "emergency":
+            trial_hours = int(params["hours"])
         days, data_gb, ip_limit = int(custom.get("days") or 0), int(custom.get("gb") or 0), 0
     else:
         assert plan is not None
@@ -436,6 +441,13 @@ async def _modify_service(session: AsyncSession, order: Order) -> Service:
         await session.get(Service, order.service_id, populate_existing=True) if order.service_id else None
     )
     if service is None or service.status == ServiceStatus.DELETED:
+        raise ProvisionError("service_not_found")
+    if order.source == "wheel" and (
+        service.shop_id != order.shop_id
+        or service.customer_id != order.customer_id
+        or service.disabled_reason
+        or (service.pause_state or {}).get("until")
+    ):
         raise ProvisionError("service_not_found")
     panel = await session.get(Panel, service.panel_id)
     assert panel is not None
@@ -604,7 +616,7 @@ def _settle_service(
     )
     service.status = ServiceStatus.ON_HOLD if keep_on_hold else ServiceStatus.ACTIVE
     service.disabled_reason = None
-    service.alerts_sent = {}
+    service.alerts_sent = {"_volume_muted_by": service.customer_id} if service.volume_muted else {}
 
 
 # --- reconciliation of parked renewals ------------------------------------------------------
@@ -1103,7 +1115,9 @@ async def _fulfill(session: AsyncSession, order_id: int) -> Service | None:
     await _partner_bots.record_partner_order(session, order, panel_id=getattr(service, "panel_id", None))
     await after_sale(session, order)
     from paurubot.worker import queue
+    from paurubot.worker.config_files import schedule
 
+    await schedule(session, order)
     if order.params.get("batch"):
         await batch_progress(session, order)  # one message for the whole batch (CAT-07)
     else:
@@ -1212,10 +1226,29 @@ async def after_sale(session: AsyncSession, order: Order) -> None:
     from paurubot.worker import queue
 
     cfg = await shop_settings.load(session, order.shop_id)
+    from paurubot.core.sale_points import award
+
+    await award(session, order, int(cfg.get("club_unit") or 0))
+    from paurubot.core import rebates
+
+    await rebates.award(session, order, cfg)
     customer = await session.get(Customer, order.customer_id)
     if customer is None:
         return
+    if (
+        cfg.get("next_coupon_percent")
+        and order.status == OrderStatus.COMPLETED
+        and order.amount > 0
+        and order.kind in {OrderKind.PURCHASE, OrderKind.RENEW}
+        and customer.shop_id == order.shop_id
+    ):
+        from paurubot.core.event_coupon import issue
+
+        await issue(session, customer, int(cfg["next_coupon_percent"]), f"next:{order.id}")
     if order.amount > 0 and order.kind not in {OrderKind.TRIAL, OrderKind.MOVE}:
+        from paurubot.core.sale_gifts import issue as issue_sale_gift
+
+        await issue_sale_gift(session, order, customer, cfg)
         if (cfg.get("loyalty_enabled") or customer.tier_percent) and not customer.is_reseller:
             if await growth.refresh_tier(session, customer, cfg):
                 await queue.enqueue(
@@ -1392,6 +1425,8 @@ async def set_enabled(
     panel = await session.get(Panel, service.panel_id)
     assert panel is not None
     info = await (await driver_for(panel)).update_user(ref(service), enabled=enabled)
+    if (service.pause_state or {}).get("until"):
+        service.pause_state = None
     cfg = await shop_settings.load(session, service.shop_id)
     apply_panel_user(service, info, coefficient=shop_settings.usage_coefficient(cfg))
     if enabled:
@@ -1422,7 +1457,11 @@ async def links(session: AsyncSession, service: Service) -> list[str]:
         if item is None:
             return []
         return [p.text for p in manual_stock.parts(item) if p.data is None]
-    return await (await driver_for(panel)).fetch_links(service.subscription_url)
+    from paurubot.panels.config_links import visible_links
+    from paurubot.panels.registry import delivery_of
+
+    links = await (await driver_for(panel)).fetch_links(service.subscription_url)
+    return visible_links(links) if delivery_of(panel.kind) == "subscription" else links
 
 
 async def extend(session: AsyncSession, service: Service, *, days: int = 0, gb: int = 0) -> None:

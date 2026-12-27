@@ -200,6 +200,9 @@ async def _undo_sale(
         kept.append("commission")
 
     order.status = OrderStatus.REFUNDED
+    from paurubot.core.sale_points import reverse
+
+    await reverse(session, order)
     order.error = f"voided: payment #{payment.id}"
     order.params = {**(order.params or {}), "voided_payment": payment.id}
     if service is not None:
@@ -257,6 +260,7 @@ async def void(
         for key, as_key in (
             (f"payment:{payment.id}:credit", f"payment:{payment.id}:void"),
             (f"payment:{payment.id}:bonus", f"payment:{payment.id}:void-bonus"),
+            (f"payment:{payment.id}:cashback", f"payment:{payment.id}:cashback:reverse"),
         ):
             if await _take_back(session, key, as_key=as_key, actor=who, memo=memo) is False:
                 raise VoidError("void_wallet_spent", balance=balance, amount=payment.amount)

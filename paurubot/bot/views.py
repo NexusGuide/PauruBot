@@ -52,7 +52,7 @@ def service_card(t: Texts, service: Service, link: str | None = None, *, rich: b
     username = service.panel_username
     label = service.label or service.panel_username
     location = (
-        service.panel.location.title
+        t.location_name(service.panel.location.title)
         if service.panel and service.panel.location
         else (service.panel.name if service.panel else "-")
     )
@@ -129,7 +129,9 @@ def checkout_text(
     if order.reseller_discount:
         key = "checkout_tier_discount" if order.params.get("tier") else "checkout_reseller_discount"
         lines.append(t(key, amount=money(order.reseller_discount)))
-    if order.code_discount:
+    if order.params.get("surprise"):
+        lines.append(t("surprise_saving", amount=money(order.code_discount)))
+    elif order.code_discount:
         lines.append(t("checkout_code_discount", amount=money(order.code_discount), code=esc(code or "")))
     lines.append(t("checkout_total", amount=money(order.amount)))
     lines.append(t("checkout_balance", balance=money(balance)))

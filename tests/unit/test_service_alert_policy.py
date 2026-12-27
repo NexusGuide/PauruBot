@@ -101,7 +101,7 @@ async def test_worker_uses_the_same_threshold_cases_as_the_miniapp(monkeypatch, 
         assert call.args[3]["service_id"] == 7
     if "expiring" in result:
         payload = next(c.args[3] for c in enqueue.await_args_list if c.args[3]["alert"] == "expiring")
-        assert payload["days"] == max(1, int(case["seconds"] // 86400) + 1)
+        assert payload["days"] == max(1, (case["seconds"] + 86399) // 86400)
 
 
 @pytest.mark.asyncio
@@ -112,12 +112,16 @@ async def test_already_queued_renewal_still_suppresses_service_alerts(monkeypatc
         AsyncMock(return_value={"warn_days": "broken-unused", "warn_remaining_percent": "broken-unused"}),
     )
     monkeypatch.setattr(sync.orders, "has_queued", AsyncMock(return_value=True))
+    refresh = AsyncMock()
+    monkeypatch.setattr(sync.orders, "refresh_expiry_jobs", refresh)
     enqueue = AsyncMock()
     monkeypatch.setattr(sync.queue, "enqueue", enqueue)
     service = SimpleNamespace(
         id=7, shop_id=42, status=ServiceStatus.ACTIVE, expire_at=NOW + timedelta(seconds=1), alerts_sent={}
     )
-    assert await sync.evaluate_alerts(object(), service, ServiceStatus.ACTIVE) == []
+    session = object()
+    assert await sync.evaluate_alerts(session, service, ServiceStatus.ACTIVE) == []
+    refresh.assert_awaited_once_with(session, service)
     enqueue.assert_not_awaited()
 
 

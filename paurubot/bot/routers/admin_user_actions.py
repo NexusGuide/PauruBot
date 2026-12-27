@@ -318,6 +318,7 @@ async def account_move(
         )
     )
     for service in services:
+        service.set_volume_muted(False)
         service.customer_id = target.id
     balance = await wallet_balance(session, shop.id, source.id)
     moved = 0

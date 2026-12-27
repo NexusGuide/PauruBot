@@ -1,4 +1,6 @@
 {
+  "adm_feat_cardpay_enabled": "کارت‌پی",
+  "adm_feat_bbc_enabled": "بزن به کارت",
   "adm_hub_features": "⚙️ وضعیت قابلیت‌ها",
   "adm_hub_users": "👥 لیست کاربران",
   "adm_hub_stats": "📊 آمار دوره‌ای",
@@ -52,6 +54,7 @@
   "adm_feat_zarinpal_enabled": "زرین‌پال",
   "adm_feat_nowpayments_enabled": "NowPayments",
   "adm_feat_plisio_enabled": "Plisio",
+  "adm_feat_zibal_enabled": "زیبال",
   "adm_feat_aqayepardakht_enabled": "آقای پرداخت",
   "adm_feat_tetra98_enabled": "Tetra98",
   "adm_feat_variza_enabled": "واریزا",

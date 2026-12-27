@@ -179,3 +179,33 @@ async def test_upload_and_queue_through_the_admin_api(session, tmp_path, monkeyp
         assert run.status_code == 200
     job = await session.get(Job, run.json()["job_id"])
     assert job is not None and job.kind == "migrate" and job.payload["panel_map"] == {"Germany": panel.id}
+
+
+DD_DATA = """INSERT INTO `user` (`id`,`balance`) VALUES (19,'52.75'),(-1,9),(20,-2);
+INSERT INTO `panel` (`id`,`type`,`server_name`,`server_url`) VALUES (2,'pasarguard','East','https://host/private'),(3,'other','West','https://host');
+"""
+
+
+def test_dd_accounts(tmp_path):
+    path = tmp_path / "dd.sql"
+    path.write_text(DD_DATA)
+    assert sources.guess(path) == "ddbot"
+    assert {k: v.balance for k, v in sources.ddbot(path).customers.items()} == {19: 52, 20: 0}
+
+
+def test_dd_panels(tmp_path):
+    path = tmp_path / "dd.sql"
+    path.write_text(DD_DATA)
+    assert runner.summary(sources.ddbot(path))["panels"] == [
+        {"key": "2", "label": "East (#2)", "services": 0}
+    ]
+
+
+def test_dd_subscriptions(tmp_path):
+    path = tmp_path / "dd.sql"
+    path.write_text(
+        """INSERT INTO `subscription` (`server_id`,`user_id`,`username`,`uuid`,`delete_requested`) VALUES (2,19,NULL,'abc',NULL),(3,19,'x',NULL,NULL),(2,19,'gone',NULL,1),(2,99,'unknown',NULL,NULL);
+"""
+        + DD_DATA
+    )
+    assert sources.ddbot(path).services == [sources.OldService(19, "2", "abc")]

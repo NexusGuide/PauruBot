@@ -273,6 +273,10 @@ async def draft(
     wanted_username: str | None = None,
     package: int | None = None,
     start_at: datetime | None = None,
+    fixed_start: bool = False,
+    follow_expiry: bool = False,
+    combined_start: bool = False,
+    volume_only: bool = False,
 ) -> Draft:
     from paurubot.core import own_panel, resale, usernames
 
@@ -338,6 +342,34 @@ async def draft(
     name = usernames.wanted(wanted_username) if kind == OrderKind.PURCHASE else None
     if name:
         d.params["wanted_username"] = name  # the customer's own service name (CAT-12)
+    if combined_start:
+        if follow_expiry or fixed_start or start_at is None:
+            raise OrderError("renew_start_at_invalid")
+        d.params["combined_start"] = True
+    if follow_expiry:
+        if not service or not service.expire_at or not fixed_start or kind != OrderKind.RENEW:
+            raise OrderError("renew_start_at_invalid")
+        start_at = service.expire_at
+        d.params["follow_expiry"] = True
+    if volume_only:
+        if (
+            kind != OrderKind.RENEW
+            or start_at is not None
+            or fixed_start
+            or d.params.get("stock_plan_id")
+            or not service
+            or not service.data_limit
+            or service.status != ServiceStatus.ACTIVE
+            or service.used_bytes >= service.data_limit
+        ):
+            raise OrderError("renew_start_at_invalid")
+        if not await shop_settings.get(session, customer.shop_id, "renew_queue_when_active"):
+            raise OrderError("renew_start_at_unavailable")
+        d.params["volume_only"] = True
+    if fixed_start:
+        if start_at is None:
+            raise OrderError("renew_start_at_invalid")
+        d.params["fixed_start"] = True
     if start_at is not None:
         if kind != OrderKind.RENEW or d.params.get("stock_plan_id"):
             raise OrderError("renew_start_at_invalid")
@@ -408,6 +440,8 @@ async def _draft(
         OrderKind.MOVE,
     }:
         if service is None or service.customer_id != customer.id or service.status == ServiceStatus.DELETED:
+            raise OrderError("service_not_found")
+        if (service.pause_state or {}).get("until"):
             raise OrderError("service_not_found")
         if service.is_trial and kind != OrderKind.UPGRADE:
             raise OrderError("trial_not_renewable")
@@ -699,6 +733,10 @@ async def create(
         expires_at=utcnow() + timedelta(minutes=minutes),
         source=source,
     )
+    if _pb_cfg is None and not wholesale and code is None:
+        from paurubot.core import surprise
+
+        await surprise.apply(session, customer, order)
     session.add(order)
     await session.flush()
     return order
@@ -797,6 +835,25 @@ async def settle_from_wallet(session: AsyncSession, order_id: int) -> Order:
     order = await lock_pending(session, order_id)
     if order is None:
         raise OrderError("order_expired")
+    if order.service_id:
+        paused = await session.scalar(
+            select(Service.pause_state).where(Service.id == order.service_id).with_for_update()
+        )
+        if (paused or {}).get("until"):
+            raise OrderError("service_not_found")
+    if order.params.get("metered"):
+        from paurubot.core import credit_month
+        from paurubot.db.models import ResellerProfile
+
+        profile = await session.scalar(
+            select(ResellerProfile).where(
+                ResellerProfile.customer_id == order.customer_id, ResellerProfile.shop_id == order.shop_id
+            )
+        )
+        if profile and (
+            profile.suspended_at or await credit_month.blocked(session, profile, order.kind.value, utcnow())
+        ):
+            raise OrderError("credit_overdue")
     try:
         # One savepoint: a discount code that just ran out must not leave the wallet charged.
         async with session.begin_nested():
@@ -845,7 +902,12 @@ def _parse_start_at(raw: Any) -> datetime | None:
 
 async def queued_until(session: AsyncSession, order: Order) -> datetime | None:
     """When a renewal should wait for the current period or custom start date (SVC-02)."""
-    if order.params.get("stock_plan_id") or order.kind != OrderKind.RENEW or not order.service_id:
+    if (
+        order.params.get("volume_only")
+        or order.params.get("stock_plan_id")
+        or order.kind != OrderKind.RENEW
+        or not order.service_id
+    ):
         return None
     if not await shop_settings.get(session, order.shop_id, "renew_queue_when_active"):
         return None
@@ -854,7 +916,14 @@ async def queued_until(session: AsyncSession, order: Order) -> datetime | None:
         return None
     cutoff = utcnow() + timedelta(minutes=5)
     custom_start = _parse_start_at((order.params or {}).get("queued_start_at"))
+    if order.params.get("combined_start") and custom_start:
+        target = combined_due(service, custom_start)
+        return target if target > utcnow() else None
+    if order.params.get("follow_expiry") and service.expire_at:
+        custom_start = service.expire_at
     if custom_start is not None:
+        if order.params.get("fixed_start"):
+            return custom_start if custom_start > utcnow() else None
         if custom_start <= cutoff:
             return None
         if service.status == ServiceStatus.ACTIVE:
@@ -875,10 +944,25 @@ async def queued_until(session: AsyncSession, order: Order) -> datetime | None:
 
 
 async def enqueue_provision(session: AsyncSession, order: Order) -> None:
+    wait_volume = False
+    if order.kind == OrderKind.RENEW and order.params.get("volume_only") and order.service_id:
+        svc = await session.scalar(
+            select(Service)
+            .where(Service.id == order.service_id, Service.customer_id == order.customer_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+        wait_volume = bool(
+            svc
+            and svc.status != ServiceStatus.LIMITED
+            and not (svc.data_limit and svc.used_bytes >= svc.data_limit)
+        )
+        if wait_volume:
+            order.params = {**order.params, "queued": True}
     run_at = await queued_until(session, order)
     if run_at is not None:
         order.params = {**(order.params or {}), "queued": True, "queued_until": run_at.isoformat()}
-    await queue.enqueue(
+    job_id = await queue.enqueue(
         session,
         PROVISION_QUEUE,
         "order",
@@ -889,6 +973,30 @@ async def enqueue_provision(session: AsyncSession, order: Order) -> None:
         max_attempts=6,
     )
 
+    if wait_volume and job_id:
+        await session.execute(update(Job).where(Job.id == job_id).values(status=JobStatus.PAUSED))
+
+
+async def release_volume(session: AsyncSession, service_id: int) -> int:
+    ids = await session.scalars(
+        select(Order.id).where(
+            Order.service_id == service_id,
+            Order.kind == OrderKind.RENEW,
+            Order.status == OrderStatus.PAID,
+            Order.params["volume_only"].as_boolean().is_(True),
+        )
+    )
+    keys = [f"order:{oid}:provision" for oid in ids]
+    if not keys:
+        return 0
+    return affected(
+        await session.execute(
+            update(Job)
+            .where(Job.dedupe_key.in_(keys), Job.status == JobStatus.PAUSED)
+            .values(status=JobStatus.QUEUED, run_at=utcnow())
+        )
+    )
+
 
 async def has_queued(session: AsyncSession, service_id: int) -> bool:
     found = await session.scalar(
@@ -897,6 +1005,7 @@ async def has_queued(session: AsyncSession, service_id: int) -> bool:
             Order.service_id == service_id,
             Order.kind == OrderKind.RENEW,
             Order.status == OrderStatus.PAID,
+            Order.params["fixed_start"].as_boolean().is_not(True),
         )
         .limit(1)
     )
@@ -911,6 +1020,8 @@ async def release_queued(session: AsyncSession, service_id: int) -> int:
                 Order.service_id == service_id,
                 Order.kind == OrderKind.RENEW,
                 Order.status == OrderStatus.PAID,
+                Order.params["volume_only"].as_boolean().is_not(True),
+                Order.params["fixed_start"].as_boolean().is_not(True),
             )
         )
     )
@@ -959,6 +1070,9 @@ async def refund_failed(session: AsyncSession, order: Order, reason: str, actor:
         session, order.shop_id, order.customer_id, order.amount, order_id=order.id, actor=actor
     )
     order.status = OrderStatus.REFUNDED
+    from paurubot.core.sale_points import reverse
+
+    await reverse(session, order)
     order.error = reason[:500]
     await release_holds(session, order)
     from paurubot.core import partner_bots as _pb
@@ -983,3 +1097,54 @@ async def release_holds(session: AsyncSession, order: Order) -> None:
             .where(DiscountCode.id == order.discount_code_id, DiscountCode.used_count > 0)
             .values(used_count=DiscountCode.used_count - 1)
         )
+
+
+async def refresh_expiry_jobs(session: AsyncSession, service: Service) -> None:
+    """Update unclaimed reservations only, using the panel's latest observed expiry."""
+    rows = await session.scalars(
+        select(Order)
+        .where(
+            Order.shop_id == service.shop_id,
+            Order.service_id == service.id,
+            Order.kind == OrderKind.RENEW,
+            Order.status == OrderStatus.PAID,
+            (
+                Order.params["follow_expiry"].as_boolean().is_(True)
+                | Order.params["combined_start"].as_boolean().is_(True)
+            ),
+        )
+        .with_for_update(skip_locked=True)
+    )
+    for order in rows:
+        combined = order.params.get("combined_start")
+        start = _parse_start_at(order.params.get("queued_start_at"))
+        target = combined_due(service, start) if combined and start else service.expire_at
+        current = _parse_start_at(order.params.get("queued_until"))
+        if not target or not current or current <= utcnow():
+            continue
+        if _parse_start_at(order.params.get("queued_until")) == target:
+            continue
+        changed = await session.execute(
+            update(Job)
+            .where(
+                Job.shop_id == service.shop_id,
+                Job.dedupe_key == f"order:{order.id}:provision",
+                Job.status == JobStatus.QUEUED,
+                Job.attempts == 0,
+            )
+            .values(run_at=target)
+        )
+        if affected(changed):
+            order.params = {
+                **order.params,
+                "queued_until": target.isoformat(),
+                "queued_start_at": order.params["queued_start_at"] if combined else target.isoformat(),
+            }
+
+
+def combined_due(service: Service, start: datetime) -> datetime:
+    if service.status in {ServiceStatus.LIMITED, ServiceStatus.EXPIRED} or (
+        service.data_limit and service.used_bytes >= service.data_limit
+    ):
+        return utcnow()
+    return min(start, service.expire_at) if service.expire_at else start

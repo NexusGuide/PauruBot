@@ -216,3 +216,120 @@ async def test_low_balance_warning_once_a_day(session, env) -> None:  # type: ig
         )
     )
     assert len(jobs) == 1 and jobs[0].payload["notice"] == "low_balance"
+
+
+async def _credit_fixture(session, env):
+    from paurubot.core import settings
+
+    shop = env["shop"]
+    c, p = await _reseller(
+        session, shop, balance=0, billing_mode="usage", credit_limit=50000, billing_debt=1000
+    )
+    now = utcnow().replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+    p.created_at = now - timedelta(days=60)
+    p.last_billed_at = now - timedelta(hours=1)
+    await settings.set_many(session, shop.id, {"credit_monthly": True})
+    return c, p, now
+
+
+async def test_one_monthly_close(session, env):
+    from paurubot.core import credit_month
+
+    _, p, now = await _credit_fixture(session, env)
+    for _ in range(2):
+        await credit_month.close(session, p, now)
+    assert [s.amount for s in await credit_month.recent(session, p)] == [1000]
+
+
+async def test_credit_due_pinned(session, env):
+    from paurubot.core import credit_month, settings
+
+    _, p, now = await _credit_fixture(session, env)
+    await settings.set_many(session, p.shop_id, {"credit_due_days": 14})
+    await credit_month.close(session, p, now)
+    await settings.set_many(session, p.shop_id, {"credit_due_days": 3})
+    await credit_month.close(session, p, now)
+    assert (await credit_month.recent(session, p))[0].due == now + timedelta(days=14)
+
+
+async def test_credit_fifo(session, env):
+    from paurubot.core import credit_month
+
+    c, p, now = await _credit_fixture(session, env)
+    await credit_month.close(session, p, now)
+    p.billing_debt += 600
+    await credit_month.close(session, p, now + timedelta(days=32))
+    await wallet.topup(session, p.shop_id, c.id, 1200, provider="card", payment_id=c.id)
+    result = await resellers.settle_debt(session, p, now + timedelta(days=33))
+    assert result.debt_after == 400
+    assert [i.remaining for i in await credit_month.recent(session, p)] == [400, 0]
+
+
+async def test_credit_stages(session, env):
+    from paurubot.core import credit_month
+
+    _, p, now = await _credit_fixture(session, env)
+    await credit_month.close(session, p, now)
+    due = now + timedelta(days=7)
+    assert await credit_month.restrictions(session, p, due) == (1, 1000)
+    assert await credit_month.blocked(session, p, "purchase", due + timedelta(days=3))
+    assert not await credit_month.blocked(session, p, "renew", due + timedelta(days=3))
+    assert await credit_month.blocked(session, p, "renew", due + timedelta(days=7))
+    assert await credit_month.restrictions(session, p, due + timedelta(days=14)) == (4, 0)
+
+
+async def test_credit_notice_once(session, env):
+    from paurubot.core import credit_month
+
+    _, p, now = await _credit_fixture(session, env)
+    await credit_month.close(session, p, now)
+    for days in (0, 0, 7, 7, 10, 10):
+        await credit_month.notify(session, p, now + timedelta(days=days))
+    jobs = await session.scalars(select(Job).where(Job.dedupe_key.like("credit:%")).order_by(Job.id))
+    assert [j.payload["level"] for j in jobs] == [0, 1, 2]
+
+
+@pytest.mark.parametrize("reason", ["debt", "staff"])
+async def test_clear_credit_steps(session, env, reason):
+    from paurubot.core import credit_month
+
+    c, p, now = await _credit_fixture(session, env)
+    await credit_month.close(session, p, now)
+    late = now + timedelta(days=22)
+    assert await credit_month.blocked(session, p, "renew", late)
+    p.suspended_at = late
+    p.suspend_reason = reason
+    await session.flush()
+    await wallet.topup(session, p.shop_id, c.id, 1000, provider="card", payment_id=c.id)
+    result = await resellers.settle_debt(session, p, late)
+    assert result.debt_after == 0
+    assert not await credit_month.blocked(session, p, "renew", late)
+    assert (p.suspended_at is None) == (reason == "debt")
+    assert not await credit_month.outstanding(session, p)
+
+
+async def test_direct_credit_topup(session, env):
+    from paurubot.core import credit_month
+    from paurubot.db.models import Payment, PaymentPurpose, PaymentStatus
+    from paurubot.payments.engine import fulfill_one
+
+    c, p, now = await _credit_fixture(session, env)
+    await credit_month.close(session, p, now)
+    p.suspend_reason = "debt"
+    p.suspended_at = now
+    pay = Payment(
+        shop_id=p.shop_id,
+        customer_id=c.id,
+        purpose=PaymentPurpose.TOPUP,
+        provider="card",
+        status=PaymentStatus.PAID,
+        amount=1300,
+        idempotency_key="credit-restore-test",
+    )
+    session.add(pay)
+    await session.flush()
+    assert await fulfill_one(session, pay.id)
+    assert not await fulfill_one(session, pay.id)
+    assert p.billing_debt == 0 and p.suspended_at is None
+    assert await wallet_balance(session, p.shop_id, c.id) == 300
+    assert not await credit_month.outstanding(session, p)

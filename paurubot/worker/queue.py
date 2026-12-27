@@ -174,7 +174,10 @@ async def fail(
     if dead:
         values.update(status=JobStatus.DEAD, finished_at=utcnow())
     else:
-        delay = max(backoff(job.attempts), retry_after or 0.0)
+        if job.kind == "deliver_config_file":
+            delay = max(min(3600, 60 * 2 ** min(6, max(0, job.attempts - 1))), retry_after or 0.0)
+        else:
+            delay = max(backoff(job.attempts), retry_after or 0.0)
         values.update(status=JobStatus.QUEUED, run_at=utcnow() + timedelta(seconds=delay))
     result = await session.execute(update(Job).where(*_owned(job)).values(**values))
     return dead if affected(result) else None

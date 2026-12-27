@@ -1,0 +1,1 @@
+{"review_expired":"مهلت درخواست تمام شده است.","review_reason":"دلیل رد درخواست\n{reason}","review_ready":"تأیید شده، {minutes} دقیقه فرصت دارید.\n/emergency {sid}\n/ecancel {sid} {token}","review_open":"در انتظار بررسی، {minutes} دقیقه باقی مانده است.\n/ecancel {sid} {token}"}

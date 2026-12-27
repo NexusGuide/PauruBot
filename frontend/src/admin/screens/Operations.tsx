@@ -32,7 +32,7 @@ type TabId =
 const TABS: { id: TabId; labelFa: string; labelEn: string }[] = [
   { id: "panels", labelFa: "استثنای تست کاربران", labelEn: "Per-user trial overrides" },
   { id: "delivery", labelFa: "قوانین و قفسه‌های فایل", labelEn: "File rules & shelves" },
-  { id: "ux", labelFa: "مدیای بخش‌ها", labelEn: "Section media" },
+  { id: "ux", labelFa: "حساب و رسانه‌ها", labelEn: "Account & media" },
   { id: "security", labelFa: "قوانین کارت و متن‌های موقت", labelEn: "Card rules & temporary texts" },
   { id: "disputes", labelFa: "قطعی و دیسپیوت", labelEn: "Disputes" },
   { id: "logs", labelFa: "لاگ وب و اعتماد", labelEn: "Web Logs & Trust" },
@@ -42,6 +42,28 @@ const TABS: { id: TabId; labelFa: string; labelEn: string }[] = [
 
 interface JsonMap {
   [key: string]: unknown;
+}
+
+function OutageTags({ rows }: { rows: JsonMap[] }) {
+  const totals = new Map<string, number>();
+  for (const row of rows) {
+    const networks = Array.isArray(row.operators) ? row.operators : [];
+    for (const tag of new Set([row.province, ...networks])) {
+      if (typeof tag === "string" && tag) totals.set(tag, (totals.get(tag) ?? 0) + 1);
+    }
+  }
+  if (!totals.size) return null;
+  return (
+    <div className="my-2 flex flex-wrap gap-2 text-xs">
+      {[...totals].sort((a, b) => b[1] - a[1]).map(([label, count]) => (
+        <span key={label} className={rows.some((r) => r.province === label)
+          ? "rounded-full bg-sky-100 px-2 py-1 text-sky-900"
+          : "rounded-full bg-amber-100 px-2 py-1 text-amber-900"}>
+          <bdi>{label}</bdi>{rows.length > 1 && <strong> × {count}</strong>}
+        </span>
+      ))}
+    </div>
+  );
 }
 
 export function Operations() {
@@ -69,14 +91,21 @@ export function Operations() {
   const [logContent, setLogContent] = useState("");
 
   // Quick-add form states
-  const [ruleFilename, setRuleFilename] = useState("config.txt");
-  const [ruleTemplate, setRuleTemplate] = useState("{sub_url}");
+  const [ruleFilename, setRuleFilename] = useState("{username}");
+  const [ruleTemplate, setRuleTemplate] = useState("");
+  const [ruleTarget, setRuleTarget] = useState("config");
+  const [ruleExtension, setRuleExtension] = useState("txt");
+  const cleanExtension = ruleExtension.trim().replace(/^\./, "").toLowerCase();
+  const stem = ruleFilename.trim().toLowerCase().endsWith("." + cleanExtension)
+    ? ruleFilename.trim().slice(0, -cleanExtension.length - 1) : ruleFilename.trim();
+  const validFile = !!stem && stem.length <= 160 && /^[a-z0-9]{1,12}$/.test(cleanExtension) && ruleTemplate.length <= 1024;
   const [shelfName, setShelfName] = useState("");
   const [shelfItemsRaw, setShelfItemsRaw] = useState("");
   const [shelfTargetId, setShelfTargetId] = useState<number | null>(null);
   const [overrideUserId, setOverrideUserId] = useState<number | null>(null);
   const [overrideLimit, setOverrideLimit] = useState<number | null>(3);
   const [mediaSection, setMediaSection] = useState("start");
+  const [mediaType, setMediaType] = useState("photo");
   const [mediaFileId, setMediaFileId] = useState("");
   const [mediaCaption, setMediaCaption] = useState("");
   const [cardRuleKind, setCardRuleKind] = useState("whitelist");
@@ -111,7 +140,7 @@ export function Operations() {
         call<{ items: JsonMap[] }>("/api/admin/foxima/file-rules").catch(() => ({ items: [] })),
         call<{ shelves: JsonMap[] }>("/api/admin/foxima/shelves").catch(() => ({ shelves: [] })),
         call<{ items: JsonMap[] }>("/api/admin/foxima/test-overrides").catch(() => ({ items: [] })),
-        call<{ items: Record<string, JsonMap> }>("/api/admin/foxima/section-media").catch(() => ({ items: {} })),
+        call<{ items: Record<string, JsonMap> }>("/api/admin/foxima/section-media").catch(() => ({ items: {} as Record<string, JsonMap> })),
         call<{ items: JsonMap[] }>("/api/admin/foxima/card-rules").catch(() => ({ items: [] })),
         call<{ items: JsonMap[] }>("/api/admin/foxima/temp-texts").catch(() => ({ items: [] })),
         call<{ items: JsonMap[] }>("/api/admin/foxima/disputes").catch(() => ({ items: [] })),
@@ -126,6 +155,11 @@ export function Operations() {
       setShelves(shRes.shelves ?? []);
       setTestOverrides(toRes.items ?? []);
       setSectionMedia(Object.values(smRes.items ?? {}));
+      const first = smRes.items?.start;
+      setMediaSection("start");
+      setMediaType(String(first?.media_type ?? "photo"));
+      setMediaFileId(String(first?.file_id ?? ""));
+      setMediaCaption(String(first?.caption ?? ""));
       setCardRules(crRes.items ?? []);
       setTempTexts(ttRes.items ?? []);
       setDisputes(dpRes.items ?? []);
@@ -424,44 +458,69 @@ export function Operations() {
 
       {tab === "delivery" && (
         <div className="space-y-4">
-          <Section title={isFa ? "قوانین تحویل خودکار فایل کانفیگ" : "Auto Config File Delivery Rules"}>
+          <Section title={isFa ? "ارسال خودکار فایل" : "Automatic file delivery"} actions={
+            <Button tone="primary" busy={saving} onClick={() => void saveKeys(["auto_file_delivery_enabled"])}>
+              {isFa ? "ذخیره" : "Save"}
+            </Button>
+          }>
+            <Toggle checked={boolVal("auto_file_delivery_enabled")}
+              onChange={(v) => setVal("auto_file_delivery_enabled", v)}
+              label={isFa ? "ارسال فایل کانفیگ پس از خرید یا تست اشتراک تکی" : "Send a config file after an individual subscription purchase or trial"} />
+          </Section>
+          <Section title={isFa ? "قوانین فایل" : "File rules"}>
             <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-              <Field label={isFa ? "نام فایل خروجی" : "Filename"}>
-                {(id) => (
-                  <Input value={ruleFilename} onChange={(e) => setRuleFilename(e.target.value)} id={id} />
-                )}
+              <Field label={isFa ? "نوع فایل" : "File type"}>
+                {(id) => <Select id={id} value={ruleTarget} onChange={e => {
+                  setRuleTarget(e.target.value);
+                  setRuleExtension(e.target.value === "wireguard" ? "conf" : "txt");
+                }}>
+                  <option value="config">{isFa ? "ارسال خودکار" : "Automatic delivery"}</option>
+                  <option value="wireguard">WireGuard</option>
+                  <option value="all_links">{isFa ? "همه لینک‌ها" : "All links"}</option>
+                  <option value="all_configs">{isFa ? "همه کانفیگ‌ها" : "All configs"}</option>
+                  <option value="*">{isFa ? "همه انواع" : "All types"}</option>
+                </Select>}
               </Field>
-              <Field label={isFa ? "قالب محتوا" : "Template"}>
-                {(id) => (
-                  <Textarea value={ruleTemplate} onChange={(e) => setRuleTemplate(e.target.value)} id={id} />
-                )}
+              <Field label={isFa ? "نام فایل بدون پسوند" : "Filename without extension"}>
+                {(id) => <Input value={ruleFilename} maxLength={160} onChange={e => setRuleFilename(e.target.value)} id={id} />}
+              </Field>
+              <Field label={isFa ? "پسوند (۱ تا ۱۲ حرف لاتین یا رقم)" : "Extension (1–12 letters or digits)"}>
+                {(id) => <Input value={ruleExtension} onChange={e => setRuleExtension(e.target.value)} id={id} />}
+              </Field>
+              <Field label={isFa ? "توضیح زیر فایل" : "File caption"}>
+                {(id) => <Textarea value={ruleTemplate} maxLength={1024} onChange={e => setRuleTemplate(e.target.value)} id={id} />}
               </Field>
             </div>
-            <div className="mt-3">
-              <Button
-                tone="primary"
-                onClick={async () => {
-                  await call("/api/admin/foxima/file-rules", {
-                    method: "POST",
-                    body: { filename_template: ruleFilename, extension: ".txt", caption_template: ruleTemplate },
-                  });
-                  toast(isFa ? "قانون اضافه شد" : "Rule created", "ok");
-                  void loadAll();
-                }}
-              >
-                {isFa ? "افزودن قانون فایل" : "Add File Rule"}
-              </Button>
-            </div>
+            <p className="my-3 text-sm">{isFa ? "متغیرهای نام و توضیح" : "Name and caption variables"} <bdi>{"{username} · {panel} · {plan}"}</bdi></p>
+            <Button tone="primary" disabled={!validFile} busy={saving} onClick={async () => {
+              setSaving(true);
+              try {
+                const body = { target_key: ruleTarget, filename_template: stem, extension: cleanExtension, caption_template: ruleTemplate };
+                const created = await call<{ id: number }>("/api/admin/foxima/file-rules", { method: "POST", body });
+                setFileRules(prev => [{ ...body, id: created.id }, ...prev]);
+                toast(isFa ? "قانون اضافه شد" : "Rule created", "ok");
+              } catch (e) {
+                toast(String(e), "error");
+              } finally {
+                setSaving(false);
+              }
+            }}>
+              {isFa ? "افزودن قانون فایل" : "Add File Rule"}
+            </Button>
             <div className="mt-4 space-y-1 text-xs">
               {fileRules.map((r) => (
                 <div key={String(r.id)} className="flex items-center justify-between rounded-lg bg-[var(--bg)] px-3 py-2">
-                  <span>{String(r.filename_template ?? r.id)}{String(r.extension ?? "")}</span>
+                  <bdi>{String(r.target_key ?? "*")} · {String(r.filename_template ?? r.id)}.{String(r.extension ?? "")}</bdi>
                   <Button
                     small
                     tone="danger"
                     onClick={async () => {
-                      await call(`/api/admin/foxima/file-rules/${String(r.id)}`, { method: "DELETE" });
-                      void loadAll();
+                      try {
+                        await call(`/api/admin/foxima/file-rules/${String(r.id)}`, { method: "DELETE" });
+                        setFileRules(prev => prev.filter(item => item.id !== r.id));
+                      } catch (e) {
+                        toast(String(e), "error");
+                      }
                     }}
                   >
                     {isFa ? "حذف" : "Delete"}
@@ -538,11 +597,37 @@ export function Operations() {
 
       {tab === "ux" && (
         <div className="space-y-4">
+          {Array.isArray(cfg.account_keyboard_layout) && <Section
+            title={isFa ? "چیدمان حساب و کیف پول" : "Account and wallet layout"}
+            actions={<Button busy={saving} tone="primary" onClick={() => void saveKeys(["account_keyboard_layout"])}>
+              {isFa ? "ذخیره چیدمان" : "Save layout"}
+            </Button>}>
+            <AccountLayout fa={isFa} rows={cfg.account_keyboard_layout as AccountCell[][]}
+              change={rows => setVal("account_keyboard_layout", rows)} />
+          </Section>}
           <Section title={isFa ? "مدیای ۱۰ بخش" : "Section Media"}>
             <div className="mt-0 grid grid-cols-1 gap-3 border-t-0 pt-0 md:grid-cols-3">
               <Field label={isFa ? "بخش" : "Section"}>
                 {(id) => (
-                  <Input value={mediaSection} onChange={(e) => setMediaSection(e.target.value)} id={id} />
+                  <Select id={id} value={mediaSection} onChange={e => {
+                    const section = e.target.value;
+                    const record = sectionMedia.find(item => item.section_id === section);
+                    setMediaSection(section);
+                    setMediaType(String(record?.media_type ?? "photo"));
+                    setMediaFileId(String(record?.file_id ?? ""));
+                    setMediaCaption(String(record?.caption ?? ""));
+                  }}>
+                    {["start", "buy", "renew", "trial", "services", "wallet", "support", "tariffs", "help", "card"].map((key, index) =>
+                      <option key={key} value={key}>{isFa ? ["شروع", "خرید", "تمدید", "تست", "سرویس‌ها", "کیف پول", "پشتیبانی", "تعرفه", "آموزش", "پرداخت کارتی"][index] : key}</option>)}
+                  </Select>
+                )}
+              </Field>
+              <Field label={isFa ? "نوع رسانه" : "Media type"}>
+                {(id) => (
+                  <Select id={id} value={mediaType} onChange={e => setMediaType(e.target.value)}>
+                    {["photo","animation","video","sticker"].map((key, i) =>
+                      <option key={key} value={key}>{isFa ? ["عکس","گیف","ویدیو","استیکر"][i] : key}</option>)}
+                  </Select>
                 )}
               </Field>
               <Field label="Telegram file_id / URL">
@@ -552,7 +637,7 @@ export function Operations() {
               </Field>
               <Field label={isFa ? "کپشن" : "Caption"}>
                 {(id) => (
-                  <Input value={mediaCaption} onChange={(e) => setMediaCaption(e.target.value)} id={id} />
+                  <Input disabled={mediaType === "sticker"} value={mediaCaption} onChange={(e) => setMediaCaption(e.target.value)} id={id} />
                 )}
               </Field>
             </div>
@@ -563,7 +648,7 @@ export function Operations() {
                   if (!mediaSection.trim() || !mediaFileId.trim()) return;
                   await call(`/api/admin/foxima/section-media/${encodeURIComponent(mediaSection.trim())}`, {
                     method: "PUT",
-                    body: { media_type: "photo", file_id: mediaFileId.trim(), caption: mediaCaption },
+                    body: { media_type: mediaType, file_id: mediaFileId.trim(), caption: mediaType === "sticker" ? "" : mediaCaption },
                   });
                   toast(isFa ? "مدیای بخش ذخیره شد" : "Media saved", "ok");
                   void loadAll();
@@ -707,6 +792,12 @@ export function Operations() {
         <div className="space-y-4">
           <Section title={isFa ? "گزارش قطعی سرویس‌ها (Service Disputes)" : "Service Outage Disputes"}>
             <div className="space-y-2 text-xs">
+              {disputes.length > 1 && (
+                <>
+                  <p>{isFa ? "استان و اپراتور در گزارش‌های این فهرست (حداکثر ۲۰۰ گزارش اخیر)" : "Provinces and networks in this list (up to 200 latest reports)"}</p>
+                  <OutageTags rows={disputes} />
+                </>
+              )}
               {disputes.length === 0 && <p className="text-[var(--muted)]">{isFa ? "موردی ثبت نشده است." : "No disputes."}</p>}
               {disputes.map((d) => (
                 <div key={String(d.id)} className="flex items-center justify-between rounded-lg bg-[var(--bg)] p-3">
@@ -714,7 +805,8 @@ export function Operations() {
                     <div className="font-semibold">
                       #{String(d.id)} — service #{String(d.service_id)} ({String(d.status)})
                     </div>
-                    <div className="text-[var(--muted)]">{String(d.reason ?? "")}</div>
+                    <OutageTags rows={[d]} />
+                    <div className="whitespace-pre-wrap break-words text-[var(--muted)]" dir="auto">{String(d.message ?? "")}</div>
                   </div>
                   {d.status === "open" && (
                     <Button
@@ -910,4 +1002,76 @@ function DepositRow({ row, isFa, onDone }: { row: JsonMap; isFa: boolean; onDone
       </div>
     </div>
   );
+}
+
+type AccountCell = { id: string; style: string };
+const accountLabels: Record<string, [string, string]> = {
+  pending_payments: ["پیگیری پرداخت", "Pending payments"],
+  crypto_review: ["بررسی رمزارز", "Crypto review"],
+  tickets: ["تیکت‌ها", "Tickets"],
+  topup: ["شارژ کیف پول", "Top up"],
+  wallet_transfer: ["انتقال", "Transfer"],
+  gift_code: ["هدیه", "Gift code"],
+  transactions: ["تراکنش‌ها", "Transactions"],
+  referrals: ["دعوت دوستان", "Referrals"],
+  wheel: ["گردونه", "Wheel"],
+  phone_verify: ["تأیید شماره", "Verify phone"],
+  codes: ["کدهای من", "My codes"],
+  orders: ["سفارش‌ها", "Orders"],
+  back: ["بازگشت", "Back"],
+};
+
+function AccountLayout({ fa, rows, change }: {
+  fa: boolean;
+  rows: AccountCell[][];
+  change: (next: AccountCell[][]) => void;
+}) {
+  const label = (id: string) => accountLabels[id]?.[fa ? 0 : 1] ?? id;
+  const apply = (next: AccountCell[][]) => change(next.filter(row => row.length));
+  const used = new Set(rows.flat().map(cell => cell.id));
+  const missing = Object.keys(accountLabels).filter(id => !used.has(id));
+  const adjust = (index: number, position: number, target: number, slot: number) => {
+    const next = rows.map(row => [...row]);
+    const [cell] = next[index]!.splice(position, 1);
+    if (target === next.length) next.push([]);
+    next[target]!.splice(slot, 0, cell!);
+    apply(next);
+  };
+  return <div className="space-y-3">
+    <p className="text-sm text-[var(--muted)]">{fa
+      ? "دکمه‌های پرداخت فقط برای پرداخت‌های در انتظار و با مینی‌اپ فعال نمایش داده می‌شوند. بازگشت همیشه در دسترس است."
+      : "Payment actions appear for pending payments with the Mini App enabled. Back is always available."}</p>
+    {rows.map((row, i) => <div key={i} className="space-y-2 rounded-xl bg-[var(--bg)] p-3">
+      <div className="flex items-center gap-2">
+        <strong>{fa ? "ردیف" : "Row"} {i + 1}</strong>
+        {[ -1, 1 ].map(step => <Button key={step} small disabled={!rows[i + step]} onClick={() => {
+          const next = rows.slice();
+          next[i] = rows[i + step]!;
+          next[i + step] = row;
+          change(next);
+        }}>{step < 0 ? (fa ? "بالا" : "Up") : (fa ? "پایین" : "Down")}</Button>)}
+      </div>
+      {row.map((cell, j) => <div key={cell.id} className="flex flex-wrap items-center gap-2">
+        <span className="min-w-32">{label(cell.id)}</span>
+        <Select aria-label={label(cell.id)} value={cell.style} onChange={e => change(rows.map(r =>
+          r.map(c => c.id === cell.id ? { ...c, style: e.target.value } : c)))}>
+          <option value="none">{fa ? "عادی" : "Default"}</option>
+          <option value="primary">{fa ? "آبی" : "Blue"}</option>
+          <option value="success">{fa ? "سبز" : "Green"}</option>
+          <option value="danger">{fa ? "قرمز" : "Red"}</option>
+        </Select>
+        <Select aria-label={(fa ? "انتقال به ردیف " : "Move to row ") + label(cell.id)} value={i}
+          onChange={e => adjust(i, j, Number(e.target.value), 8)}>
+          {rows.map((r, k) => <option key={k} value={k} disabled={k !== i && r.length >= 8}>{fa ? "ردیف" : "Row"} {k + 1}</option>)}
+          <option value={rows.length}>{fa ? "ردیف جدید" : "New row"}</option>
+        </Select>
+        {j > 0 && <Button small onClick={() => adjust(i, j, i, j - 1)}>{fa ? "یک جایگاه قبل" : "Move earlier"}</Button>}
+        {cell.id !== "back" && <Button small tone="danger" onClick={() => apply(rows.map(r => r.filter(c => c.id !== cell.id)))}>
+          {fa ? "حذف" : "Remove"}
+        </Button>}
+      </div>)}
+    </div>)}
+    <div className="flex flex-wrap gap-2">{missing.map(id => <Button key={id} small
+      onClick={() => change([...rows, [{ id, style: "none" }]])}>+ {label(id)}</Button>)}</div>
+  </div>;
 }

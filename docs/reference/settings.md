@@ -8,6 +8,10 @@ Each shop's settings, changed in the admin panel under Settings (appearance ones
 
 | Key | Type | Default | Meaning |
 |---|---|---|---|
+| `admission_enabled` | bool | false | Review new customers. Review with /admissions. Existing customers are unaffected |
+| `staff_self_enabled` | bool | false | Complimentary staff service. Use /staffservice as an authorized owner or admin. Once per month by default |
+| `staff_self_plans` | list | [] | Personal staff plans. Empty allows all eligible direct panel plans |
+| `staff_self_quota` | int | 1 | Monthly personal service quota. 1 to 30 orders per manager each calendar month |
 | `bot_enabled` | bool | true | Bot is on. When off, users only get the maintenance message and the Mini App is closed. Staff (you included) still see the bot as usual so they can work; test from an ordinary account. It can take up to 15 seconds |
 | `languages` | list | ["fa", "en"] | Bot languages. Language codes, e.g. fa, en |
 | `require_phone` | bool | false | Ask for phone number. People share their number before using the bot |
@@ -17,6 +21,7 @@ Each shop's settings, changed in the admin panel under Settings (appearance ones
 | `terms_required` | bool | false | Require terms |
 | `terms_version` | int | 1 | Terms version. Raising it asks everyone to accept again |
 | `terms_when` | str | "entry" | When to ask for the terms. Entry: before anything in the bot and Mini App. Purchase: only before buying (and after each new version) |
+| `record_delete_button` | bool | false | Delete button on customer notifications. Customers can delete the private message. Payments, orders and tickets remain on record |
 | `typed_confirm_enabled` | bool | false | Type to confirm deletions. Deleting a service, a bulk delete or disable, and a large refund need a typed confirmation. Turn it on after the panel shows the confirm dialog |
 | `typed_confirm_refund_min` | int | 1000000 | Typed confirmation for refunds from (Toman). Refunds of this amount or more need the amount typed. Empty: never |
 | `discounts_enabled` | bool | true | Enable discount codes. Turn off to temporarily hide and block discount codes in both bot and Mini App |
@@ -42,6 +47,7 @@ Each shop's settings, changed in the admin panel under Settings (appearance ones
 
 | Key | Type | Default | Meaning |
 |---|---|---|---|
+| `trial_owner_unlimited` | bool | false | Unlimited trials for primary owners. Configured server owners may repeat trials without daily limits. Panel availability and capacity still apply |
 | `trial_enabled` | bool | true | Free trial on |
 | `trial_panel_id` | int | — | Trial panel. Legacy single-panel pin; leave empty to use Trial panels list or all allowed panels |
 | `trial_panel_ids` | list | [] | Trial panels. Choose any number of panels that offer trials. Empty allows every active panel with trials enabled |
@@ -62,9 +68,12 @@ Each shop's settings, changed in the admin panel under Settings (appearance ones
 
 | Key | Type | Default | Meaning |
 |---|---|---|---|
+| `inviter_coupon_percent` | int | 0 | Inviter coupon after first purchase. 0 disables issuance. 1–90% off, one use per private code, valid for 7 days |
 | `referral_enabled` | bool | true | Referrals on |
 | `referral_required` | bool | false | Invitation only (inviter required). A newcomer must come through a customer's invite link or send their invite code. Customers who bought before, and staff, are exempt |
 | `referral_percent` | int | 10 | Reward percent. Of the referred person's first purchase |
+| `referral_separate` | bool | false | Separate referral income. New rewards for regular customers go to a separate account |
+| `referral_min_payout` | int | 0 | Minimum referral payout (Toman). Applies to card withdrawals. Zero disables the floor |
 | `referral_min_order` | int | 0 | Smallest first order that earns a referral reward (Toman) |
 | `referral_daily_max` | int | 0 | Referral rewards per inviter per day. Stops reward farming with fake accounts; 0 means no limit |
 | `referral_monthly_max` | int | 0 | Referral rewards per inviter per 30 days. 0 means no limit |
@@ -80,21 +89,64 @@ Each shop's settings, changed in the admin panel under Settings (appearance ones
 | `referral_config_gb` | int | 5 | Free config size (GB). Used when the source is “Custom size and days” |
 | `referral_config_days` | int | 30 | Free config duration (days). Used when the source is “Custom size and days” |
 | `referral_config_panel_id` | int | — | Free config panel. Used when the source is “Custom size and days”: the config is made on this panel |
+| `welcome_coupon_percent` | int | 0 | Referred customer welcome coupon. 0 disables issuance. 1–90% off, one use per private code, valid for 7 days |
 | `start_gift_amount` | int | 0 | Welcome gift for new customers (Toman). Added to the wallet once, on first /start. 0 turns it off; keep it small |
 | `start_gift_referred_only` | bool | true | Welcome gift only for invited customers |
+| `club_unit` | int | 0 | Toman per club point. Completed purchases and renewals only. Zero disables awards. Refunds reverse the original points |
+| `catalog_discount_draw_low` | int | 0 | Minimum surprise amount. Above the maximum disables this rule |
+| `catalog_discount_draw_high` | int | 0 | Maximum surprise amount. Zero disables. The draw stays fixed per customer and plan each month |
+| `catalog_discount_draw_min_pct` | int | 0 | Minimum surprise percentage. Range 0 to 90 |
+| `catalog_discount_draw_max_pct` | int | 0 | Maximum surprise percentage. Zero disables. The larger eligible saving wins |
+| `catalog_discount_draw_fixed_budget` | int | 0 | Monthly fixed discount budget. Zero means unlimited. Open orders reserve funds |
+| `catalog_discount_draw_percent_budget` | int | 0 | Monthly percentage discount budget. Calendar month in bot time. Zero means unlimited |
+| `catalog_discount_draw_minimum` | int | 0 | Minimum surprise subtotal. Minimum before the draw |
+| `catalog_discount_draw_plans` | list | [] | Eligible surprise plans. Empty allows all plans |
+| `catalog_discount_draw_quota` | int | 0 | Monthly draws per customer. Discounted order count. Zero means unlimited |
+| `catalog_discount_draw_renew` | bool | false | Surprise on renewal. Manual plan renewals only |
 | `catalog_discount_percent` | int | 0 | Time-limited shop discount (%). On plan prices for customers; resellers keep their own prices. 0 is off |
 | `catalog_discount_until` | str | "" | Discount ends. Empty: until you turn it off |
 | `catalog_discount_category_ids` | list | [] | Only these categories |
+| `next_coupon_percent` | int | 0 | Next-order coupon after purchase or renewal. 0 disables issuance. 1–90% off, one use per private code, valid for 7 days |
+| `club_tiers` | bool | false | Use points for loyalty tiers. Enter the tier thresholds in points when enabled. Monetary spend is unchanged |
 | `loyalty_enabled` | bool | false | Loyalty levels. Customers who spend more get a standing discount. Resellers keep their own discount |
 | `loyalty_tiers` | list | [] | Levels. Total spent on completed orders to reach each level, and its discount (up to 50%) |
+| `return_coupon_percent` | int | 0 | Return coupon after 30 days of inactivity. 0 disables issuance. 1–90% off, one use per private code, valid for 7 days |
 | `wheel_enabled` | bool | false | Lucky wheel. A Lucky wheel button in the bot gives a spin with a prize from the list below |
+| `wheel_min_balance` | int | 0 | Minimum wheel balance. Toman. Zero disables. Bonus spins are exempt |
+| `wheel_service_panel` | int | 0 | Wheel service panel ID. Active panel in this shop |
+| `wheel_service_days` | int | 30 | Wheel service duration. 1 to 3650 days |
+| `wheel_claim_hours` | int | 0 | Wheel claim deadline. Hours, zero for unlimited. Future spins only |
 | `wheel_every_hours` | int | 24 | Hours between spins |
 | `wheel_buyers_only` | bool | true | Wheel only for buyers |
 | `wheel_style` | str | "wheel" | Wheel style. Wheel: your own prizes. Dice: a six wins. Slot: three of a kind wins |
+| `wheel_games_enabled` | bool | false | Telegram games menu (/games and /dice). Requires the wheel and shares its cooldown, buyer and reseller rules. Each game has different winning odds |
+| `wheel_games_prize` | int | 0 | Wallet prize for each game win (0 for free play) |
 | `wheel_dice_prize` | int | 10000 | Dice or slot prize |
 | `wheel_prizes` | list | [{"label": "5,000", "kind": "wallet", "value": 5000, "weight": 30}, {"label": "10%", "kind": "discount", "value": 10, "weight": 20}, {"label": "20,000", "kind": "wallet", "value": 20000, "weight": 5}, {"label": "-", "kind": "nothing", "value": 0, "weight": 45}] | Wheel prizes. The chance of each slice is its weight against the total. Discount prizes become a one-time code valid for 7 days |
 | `lottery_enabled` | bool | false | Lottery button. Shows the Lottery button in the bot. Lotteries themselves are set up on the Lotteries page |
 | `trust_channel_id` | int | — | Trust channel. ID of a public channel where the bot is an admin. Every paid purchase and renewal is posted there as a report with the buyer's id masked (for example 56943******), the plan, category, service and amount, plus a buy button. At most 20 posts go out per hour |
+
+## Loyalty
+
+| Key | Type | Default | Meaning |
+|---|---|---|---|
+| `rebate_extra_days_percent` | int | 0 | Extra days cashback (%). Regular customers only. 0 to 100 percent. Zero disables this reward |
+| `sale_gift_shop_cap` | int | 0 | Monthly shop gift count. UTC month. Zero is unlimited. Independent of cashback |
+| `sale_gift_cap` | int | 0 | Monthly gift count per customer. UTC calendar month including used or refunded awards. Zero is unlimited |
+| `rebate_min_days` | int | 0 | Minimum account age for order cashback. Full days since signup. Zero disables this limit |
+| `sale_gift_min` | int | 0 | Minimum paid amount for gift. Toman after discounts |
+| `rebate_max_days` | int | 0 | Maximum account age for order cashback. Inclusive in full days. Zero disables this limit |
+| `sale_gift_renew` | bool | false | Reward renewals. Apply purchase gift rules to paid renewals |
+| `rebate_first_only` | bool | false | First purchase cashback only. Only the first charged subscription purchase, including a later refund |
+| `sale_gift_valid` | int | 0 | Gift claim window in days. From award time. Zero disables expiry |
+| `rebate_purchase_percent` | int | 0 | Purchase cashback (%). Regular customers only. 0 to 100 percent. Zero disables this reward |
+| `sale_gift_gb` | int | 0 | Purchase gift in GB. Zero disables the gift. Claim with /salegifts |
+| `rebate_renew_percent` | int | 0 | Renewal cashback (%). Regular customers only. 0 to 100 percent. Zero disables this reward |
+| `sale_gift_days` | int | 0 | Gift days. Grant days when no GB gift is set. Zero disables |
+| `rebate_extra_volume_percent` | int | 0 | Extra traffic cashback (%). Regular customers only. 0 to 100 percent. Zero disables this reward |
+| `sale_gift_days_first` | bool | false | Prefer gift days. Grant only one gift when both are configured |
+| `rebate_topup_percent` | int | 0 | Direct wallet top-up cashback (%). Adds to existing top-up bonuses for regular customers. 0 to 100 percent. Zero disables this reward |
+| `score_system_enabled` | bool | false | Score system |
 
 ## Payments
 
@@ -113,6 +165,7 @@ Each shop's settings, changed in the admin panel under Settings (appearance ones
 | `zarinpal_sandbox` | bool | false | Zarinpal sandbox |
 | `stars_enabled` | bool | false | Telegram Stars |
 | `stars_rate` | int | 2000 | Toman per Star |
+| `reviewed_receipt_cleanup` | bool | false | Remove reviewed receipt messages. Remove copies sent to reviewers and the receipt channel. If deletion is unavailable, show the decision on the message. Payment records are retained |
 | `receipt_duplicate_block` | bool | false | Block duplicate receipts. When off, duplicates are only flagged |
 | `card_auto_approve` | bool | false | Auto-approve receipts. Small receipts from customers with a clean history are approved without review; duplicates never are |
 | `card_auto_max_amount` | int | 300000 | Auto-approve up to |
@@ -150,8 +203,18 @@ Each shop's settings, changed in the admin panel under Settings (appearance ones
 
 | Key | Type | Default | Meaning |
 |---|---|---|---|
+| `ticket_intake` | bool | true | Accept new tickets |
+| `ticket_open_limit` | int | 3 | Open tickets per customer (1–50) |
+| `ticket_body_max` | int | 3500 | Ticket message length (100–3500) |
+| `ticket_message_limit` | int | 0 | Messages per customer per window (0 off, up to 100) |
+| `ticket_reopen_days` | int | 0 | Reopen on customer reply within days (0 off, maximum 90) |
+| `ticket_window_minutes` | int | 10 | Message window in minutes (1–1440) |
+| `ticket_files_enabled` | bool | true | Allow customer attachments |
+| `ticket_file_mb` | int | 4 | Customer attachments (1–20 MiB in Telegram, web capped at 4) |
 | `ticket_auto_close_days` | int | 0 | Auto-close answered tickets. When you answered a ticket and the customer wrote nothing for this many days, it closes by itself. A ticket where the customer waits on you never closes by itself. 0 turns it off (0–365 days) |
 | `ticket_reminder_minutes` | int | 0 | Unanswered ticket reminder (minutes). Remind staff about open customer tickets waiting longer than this many minutes (0 disables) |
+| `ticket_live_seconds` | int | 0 | Active ticket window. 1 to 3600 seconds. Zero disables live views |
+| `ticket_live_silent` | bool | false | Silent live replies. By default Telegram is asked to notify with sound |
 | `ticket_single_alert` | bool | false | One alert per open ticket. Avoid repeated staff DMs on consecutive customer messages until staff replies |
 | `ticket_miniapp_only` | bool | false | Tickets in Mini App only. Send customers to the Mini App tickets screen instead of creating tickets inside Telegram chat (requires an HTTPS public URL) |
 | `support_faq` | list | [] | Support FAQ items. Common Q&A buttons shown before opening a new support ticket: [{"q": "...", "a": "..."}] |
@@ -181,8 +244,12 @@ Each shop's settings, changed in the admin panel under Settings (appearance ones
 
 | Key | Type | Default | Meaning |
 |---|---|---|---|
+| `miniapp_theme_choice` | bool | false | Customer theme selection. Enabling this publishes all saved library themes to customers |
 | `miniapp_enabled` | bool | true | Mini App is on. The bot shows the button that opens the Mini App |
+| `miniapp_themes` | dict | {} | Mini App themes. Save up to 20 named themes in Appearance |
 | `miniapp_accent` | str | "" | Mini App accent colour. A preset, or any #RRGGBB colour; the readable ink is chosen automatically. Each reseller bot has its own |
+| `miniapp_allow_mode` | bool | true | Let customers select light or dark mode |
+| `miniapp_allow_palette` | bool | false | Let customers choose a color palette |
 | `miniapp_logo` | bool | false | Mini App logo from the bot's profile photo. The bot's Telegram profile photo shows beside the shop name on the Mini App home screen (cached for a few hours) |
 | `miniapp_notice` | str | "" | Mini App home notice. One short paragraph (300 characters at most) above the wallet. Empty means none |
 | `miniapp_notice_expires_at` | str | "" | Mini App notice expiry (UTC ISO). Optional ISO timestamp (e.g. 2026-12-01T20:00:00Z) to automatically clear the Mini App notice banner |
@@ -193,7 +260,16 @@ Each shop's settings, changed in the admin panel under Settings (appearance ones
 | `premium_emojis` | dict | {} | — |
 | `start_media` | dict | {} | — |
 | `buy_banner_file_id` | str | "" | — |
+| `menu_persistent` | bool | false | Keep the reply keyboard visible. Ask Telegram to show the reply keyboard whenever the typing keyboard is hidden. Support depends on the client |
+| `menu_restart_row` | bool | false | Show a restart row (/start) on the reply keyboard |
 | `menu_mode` | str | "reply" | — |
+| `start_reaction` | str | "" | Start reaction |
+| `start_decorations` | bool | true | Start reactions and effects |
+| `start_big_reaction` | bool | true | Large start reaction |
+| `start_media_enabled` | bool | true | Show welcome media |
+| `start_effect` | str | "" | Welcome effect |
+| `keyboard_restart` | bool | false | Show a restart row on the reply keyboard |
+| `keyboard_persistent` | bool | false | Keep keyboard open |
 | `menu_cleanup` | bool | true | Keep only the latest menu in the chat. When the bot sends the home menu again it deletes the previous one in that chat, so stale buttons do not pile up. Other messages (orders, payments, configs) are left alone |
 | `connection_guides` | list | [] | — |
 | `help_items` | list | [] | — |
@@ -212,13 +288,23 @@ Each shop's settings, changed in the admin panel under Settings (appearance ones
 
 | Key | Type | Default | Meaning |
 |---|---|---|---|
+| `zibal_sandbox` | bool | false | Zibal sandbox without wallet credit |
+| `zibal_enabled` | bool | false | Zibal. Needs the server's public address |
 | `aqayepardakht_enabled` | bool | false | Aqayepardakht. Needs the server's public address |
+| `zibal_merchant` | str (secret) | — | Zibal merchant |
 | `aqayepardakht_pin` | str (secret) | — | Aqayepardakht PIN |
 | `tetra98_enabled` | bool | false | Tetra98 (IranPay). Needs the server's public address |
 | `tetra98_api_key` | str (secret) | — | Tetra98 API key |
 | `variza_enabled` | bool | false | Variza. In the Variza panel set the webhook to your server's public address followed by /api/pay/gw/variza. Payments are credited only from that signed webhook |
 | `variza_api_token` | str (secret) | — | Variza API token |
 | `variza_webhook_secret` | str (secret) | — | Variza webhook secret |
+| `bbc_enabled` | bool | false | BezanBeCard · Enabled |
+| `bbc_api_key` | str (secret) | — | BezanBeCard · API key |
+| `cardpay_enabled` | bool | false | CardPay · Enabled |
+| `cardpay_api_key` | str (secret) | — | CardPay · API key |
+| `cardpay_url` | str | "" | CardPay · HTTPS address |
+| `cardpay_secret` | str (secret) | — | CardPay · Signing secret |
+| `cardpay_bank_card_id` | str | "" | CardPay · Optional bank card ID |
 | `abangateway_enabled` | bool | false | AbanGateway. Needs the server's public address |
 | `abangateway_url` | str | "" | AbanGateway address. The https address AbanGateway gave you, without /create at the end |
 | `abangateway_api_key` | str (secret) | — | AbanGateway API key |
@@ -286,6 +372,7 @@ Each shop's settings, changed in the admin panel under Settings (appearance ones
 
 | Key | Type | Default | Meaning |
 |---|---|---|---|
+| `auto_renew_lead_hours` | int | 1 | Auto-renew hours before expiry (0–72, carry-over or extra days only) |
 | `renew_resets_usage` | bool | true | Renewal resets usage. When off, leftover data carries over |
 | `renew_mode` | str | "" | When renewing. extend_reset, extend_carry, restart_reset or restart_carry; empty follows "Renewal resets usage". A plan can choose its own |
 | `warn_remaining_percent` | int | 10 | Low data warning (% left) |
@@ -311,17 +398,43 @@ Each shop's settings, changed in the admin panel under Settings (appearance ones
 | `extra_day_min` | int | 0 | Least extra days in one order (0: no bound) |
 | `extra_day_max` | int | 0 | Most extra days in one order (0: no bound) |
 | `upgrade_enabled` | bool | true | Plan upgrades |
+| `short_first_hours` | int | 0 | first auto-renew shortfall reminder (hours). Hours since the first failed renewal. Zero disables this reminder, maximum 168. The immediate notice stays on |
+| `short_last_hours` | int | 0 | last auto-renew shortfall reminder (hours). Hours since the first failed renewal. Zero disables this reminder, maximum 168. The immediate notice stays on |
+| `pause_enabled` | bool | false | Temporary service pause. Active timed subscriptions only. Use /pause with the service ID |
+| `pause_days` | int | 1 | Maximum pause days. 1 to 90 |
+| `pause_count` | int | 1 | Pauses per expiry period. 1 to 10 |
+| `pause_min_days` | int | 0 | Days required before expiry. 0 to 30 |
+| `pause_plans` | list | [] | Plans eligible for pauses. Empty allows all plans |
+| `emergency_enabled` | bool | false | Enable emergency packs. Use /emergency with the exhausted service ID |
+| `emergency_gb` | int | 1 | Emergency volume (1–20 GB). Emergency volume (1–20 GB) |
+| `emergency_hours` | int | 24 | Emergency duration (1–72 hours). Emergency duration (1–72 hours) |
+| `emergency_cooldown` | int | 30 | Emergency cooldown (1–365 days). Once per purchase or renewal, subject to cooldown |
+| `emergency_minimum` | int | 0 | Minimum previous purchase. Required amount of a purchase or renewal on this service |
+| `emergency_daily` | int | 0 | Daily emergency pack limit. Zero disables the daily shop limit |
+| `emergency_plans` | list | [] | Eligible emergency plans. Empty allows all plans |
+| `emergency_price` | int | 0 | Emergency pack price. Zero is free. Paid claims require price confirmation |
+| `emergency_auto` | bool | false | Automatic emergency pack. Paid packs require one-time /eauto consent. No queued renewal or staff review |
+| `emergency_review` | bool | false | Staff approval for emergency packs. Disables automatic grants. Customer claims again after approval |
+| `emergency_ttl` | int | 24 | Emergency approval window. 1 to 168 hours from submission |
+| `emergency_on_limit` | bool | true | Emergency on data exhaustion. Allow limited services |
+| `emergency_on_expiry` | bool | true | Emergency on expiry. Allow expired services |
 | `renew_queue_when_active` | bool | false | Reserve renewals for active services. Renewing a service that still has time and data applies when the current period ends |
 | `ban_disables_services` | bool | true | Banning disables services. Banning a customer turns their services off; unbanning turns them back on |
 | `branded_sub_links` | bool | true | Subscription links on your domain. Customers see a /s/... link on the bot's domain and the panel address stays hidden |
 | `app_links` | list | [] | App buttons on the subscription page. {url} becomes the subscription link and {title} the shop name |
 | `move_enabled` | bool | true | Customers can change location. A button on each active service moves it to another location with its remaining data and end date |
+| `location_prefixes` | str | "" | Location prefixes. Comma-separated. The longest matching prefix is removed |
+| `location_show_prefix` | bool | true | Show location prefixes. Turn off to hide prefixes in the bot and Mini App |
 | `move_price` | int | 0 | Location change price. 0 means free |
 | `self_delete_enabled` | bool | false | Customers can delete their own services |
 | `self_delete_refund_percent` | int | 80 | Refund of the unused value (%). What share of the unused part (time or data, whichever is less) of the last payment goes back to the wallet. 0 means no refund |
 | `self_delete_require_approval` | bool | false | Require staff approval for self-delete. Customers submit a cancellation request instead of deleting the service immediately; staff approve or reject it on the Services page |
 | `ip_notice_enabled` | bool | true | Tell customers when a device is cut off. For plans with a device limit on 3x-ui and Rebecca panels: when a new device pushes an older one off, the customer gets a short notice (at most once an hour) |
 | `max_active_services` | int | 0 | Most active services per customer. Active services plus orders on their way. 0 is no cap; resellers have their own |
+| `service_import_paths` | str | "" | Allowed subscription paths e.g. /sub,/link (blank allows all, usernames independent) |
+| `service_import_owners` | str | "" | Allowed panel admins separated by commas (blank allows all) |
+| `service_import_limit` | int | 0 | Approved and pending imports per customer (0 unlimited) |
+| `service_import_first` | bool | false | Show import at the top of My services |
 | `service_import_enabled` | bool | false | Add a previous service. A button in My services lets a customer add a service they have on these panels by its subscription link or username |
 | `service_import_auto` | bool | true | Approve at once when the panel note has their Telegram id. Otherwise the request waits for staff on the Services page |
 | `service_import_panel_ids` | list | [] | Panels a previous service may come from |
@@ -367,6 +480,8 @@ Each shop's settings, changed in the admin panel under Settings (appearance ones
 | `bulk_buy_max` | int | 20 | Most services per bulk purchase |
 | `bulk_buy_resellers_only` | bool | true | Bulk buying for resellers only |
 | `bulk_buy_tiers` | list | [] | Bulk buy quantity discounts. E.g. 10% off from 5 items. The highest tier reached counts |
+| `credit_monthly` | bool | false | Monthly credit statements. Close credit balances at the first metered billing run after each UTC calendar month |
+| `credit_due_days` | int | 7 | Credit payment term in days. 0–90 days from month end. Applies to newly issued statements |
 | `reseller_web_access` | bool | true | Web panel for approved resellers. On approval a reseller gets its own sign-in here (a Telegram code, no password) to sell, renew and see reports |
 | `reseller_membership_price` | int | 0 | Reseller membership price (Toman). 0 turns it off. Customers pay from the wallet and become resellers at once, without an application |
 | `reseller_membership_group_id` | int | — | Group for paid members (group ID) |
@@ -459,12 +574,6 @@ Each shop's settings, changed in the admin panel under Settings (appearance ones
 | `wheel_resellers_enabled` | bool | false | Wheel for resellers |
 | `lottery_resellers_enabled` | bool | false | Lottery for resellers |
 | `first_wheel_free` | bool | false | First wheel spin free |
-
-## Loyalty
-
-| Key | Type | Default | Meaning |
-|---|---|---|---|
-| `score_system_enabled` | bool | false | Score system |
 
 ## Referrals
 

@@ -10,6 +10,7 @@ from aiogram.fsm.storage.base import BaseStorage
 from aiogram.fsm.storage.redis import DefaultKeyBuilder, RedisStorage
 from aiogram.types import BotCommand, CallbackQuery, Message
 
+from paurubot.bot import posts, reservations
 from paurubot.bot.context import ContextMiddleware, GateMiddleware, StaffIdentity
 from paurubot.bot.dedupe import UpdateDedupeMiddleware
 from paurubot.bot.routers import (
@@ -30,19 +31,27 @@ from paurubot.bot.routers import (
     admin_tools,
     admin_user_actions,
     admin_users,
+    admission,
     business,
+    club,
+    draw,
+    emergency,
     foxima,
     growth,
+    pause,
     resale_bot,
     resale_broadcast,
     resale_customization,
     resale_discounts,
     resale_reports,
     reseller,
+    sale_gifts,
     services,
     shop,
+    staff_self,
     start,
     wallet,
+    wheel_claim,
 )
 from paurubot.i18n import Texts
 
@@ -124,11 +133,15 @@ def build_dispatcher(storage: BaseStorage | None = None, shop_id: int | None = N
     dp.callback_query.middleware(antispam)
     dp.include_routers(
         business.router,
+        club.router,
         start.router,
+        posts.router,
         admin_navigation.router,
         admin.router,
         admin_users.router,
         admin_customer.router,
+        admission.router,
+        staff_self.router,
         admin_panels.router,
         admin_finance.router,
         admin_shop.router,
@@ -141,7 +154,12 @@ def build_dispatcher(storage: BaseStorage | None = None, shop_id: int | None = N
         admin_growth.router,
         admin_extra.router,
         shop.router,
+        reservations.router,
+        draw.router,
+        emergency.router,
         services.router,
+        sale_gifts.router,
+        pause.router,
         wallet.router,
         reseller.router,
         resale_bot.router,
@@ -151,6 +169,7 @@ def build_dispatcher(storage: BaseStorage | None = None, shop_id: int | None = N
         resale_reports.router,
         accounts.router,
         account.router,
+        wheel_claim.router,
         growth.router,
         foxima.router,
         fallback,
@@ -166,5 +185,7 @@ async def set_commands(bot: Bot, t_fa: Texts, t_en: Texts) -> None:
             BotCommand(command="help", description=t("cmd_help")),
             BotCommand(command="language", description=t("cmd_language")),
             BotCommand(command="marketing", description=t("cmd_marketing")),
+            BotCommand(command="advanced", description=t("advanced_menu")),
+            BotCommand(command="qr", description=t("qr_create_text")),
         ]
         await bot.set_my_commands(commands, language_code=language)

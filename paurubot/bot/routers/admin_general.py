@@ -139,7 +139,7 @@ def hub_kb(t: Texts, staff: StaffIdentity, cfg: dict[str, Any]) -> InlineKeyboar
 def main_extra_rows(t: Texts, cfg: dict[str, Any]) -> list[list[InlineKeyboardButton]]:
     """Rows of the main-options table that are not plain feature switches."""
     scope = phone_scope(cfg)
-    media = bool((cfg.get("start_media") or {}).get("file_id"))
+    media = bool(cfg.get("start_media"))
     status = t(f"adm_gs_scope_{scope}")
     return [
         [

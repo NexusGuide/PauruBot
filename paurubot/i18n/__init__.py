@@ -183,9 +183,17 @@ class Texts:
         self.locale = locale if locale in LOCALES else DEFAULT_LOCALE
         self._overrides = overrides or {}
         self.context = dict(context or {})
+        self.location_settings: dict[str, Any] = {}
+
+    def location_name(self, title: str) -> str:
+        from paurubot.core.location_names import display
+
+        return display(title, self.location_settings)
 
     def with_locale(self, locale: str) -> Texts:
-        return Texts(locale, self._overrides, self.context)
+        other = Texts(locale, self._overrides, self.context)
+        other.location_settings = self.location_settings
+        return other
 
     def raw(self, key: str) -> str:
         return (

@@ -78,3 +78,4 @@ test('section buttons: the panel offers every section the server accepts, each w
   for(const a of ['accounts','reseller','miniapp','wheel','lottery'])assert(BUTTON_ACTIONS.includes(a));
   assert(BUTTON_ACTIONS.every(a=>translator('fa')(`act_${a}`).length>2&&translator('en')(`act_${a}`).length>2));
 });
+test('Telegram copies without local text keep the history readable',()=>assert.equal(parseRow({...row(),text:null}).text,''));

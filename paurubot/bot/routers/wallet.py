@@ -4,12 +4,14 @@ import logging
 from typing import Any
 
 from aiogram import Bot, F, Router
+from aiogram.filters import Command, CommandObject
 from aiogram.fsm.context import FSMContext
 from aiogram.types import CallbackQuery, LabeledPrice, Message, PreCheckoutQuery
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from paurubot.bot import keyboards
+from paurubot.bot.account_layout import account_keyboard, payment_keyboard
 from paurubot.bot.callbacks import Pay, Receipt, Wallet
 from paurubot.bot.routers.start import menu
 from paurubot.bot.states import WalletStates
@@ -39,16 +41,77 @@ async def wallet_text(session: AsyncSession, customer: Customer, t: Texts) -> st
     balance = await wallet_balance(session, customer.shop_id, customer.id)
     text = t("wallet_home", balance=money(balance), id=customer.telegram_id)
     cfg = await shop_settings.load(session, customer.shop_id)
+    from paurubot.ledger.invites import summary
+
+    available, pending, paid = await summary(session, customer)
+    if (cfg.get("referral_separate") and not customer.is_reseller) or available or pending or paid:
+        text += "\n" + t(
+            "invite_balances", available=money(available), pending=money(pending), paid=money(paid)
+        )
+        from paurubot.ledger.invites import minimum
+
+        text += "\n" + t("invite_minimum", amount=money(await minimum(session, customer.shop_id)))
     tiers = cfg.get("loyalty_tiers") or []
     if cfg.get("loyalty_enabled") and tiers and not customer.is_reseller:
-        tier = growth.tier_for(tiers, customer.total_spent)
+        score = customer.club_points if cfg.get("club_tiers") else customer.total_spent
+        tier = growth.tier_for(tiers, score)
         if tier:
             text += "\n" + t("tier_line", title=esc(tier["title"]), percent=tier["percent"])
-        upcoming = growth.next_tier(tiers, customer.total_spent)
+        upcoming = growth.next_tier(tiers, score)
         if upcoming:
-            left = int(upcoming["min_spent"]) - int(customer.total_spent)
-            text += "\n" + t("tier_next", title=esc(upcoming["title"]), amount=money(left))
+            left = int(upcoming["min_spent"]) - int(score)
+            text += "\n" + t(
+                "tier_next_points" if cfg.get("club_tiers") else "tier_next",
+                title=esc(upcoming["title"]),
+                amount=money(left),
+            )
     return text
+
+
+@router.message(Command("invitecard"), F.chat.type == "private")
+async def invite_card(message: Message, session: AsyncSession, customer: Customer, t: Texts) -> None:
+    from paurubot.db.models import VerifiedCard
+    from paurubot.ledger.invites import request_card
+    from paurubot.ledger.posting import LedgerError
+
+    args = (message.text or "").split()
+    if len(args) != 3:
+        cards = await session.scalars(
+            select(VerifiedCard)
+            .where(
+                VerifiedCard.customer_id == customer.id,
+                VerifiedCard.shop_id == customer.shop_id,
+                VerifiedCard.status == "approved",
+            )
+            .order_by(VerifiedCard.id.desc())
+            .limit(30)
+        )
+        await message.answer(
+            t("invite_card_help") + "\n" + "\n".join(f"{i.id} · {esc(i.masked)}" for i in cards)
+        )
+        return
+    try:
+        jid = await request_card(session, customer, int(args[1]), int(args[2]), message.message_id)
+    except (ValueError, LedgerError):
+        await message.answer(t("invite_failed"))
+        return
+    await session.commit()
+    await message.answer(t("invite_recorded", number=jid))
+
+
+@router.message(Command("invitewallet"), F.chat.type == "private")
+async def invite_wallet(message: Message, session: AsyncSession, customer: Customer, t: Texts) -> None:
+    from paurubot.ledger.invites import convert
+    from paurubot.ledger.posting import LedgerError
+
+    try:
+        _, value = (message.text or "").split()
+        await convert(session, customer, int(value), message.message_id)
+    except (ValueError, LedgerError):
+        await message.answer(t("invite_wallet_help"))
+        return
+    await session.commit()
+    await message.answer(await wallet_text(session, customer, t))
 
 
 @router.message(Btn("btn_wallet"))
@@ -66,7 +129,7 @@ async def wallet_entry(
     await send_section_banner(message, session, shop_id=customer.shop_id, section_id="wallet")
     await message.answer(
         await wallet_text(session, customer, t),
-        reply_markup=keyboards.wallet_kb(t, transfer=bool(cfg["wallet_transfer_enabled"])),
+        reply_markup=await account_keyboard(session, customer, t, cfg),
     )
 
 
@@ -84,7 +147,7 @@ async def wallet_home(
     await show(
         call,
         await wallet_text(session, customer, t),
-        keyboards.wallet_kb(t, transfer=bool(cfg["wallet_transfer_enabled"])),
+        await account_keyboard(session, customer, t, cfg),
     )
 
 
@@ -99,6 +162,9 @@ async def my_codes(call: CallbackQuery, session: AsyncSession, customer: Custome
         await show(call, t("my_codes_empty"), keyboards.back(t, Wallet(action="home").pack()))
         return
     lines = [t("my_codes_title")]
+    from paurubot.bot.rich_table import table
+
+    grid = [[t("ui_code"), t("ui_value"), t("ui_expires")]]
     for code in codes:
         value = (
             f"{code.value}%"
@@ -107,10 +173,12 @@ async def my_codes(call: CallbackQuery, session: AsyncSession, customer: Custome
         )
         until = jdate(code.expires_at) if code.expires_at else t("unlimited")
         lines.append(t("my_codes_line", code=esc(code.code), value=value, until=until))
+        grid.append([code.code, value, until])
     await show(
         call,
         "\n".join(lines),
         keyboards.copy_kb([(t("btn_copy_code", code=code.code), code.code) for code in codes[:5]]),
+        rich_options={"payload": table(grid, t.locale == "fa")},
     )
 
 
@@ -236,13 +304,19 @@ async def history(
         session, customer.shop_id, customer.id, limit=10, before_id=callback_data.before or None
     )
     if not rows:
-        kb = keyboards.wallet_kb(t, transfer=bool(cfg["wallet_transfer_enabled"]))
+        kb = await account_keyboard(session, customer, t, cfg)
         await show(call, t("history_empty"), kb)
         return
     lines = [t("history_header")]
+    from paurubot.bot.rich_table import table
+
+    grid = [[t("ui_transaction"), t("ui_toman"), t("ui_time")]]
     for entry, journal in rows:
         sign = "+" if entry.amount > 0 else "−"
-        kind = journal.kind.split(":")[-1]
+        kind = "reversal" if journal.kind.startswith("reversal:") else journal.kind.split(":")[-1]
+        grid.append(
+            [t(f"tx_{kind}"), sign + money(abs(entry.amount)), jdate(entry.created_at, with_time=True)]
+        )
         lines.append(
             t(
                 "history_line",
@@ -253,7 +327,12 @@ async def history(
             )
         )
     more = rows[-1][0].id if len(rows) == 10 else None
-    await show(call, "\n".join(lines), keyboards.history_kb(t, more))
+    await show(
+        call,
+        "\n".join(lines),
+        keyboards.history_kb(t, more),
+        rich_options={"payload": table(grid, t.locale == "fa")},
+    )
 
 
 @router.callback_query(Wallet.filter(F.action == "orders"))
@@ -271,7 +350,19 @@ async def my_orders(call: CallbackQuery, session: AsyncSession, customer: Custom
         await show(call, t("orders_empty"), keyboards.back(t, Wallet(action="home").pack()))
         return
     lines = [t("orders_header")]
+    from paurubot.bot.rich_table import table
+
+    grid = [[t("ui_id"), t("ui_order"), t("ui_toman"), t("ui_status"), t("ui_time")]]
     for order in rows:
+        grid.append(
+            [
+                str(order.id),
+                t(f"order_kind_{order.kind.value}"),
+                money(order.amount),
+                t(f"order_state_{order.status.value}"),
+                jdate(order.created_at, with_time=True),
+            ]
+        )
         lines.append(
             t(
                 "orders_line",
@@ -282,7 +373,12 @@ async def my_orders(call: CallbackQuery, session: AsyncSession, customer: Custom
                 date=jdate(order.created_at, with_time=True),
             )
         )
-    await show(call, "\n".join(lines), keyboards.back(t, Wallet(action="home").pack()))
+    await show(
+        call,
+        "\n".join(lines),
+        keyboards.back(t, Wallet(action="home").pack()),
+        rich_options={"payload": table(grid, t.locale == "fa")},
+    )
 
 
 @router.callback_query(Wallet.filter(F.action == "topup"))
@@ -397,6 +493,9 @@ async def pay(
     if help_text:  # the shop's own words for this method, before how to pay (Foxima parity)
         await message.answer(esc(help_text))
     if payment.provider == "card":
+        from paurubot.bot.routers.foxima import send_section_banner
+
+        await send_section_banner(message, session, shop_id=customer.shop_id, section_id="card")
         accounts = "\n".join(
             t("card_line", number=esc(a["number"]), holder=esc(a["holder"]), bank=esc(a["bank"]))
             for a in checkout.instructions["accounts"]
@@ -445,8 +544,11 @@ async def pay(
         )
     elif checkout.redirect_url:
         cfg = await shop_settings.load(session, payment.shop_id)
+        exact = payments.exact_rial(payment)
         gw_text = t(
-            "gateway_instructions", amount=money(payments.amount_to_pay(payment)), payment_id=payment.id
+            "gateway_rial_exact" if exact else "gateway_instructions",
+            amount=money(exact or payments.amount_to_pay(payment)),
+            payment_id=payment.id,
         )
         if bool(cfg.get("gateway_vpn_off_reminder", True)):
             gw_text += "\n\n" + t("gateway_vpn_off_note")
@@ -546,10 +648,43 @@ async def gift_code(
     staff: Any,
     state: FSMContext,
 ) -> None:
+    await redeem_code(message, session, customer, t, cfg, staff, state, message.text or "")
+
+
+@router.callback_query(F.data.regexp(r"^redeem:[A-Za-z0-9_-]{4,32}$"), F.message.chat.type == "private")
+async def redeem_link(
+    call: CallbackQuery,
+    session: AsyncSession,
+    customer: Customer,
+    t: Texts,
+    cfg: dict[str, Any],
+    staff: Any,
+    state: FSMContext,
+) -> None:
+    data = await state.get_data()
+    if data.get("gift_link_token") != (call.data or "")[7:] or not data.get("gift_link_code"):
+        await call.answer(t("gift_invalid"), show_alert=True)
+        return
+    await call.answer()
+    if isinstance(call.message, Message):
+        await state.clear()
+        await redeem_code(call.message, session, customer, t, cfg, staff, state, data["gift_link_code"])
+
+
+async def redeem_code(
+    message: Message,
+    session: AsyncSession,
+    customer: Customer,
+    t: Texts,
+    cfg: dict[str, Any],
+    staff: Any,
+    state: FSMContext,
+    code: str,
+) -> None:
     from paurubot.core import gifts
 
     try:
-        amount = await gifts.redeem(session, customer, message.text or "")
+        amount = await gifts.redeem(session, customer, code)
     except gifts.GiftError as exc:
         await session.rollback()
         await message.answer(t(exc.key))
@@ -689,3 +824,57 @@ async def stars_paid(message: Message, session: AsyncSession, customer: Customer
     if ok:
         await payments.fulfill_one(session, payment.id)
         await message.answer(t("payment_received"))
+
+
+@router.callback_query(Wallet.filter(F.action.in_({"pending_payments", "crypto_review"})))
+async def account_payments(
+    call: CallbackQuery,
+    callback_data: Wallet,
+    session: AsyncSession,
+    customer: Customer,
+    t: Texts,
+    cfg: dict[str, Any],
+) -> None:
+    if (
+        not isinstance(call.message, Message)
+        or call.message.chat.type != "private"
+        or call.message.chat.id != customer.telegram_id
+    ):
+        await call.answer()
+        return
+    markup = await payment_keyboard(session, customer, t, cfg, callback_data.action, callback_data.before)
+    if not markup:
+        await call.answer(t("acct_no_pending"), show_alert=True)
+        return
+    await call.answer()
+    await show(call, t("acct_choose_payment"), markup)
+
+
+@router.callback_query(Wallet.filter(F.action == "phone_verify"))
+async def account_phone(call: CallbackQuery, t: Texts) -> None:
+    await call.answer()
+    if isinstance(call.message, Message) and call.message.chat.type == "private":
+        await call.message.answer(t("fx_acct_phone_verify"), reply_markup=keyboards.share_phone(t))
+
+
+@router.message(Command("cashback"), F.chat.type == "private")
+async def cashback_history(
+    message: Message, session: AsyncSession, customer: Customer, t: Texts, command: CommandObject
+) -> None:
+    from paurubot.core.rebates import history
+
+    arg = (command.args or "0").strip()
+    if not arg.isdecimal() or len(arg) > 18:
+        await message.answer("/cashback")
+        return
+    rows = await history(session, customer, int(arg))
+    lines = [t("ui_cashback_in_toman")]
+    if not rows:
+        lines.append(t("ui_no_entries"))
+    for _, amount, key in rows[:10]:
+        source, identity, *_ = key.split(":")
+        label = t("ui_order") if source == "order" else t("ui_top_up")
+        lines.append(f"{label} #{identity} · {amount:+,}")
+    if len(rows) > 10:
+        lines.append(f"/cashback {rows[9][0]}")
+    await message.answer("\n".join(lines), parse_mode=None)

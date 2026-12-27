@@ -1,3 +1,4 @@
+import type { ShopTheme } from "@shared/shopTheme";
 import type { Announcement, AnnouncementPage } from "@shared/announcements";
 import { ticketListPath, type TicketFilters } from "./ticket-pages";
 import { request } from "@shared/http";
@@ -30,7 +31,9 @@ export interface Me {
     support: string | null;
     languages: string[];
     /** The shop's own look (REF-08); missing from older servers. */
-    brand?: { accent: string | null; hex?: string | null; logo: boolean; notice: string | null };
+    allow_mode?: boolean;
+    allow_palette?: boolean;
+    brand?: { choices?: (ShopTheme & { name: string })[]; theme?: ShopTheme; accent: string | null; hex?: string | null; logo: boolean; notice: string | null };
   };
   /** True on the main shop: this customer may apply to become a partner (0.1.3). */
   partner_apply?: boolean;
@@ -122,12 +125,18 @@ export interface TicketMessage {
   reaction?: "up" | "down" | null;
 }
 export interface TicketList {
+  intake?: boolean;
+  body_max?: number;
   items: Ticket[];
   departments: { id: number; title: string }[];
   filter_departments?: { id: number; title: string }[];
   next_before: number | null;
 }
 export interface TicketThreadData {
+  can_reopen?: boolean;
+  files_enabled?: boolean;
+  file_mb?: number;
+  body_max?: number;
   ticket: Ticket;
   messages: TicketMessage[];
   next_before: number | null;
@@ -424,6 +433,7 @@ export interface AccountList {
 }
 
 export interface Service {
+  volume_muted?: boolean;
   national_mode?: boolean;
   id: number;
   label: string;
@@ -488,7 +498,7 @@ export interface MyDiscounts {
   standing_percent: number;
   reseller: boolean;
   tier: { title: string; percent: number } | null;
-  next_tier: { title: string; percent: number; remaining: number } | null;
+  next_tier: { points?: boolean; title: string; percent: number; remaining: number } | null;
   codes: MyCode[];
 }
 
@@ -510,6 +520,7 @@ export interface Order {
   base_price: number;
   reseller_discount: number;
   code_discount: number;
+  surprise?: boolean;
   amount: number;
   service_id: number | null;
   plan_id: number | null;
@@ -521,9 +532,11 @@ export interface Order {
     credit?: number;
     label?: string;
     custom?: { gb: number; days: number };
+    volume_only?: boolean;
     queued?: boolean;
     queued_until?: string;
     queued_start_at?: string;
+    fixed_start?: boolean;
     account_plan_id?: number;
     account_id?: number;
     gb?: number;
@@ -695,6 +708,10 @@ export const api = {
     renew_package?: number;
     location_id?: number;
     start_at?: string;
+    volume_only?: boolean;
+    fixed_start?: boolean;
+    follow_expiry?: boolean;
+    combined_start?: boolean;
   }) => post<{ order: Order; balance: number; due: number }>("/orders", body),
   resellerDesk: (days: number) => get<ResellerDesk>(`/reseller/desk?days=${days}`),
   renewMany: (ids: number[]) =>
@@ -742,7 +759,7 @@ export const api = {
     request<UsageHistory>(`/api/webapp/services/${id}/usage?days=${days}`, { headers: auth(), signal }),
   autoRenew: (id: number) => get<unknown>(`/services/${id}/auto-renew`),
   setAutoRenew: (id: number, body: AutoRenewBody) => post<unknown>(`/services/${id}/auto-renew`, body),
-  links: (id: number) => get<{ links: string[] }>(`/services/${id}/links`),
+  links: (id: number) => get<{ links: string[]; telegram_proxies?: Record<string, string> }>(`/services/${id}/links`),
   revoke: (id: number) => post<{ service: Service }>(`/services/${id}/revoke`),
   myDiscounts: (orderId?: number) => get<MyDiscounts>(`/discounts${orderId ? `?order_id=${orderId}` : ""}`),
   claimReferral: () => post<{ order_id: number; cash: boolean; config: ReferralConfig | null }>("/referral/claim"),
@@ -751,6 +768,7 @@ export const api = {
   cancelService: (id: number, reason?: string) => post<{ refund: number; pending?: boolean; request_id?: number }>(`/services/${id}/cancel`, reason ? { reason } : {}),
   moveOptions: (id: number) =>
     get<{ price: number; targets: { location_id: number; title: string; flag: string | null }[] }>(`/services/${id}/move`),
+  volumeAlert: (id: number, muted: boolean) => post<{ service: Service }>(`/services/${id}/volume-alert`, { alerts_muted: muted }),
   rename: (id: number, label: string) => post<{ service: Service }>(`/services/${id}/rename`, { label }),
   trial: (panelId?: number) => post<{ order: Order }>("/trial", panelId ? { panel_id: panelId } : undefined),
   staffDashboard: () => get<StaffDashboard>("/staff/dashboard"),
@@ -764,6 +782,8 @@ export const api = {
   },
   wheel: () => get<WheelInfo>("/wheel"),
   spinWheel: () => post<WheelSpinResult>("/wheel/spin"),
+  wheelTargets: (spin: number, after: number) => get<{ ids: number[]; more: boolean }>(`/wheel/targets?spin_id=${spin}&after=${after}`),
+  claimWheel: (spin_id: number, service_id: number) => post<{ order_id: number }>("/wheel/claim", { spin_id, service_id }),
   lottery: () => get<{ lottery: LotteryInfo | null }>("/lottery"),
   joinLottery: () => post<{ ok: boolean; joined: boolean; already_joined: boolean }>("/lottery/join"),
   partnerApplication: () => get<{ application: PartnerApplication | null }>("/partner-apply"),
@@ -806,12 +826,14 @@ export interface PartnerApplication {
 
 export interface WheelPrize {
   label: string;
-  kind: "wallet" | "discount_percent" | "discount_fixed" | "none";
+  kind: "wallet" | "volume" | "days" | "service" | "discount_percent" | "discount_fixed" | "none" | "points" | "respin" | "nothing" | "discount";
   value: number;
   weight?: number;
 }
 
 export interface WheelInfo {
+  min_balance?: number;
+  bonus_spins?: number;
   enabled: boolean;
   style: "wheel" | "dice" | "slot" | string;
   buyers_only: boolean;
@@ -825,6 +847,8 @@ export interface WheelInfo {
 }
 
 export interface WheelSpinResult {
+  spin_id?: number;
+  bonus_spins?: number;
   index: number;
   prize: WheelPrize;
   code: string | null;

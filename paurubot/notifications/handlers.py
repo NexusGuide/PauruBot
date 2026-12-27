@@ -64,9 +64,30 @@ async def _texts(session: AsyncSession, customer: Customer) -> Texts:
     )
 
 
+async def notice_markup(
+    session: AsyncSession, customer: Customer, markup: InlineKeyboardMarkup | None = None
+) -> InlineKeyboardMarkup | None:
+    from paurubot.bot.callbacks import Nav
+
+    if customer.telegram_id <= 0 or (markup is not None and not isinstance(markup, InlineKeyboardMarkup)):
+        return markup
+    if not (await shop_settings.load(session, customer.shop_id)).get("record_delete_button"):
+        return markup
+    rows = markup.inline_keyboard if markup else []
+    callback = Nav(to="dismiss_notice").pack()
+    if any(button.callback_data == callback for row in rows for button in row) or sum(map(len, rows)) >= 100:
+        return markup
+    t = await _texts(session, customer)
+    delete = InlineKeyboardButton(text=t("btn_dismiss_notice"), callback_data=callback)
+    return InlineKeyboardMarkup(inline_keyboard=[*rows, [delete]])
+
+
 async def _to_customer(session: AsyncSession, customer: Customer, text: str, **kwargs: Any) -> Any:
     """Send to the customer; the sent message, or None when they cannot be reached."""
     try:
+        markup = await notice_markup(session, customer, kwargs.get("reply_markup"))
+        if markup is not None:
+            kwargs["reply_markup"] = markup
         return await telegram.send_text(customer.telegram_id, text, shop_id=customer.shop_id, **kwargs)
     except telegram.Undeliverable:
         customer.blocked_bot_at = utcnow()
@@ -217,12 +238,16 @@ async def _send_wireguard(session: AsyncSession, t: Texts, customer: Customer, s
             customer.telegram_id,
             BufferedInputFile(items[0].encode(), f"{service.panel_username}.conf"),
             caption=t("wireguard_caption", name=name),
+            reply_markup=await notice_markup(session, customer),
             shop_id=customer.shop_id,
         )
         png = qr_png(items[0])
         if png is not None:
             await telegram.send_photo(
-                customer.telegram_id, BufferedInputFile(png, "wireguard.png"), shop_id=customer.shop_id
+                customer.telegram_id,
+                BufferedInputFile(png, "wireguard.png"),
+                reply_markup=await notice_markup(session, customer),
+                shop_id=customer.shop_id,
             )
     except telegram.Undeliverable:
         customer.blocked_bot_at = utcnow()
@@ -308,7 +333,11 @@ async def order_completed(session: AsyncSession, job: queue.Claimed) -> None:
             if delivered is not None:
                 photo, caption = delivered
                 await telegram.send_photo(
-                    customer.telegram_id, photo, caption=caption, shop_id=customer.shop_id
+                    customer.telegram_id,
+                    photo,
+                    caption=caption,
+                    reply_markup=await notice_markup(session, customer),
+                    shop_id=customer.shop_id,
                 )
         except telegram.Undeliverable:
             pass
@@ -680,6 +709,7 @@ async def review_decided(session: AsyncSession, job: queue.Claimed) -> None:
     shop = await session.get(Shop, payment.shop_id)
     if key is None or customer is None or shop is None:
         return
+    cleanup = bool((await shop_settings.load(session, shop.id)).get("reviewed_receipt_cleanup"))
     given = job.payload.get("refs")
     refs = list(given) if isinstance(given, list) else await review_sync.take(payment.id)
     if not refs:
@@ -689,7 +719,7 @@ async def review_decided(session: AsyncSession, job: queue.Claimed) -> None:
     body = f"{receipt_caption(t, payment, customer)}\n\n{t(key, admin=who)}"
     skip = job.payload.get("skip")
     left = await review_sync.edit_all(
-        shop.id, refs, body, skip=(int(skip[0]), int(skip[1])) if skip else None
+        shop.id, refs, body, cleanup=cleanup, skip=(int(skip[0]), int(skip[1])) if skip else None
     )
     if left:
         if not isinstance(given, list):
@@ -835,6 +865,13 @@ async def service_alert(session: AsyncSession, job: queue.Claimed) -> None:
     if customer is None:
         return
     alert = str(job.payload["alert"])
+    if alert == "connected":
+        if not customer.alerts_muted and service.status == ServiceStatus.ACTIVE:
+            t = await _texts(session, customer)
+            await _to_customer(
+                session, customer, t("alert_connected", name=esc(service.label or service.panel_username))
+            )
+        return
     if alert == "delete_soon" and (
         service.cleanup_warned_at is None or service.status == ServiceStatus.DELETED
     ):
@@ -872,6 +909,8 @@ async def service_alert(session: AsyncSession, job: queue.Claimed) -> None:
             await report(session, service.shop_id, "crons", rtext, markup=markup, strict=True)
 
         await _quietly(cron_alert_report())
+    if alert == "low_volume" and service.volume_muted:
+        return
     if customer.alerts_muted and alert in {"low_volume", "expiring", "first_use", "on_hold_remind"}:
         return  # the customer turned reminders off (SVC-15); endings are still told
     t = await _texts(session, customer)
@@ -941,6 +980,25 @@ async def bot_token_rejected(session: AsyncSession, job: queue.Claimed) -> None:
     await report(session, parent_id, "reports", text, markup=markup)
 
 
+async def reserve_notice(session: AsyncSession, job: queue.Claimed) -> None:
+    from paurubot.bot.reservations import pending
+    from paurubot.db.base import utcnow
+    from paurubot.db.models import Order
+
+    customer = await session.get(Customer, int(job.payload["customer_id"]))
+    if not customer or customer.shop_id != job.shop_id:
+        return
+    row = (
+        await session.execute(
+            pending(customer.shop_id, customer.id).where(Order.id == int(job.payload["order_id"]))
+        )
+    ).first()
+    if not row or row.run_at <= utcnow() or row.run_at.isoformat() != job.payload["time"]:
+        return
+    t = await _texts(session, customer)
+    await _to_customer(session, customer, t("reserve_due") + f" #{row.id} · {row.run_at:%Y-%m-%d %H:%M} UTC")
+
+
 async def auto_renew_notice(session: AsyncSession, job: queue.Claimed) -> None:
     """Auto-renewal could not run (F-02): a short wallet, or a rule that had to stop."""
     from paurubot.bot.callbacks import Svc
@@ -955,11 +1013,27 @@ async def auto_renew_notice(session: AsyncSession, job: queue.Claimed) -> None:
     t = await _texts(session, customer)
     name = esc(service.label or service.panel_username)
     if job.payload.get("reason") == auto_renew.SHORT:
+        from paurubot.ledger.accounts import wallet_balance
+
+        required = int(job.payload.get("required") or 0)
+        balance = await wallet_balance(session, service.shop_id, customer.id)
+        if required <= balance or not (service.auto_renew or {}).get("short"):
+            return
+        if job.payload.get("short_since"):
+            from paurubot.ledger.accounts import wallet_balance
+
+            current = auto_renew.rule(service) or {}
+            if not current.get("short") or job.payload["short_since"] != current.get("short_since"):
+                return
+            balance = await wallet_balance(session, service.shop_id, service.customer_id)
+            if balance >= int(job.payload["required"]):
+                return
+            job.payload["balance"] = balance
         text = t(
             "auto_renew_short",
             name=name,
             required=money(int(job.payload.get("required") or 0)),
-            balance=money(int(job.payload.get("balance") or 0)),
+            balance=money(balance),
         )
     else:
         text = t("auto_renew_stopped", name=name)
@@ -972,6 +1046,22 @@ async def auto_renew_notice(session: AsyncSession, job: queue.Claimed) -> None:
             ]
         ]
     )
+    if job.payload.get("reason") == auto_renew.SHORT:
+        from paurubot.bot.callbacks import Wallet
+        from paurubot.payments.engine import topup_bounds
+
+        minimum, maximum = await topup_bounds(session, customer)
+        deficit = required - balance
+        amount = ((max(minimum, deficit) + 999) // 1000) * 1000
+        if 0 < deficit and amount <= maximum:
+            markup.inline_keyboard.append(
+                [
+                    InlineKeyboardButton(
+                        text=t("btn_renew_deficit", amount=money(amount)),
+                        callback_data=Wallet(action="amount", amount=amount).pack(),
+                    )
+                ]
+            )
     await _to_customer(session, customer, text, reply_markup=markup)
 
     async def ar_report() -> None:
@@ -1075,7 +1165,10 @@ async def simple_customer(session: AsyncSession, job: queue.Claimed) -> None:
     if job.kind == "referral_joined":
         text = t("referral_joined", name=esc(str(job.payload.get("name", ""))))
     elif job.kind == "referral_reward":
-        text = t("referral_reward", amount=money(int(job.payload["amount"])))
+        text = t(
+            "invite_income" if job.payload.get("separate") else "referral_reward",
+            amount=money(int(job.payload["amount"])),
+        )
         await _quietly(_referral_report(session, customer, job.payload))
     elif job.kind == "referral_config_ready":
         text = t("referral_config_ready", available=int(job.payload.get("available") or 1))
@@ -1096,6 +1189,15 @@ async def simple_customer(session: AsyncSession, job: queue.Claimed) -> None:
             id=int(job.payload["ticket_id"]),
             subject=esc(str(job.payload.get("subject", ""))),
         )
+        if job.payload.get("decision_message_id"):
+            final = await session.get(TicketMessage, int(job.payload["decision_message_id"]))
+            if (
+                final
+                and final.ticket_id == int(job.payload["ticket_id"])
+                and not final.is_internal
+                and final.author_type == "staff"
+            ):
+                text += "\n\n" + esc(final.text or "")
     elif job.kind == "card_verify_result":
         text = t(
             "card_verify_approved" if job.payload.get("approved") else "card_verify_rejected",
@@ -1429,13 +1531,21 @@ async def ticket_new_message(session: AsyncSession, job: queue.Claimed) -> None:
             skip_dm = alert_key in await kv.marked([alert_key])
         except Exception:
             skip_dm = False
-    if not skip_dm:
+    live = bool(cfg.get("ticket_live_seconds"))
+    if live or not skip_dm:
         for chat_id in await _ticket_staff_chats(session, ticket):
+            if live:
+                from paurubot.bot.ticket_live import refresh_staff
+
+                if await refresh_staff(session, ticket, chat_id, t):
+                    continue
+            if skip_dm:
+                continue
             try:
                 await telegram.send_text(chat_id, text, reply_markup=markup, shop_id=shop_id)
             except telegram.Undeliverable:
                 continue
-        if single_alert:
+        if single_alert and not skip_dm:
             try:
                 await kv.mark(alert_key, 7 * 86400, "1")
             except Exception:
@@ -1492,7 +1602,7 @@ async def ticket_reply(session: AsyncSession, job: queue.Claimed) -> None:
     except Exception:
         pass
     customer = await session.get(Customer, ticket.customer_id)
-    if customer is None:
+    if customer is None or customer.shop_id != ticket.shop_id:
         return
     t = await _texts(session, customer)
     markup = InlineKeyboardMarkup(
@@ -1507,11 +1617,53 @@ async def ticket_reply(session: AsyncSession, job: queue.Claimed) -> None:
     caption = t("ticket_answered", id=ticket.id, subject=esc(ticket.subject))
     message_id = job.payload.get("message_id")
     msg = await session.get(TicketMessage, int(message_id)) if message_id else None
+    if msg is not None and (msg.ticket_id != ticket.id or msg.is_internal or msg.author_type != "staff"):
+        return
+    if message_id and (msg is None or msg.is_internal or msg.ticket_id != ticket.id):
+        return
     raw_data = (
         await session.scalar(select(TicketMessage.attachment_data).where(TicketMessage.id == msg.id))
         if msg is not None and not msg.attachment_expired
         else None
     )
+    from paurubot.bot import ticket_live
+
+    cfg = await shop_settings.load(session, ticket.shop_id)
+    live = bool(
+        cfg.get("ticket_live_seconds")
+        and msg
+        and not customer.is_banned
+        and await ticket_live.customer_active(ticket, customer.telegram_id)
+    )
+    options = {"disable_notification": bool(cfg.get("ticket_live_silent"))} if live else {}
+    if live and msg and msg.text:
+        caption = ticket_live.preview(caption, msg.text, 980 if raw_data or msg.attachment_file_id else 3900)
+    if live and msg and msg.attachment_file_id and not raw_data and not msg.attachment_expired:
+        try:
+            if msg.attachment_kind == "photo":
+                await telegram.send_photo(
+                    customer.telegram_id,
+                    msg.attachment_file_id,
+                    caption=caption,
+                    reply_markup=markup,
+                    shop_id=customer.shop_id,
+                    **options,
+                )
+            else:
+                await telegram.send_document(
+                    customer.telegram_id,
+                    msg.attachment_file_id,
+                    caption=caption,
+                    reply_markup=markup,
+                    shop_id=customer.shop_id,
+                    **options,
+                )
+            return
+        except telegram.Undeliverable:
+            customer.blocked_bot_at = utcnow()
+            return
+        except Exception:
+            log.warning("could not forward staff attachment %s", msg.id)
     if msg is not None and raw_data:
         mime = (msg.attachment_mime or "").lower()
         filename = msg.attachment_name or ("attachment.jpg" if mime.startswith("image/") else "attachment")
@@ -1522,16 +1674,18 @@ async def ticket_reply(session: AsyncSession, job: queue.Claimed) -> None:
                     customer.telegram_id,
                     blob,
                     caption=caption,
-                    reply_markup=markup,
+                    reply_markup=await notice_markup(session, customer, markup),
                     shop_id=customer.shop_id,
+                    **options,
                 )
             else:
                 await telegram.send_document(
                     customer.telegram_id,
                     blob,
                     caption=caption,
-                    reply_markup=markup,
+                    reply_markup=await notice_markup(session, customer, markup),
                     shop_id=customer.shop_id,
+                    **options,
                 )
             return
         except telegram.Undeliverable:
@@ -1539,7 +1693,7 @@ async def ticket_reply(session: AsyncSession, job: queue.Claimed) -> None:
             return
         except Exception:
             log.warning("could not send ticket attachment for message %s", msg.id)
-    await _to_customer(session, customer, caption, reply_markup=markup)
+    await _to_customer(session, customer, caption, reply_markup=markup, **options)
 
 
 async def report_job(session: AsyncSession, job: queue.Claimed) -> None:
@@ -1637,6 +1791,21 @@ async def reseller_notice(session: AsyncSession, job: queue.Claimed) -> None:
         return
     t = await _texts(session, customer)
     notice = str(job.payload["notice"])
+    if notice == "credit":
+        from paurubot.db.models.tenancy import CreditMonth
+
+        row = await session.get(CreditMonth, int(job.payload["statement"]))
+        if row and row.profile_id == profile.id and row.remaining and row.noticed == job.payload["level"]:
+            await _to_customer(
+                session,
+                customer,
+                t(
+                    f"credit_step_{row.noticed}",
+                    amount=money(row.remaining),
+                    due=row.due.strftime("%Y-%m-%d"),
+                ),
+            )
+        return
     balance = await wallet_balance(session, profile.shop_id, profile.customer_id)
     values = {"balance": money(balance), "debt": money(profile.billing_debt)}
     if notice not in {"suspended", "resumed", "low_balance", "expired"}:
@@ -1663,7 +1832,10 @@ async def tier_up(session: AsyncSession, job: queue.Claimed) -> None:
     if customer is None:
         return
     cfg = await shop_settings.load(session, customer.shop_id)
-    tier = growth.tier_for(cfg.get("loyalty_tiers") or [], customer.total_spent)
+    tier = growth.tier_for(
+        cfg.get("loyalty_tiers") or [],
+        customer.club_points if cfg.get("club_tiers") else customer.total_spent,
+    )
     if tier is None:
         return
     t = await _texts(session, customer)
@@ -1883,7 +2055,11 @@ async def batch_done(session: AsyncSession, job: queue.Claimed) -> None:
         document = BufferedInputFile(("\n".join(lines) + "\n").encode(), f"services-{batch}.txt")
         try:
             await telegram.send_document(
-                customer.telegram_id, document, caption=text, shop_id=customer.shop_id
+                customer.telegram_id,
+                document,
+                caption=text,
+                reply_markup=await notice_markup(session, customer),
+                shop_id=customer.shop_id,
             )
         except telegram.Undeliverable:
             pass
@@ -1930,6 +2106,7 @@ register_queue(
             "service_alert": service_alert,
             "bot_token_rejected": bot_token_rejected,
             "auto_renew_notice": auto_renew_notice,
+            "reserve_notice": reserve_notice,
             "referral_joined": simple_customer,
             "referral_reward": simple_customer,
             "referral_config_ready": simple_customer,
@@ -1997,11 +2174,27 @@ async def run_unpin(session: AsyncSession, job: queue.Claimed) -> None:
         await session.commit()
 
 
-def broadcast_copier(bot: Any, row: Broadcast) -> Callable[[int], Callable[[], Awaitable[Any]]]:
+async def prepared_copier(
+    session: AsyncSession, bot: Any, row: Broadcast
+) -> Callable[[int], Callable[[], Awaitable[Any]]]:
+    if not any(b.get("action") and not b.get("text", "").strip() for b in row.buttons or []):
+        return broadcast_copier(bot, row)
+    shop = await session.get(Shop, row.shop_id)
+    locale = (row.audience or {}).get("locale") or (shop.default_locale if shop else "fa")
+    t = await texts_for(session, row.shop_id, locale)
+    cfg = await shop_settings.load(session, row.shop_id, fresh=True)
+    return broadcast_copier(bot, row, texts=t, styles=cfg.get("button_styles"))
+
+
+def broadcast_copier(
+    bot: Any, row: Broadcast, *, texts: Texts | None = None, styles: dict[str, Any] | None = None
+) -> Callable[[int], Callable[[], Awaitable[Any]]]:
     """How one broadcast reaches one chat; also used for the staff test send (F-16)."""
     from paurubot.core import broadcasts
 
-    markup = broadcasts.markup(row.buttons)  # link buttons, and section buttons (Foxima parity)
+    markup = broadcasts.markup(
+        row.buttons, texts=texts, styles=styles
+    )  # link buttons, and section buttons (Foxima parity)
     forward = bool((row.audience or {}).get("forward"))
     if row.source_chat_id is not None and row.source_message_id is not None:
         source_chat, source_message = int(row.source_chat_id), int(row.source_message_id)
@@ -2021,7 +2214,7 @@ def broadcast_copier(bot: Any, row: Broadcast) -> Callable[[int], Callable[[], A
 
 
 async def run_broadcast(session: AsyncSession, job: queue.Claimed) -> None:
-    from paurubot.core import broadcasts
+    from paurubot.core import broadcast_retry, broadcasts
 
     row = await session.get(Broadcast, int(job.payload["broadcast_id"]))
     run = int(job.payload.get("run") or 0)
@@ -2030,7 +2223,7 @@ async def run_broadcast(session: AsyncSession, job: queue.Claimed) -> None:
     bot = await telegram.bot_for(row.shop_id)
     if bot is None:
         raise Permanent("this shop's bot is stopped")
-    copier = broadcast_copier(bot, row)
+    copier = await prepared_copier(session, bot, row)
     pin = bool((row.audience or {}).get("pin"))
     pin_hours = int((row.audience or {}).get("pin_hours") or 0)
     row.status = JobStatus.RUNNING
@@ -2083,7 +2276,10 @@ async def run_broadcast(session: AsyncSession, job: queue.Claimed) -> None:
             except telegram.Undeliverable as exc:
                 customer.blocked_bot_at = utcnow()
                 row.failed += 1
-                if broadcasts.undeliverable_reason(exc) == "blocked":
+                customer.broadcast_unreachable = True
+                reason = broadcasts.undeliverable_reason(exc)
+                await broadcast_retry.failure(session, row, customer, reason)
+                if reason == "blocked":
                     row.blocked = (row.blocked or 0) + 1
                 else:
                     row.deleted = (row.deleted or 0) + 1
@@ -2093,6 +2289,11 @@ async def run_broadcast(session: AsyncSession, job: queue.Claimed) -> None:
                 if isinstance(exc, TelegramRetryAfter) or "retry after" in str(exc).lower():
                     await session.commit()
                     raise
+                from aiogram.exceptions import TelegramBadRequest
+
+                # A timeout may follow acceptance by Telegram.
+                reason = "failed" if isinstance(exc, TelegramBadRequest) else "unknown"
+                await broadcast_retry.failure(session, row, customer, reason)
                 row.failed += 1
             row.cursor = customer.id
             await asyncio.sleep(1 / BROADCAST_RATE)
@@ -2236,6 +2437,15 @@ def _audience(row: Broadcast) -> list[Any]:
     )
     # Do not put this in audience_conditions: wallet gifts are ledger operations, not ads.
     conditions.append(Customer.marketing_opt_out.is_(False))
+    conditions.append(Customer.broadcast_unreachable.is_(False))
+    if audience.get("retry_of"):
+        from paurubot.db.models.ops import BroadcastRecipient
+
+        conditions.append(
+            Customer.id.in_(
+                select(BroadcastRecipient.customer_id).where(BroadcastRecipient.broadcast_id == row.id)
+            )
+        )
     if audience.get("locale"):
         conditions.append(or_(Customer.locale == audience["locale"], Customer.locale.is_(None)))
     return conditions

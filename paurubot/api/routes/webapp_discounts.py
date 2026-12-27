@@ -31,7 +31,7 @@ def _tiers(ctx: Any) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
     tiers = ctx.cfg.get("loyalty_tiers") or []
     if not ctx.cfg.get("loyalty_enabled") or not tiers or ctx.customer.is_reseller:
         return None, None
-    spent = int(ctx.customer.total_spent or 0)
+    spent = int(ctx.customer.club_points if ctx.cfg.get("club_tiers") else ctx.customer.total_spent or 0)
     current = growth.tier_for(tiers, spent)
     upcoming = growth.next_tier(tiers, spent)
     return (
@@ -40,6 +40,7 @@ def _tiers(ctx: Any) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
             "title": upcoming["title"],
             "percent": int(upcoming["percent"]),
             "remaining": int(upcoming["min_spent"]) - spent,
+            **({"points": True} if ctx.cfg.get("club_tiers") else {}),
         }
         if upcoming
         else None,

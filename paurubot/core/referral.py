@@ -47,6 +47,10 @@ async def join_by_code(session: Any, customer: Customer, text: str, cfg: dict[st
     referrer = await customers.set_referrer(session, customer, code)
     if referrer is None:
         return False
+    if cfg.get("welcome_coupon_percent"):
+        from paurubot.core.event_coupon import issue
+
+        await issue(session, customer, int(cfg["welcome_coupon_percent"]), f"welcome:{customer.id}")
     await queue.enqueue(
         session,
         "notify",
@@ -113,6 +117,10 @@ async def complete_onboarding(
     if ref_telegram_id and cfg.get("referral_enabled"):
         referrer = await customers.set_referrer(session, customer, ref_telegram_id)
         if referrer is not None:
+            if cfg.get("welcome_coupon_percent"):
+                from paurubot.core.event_coupon import issue
+
+                await issue(session, customer, int(cfg["welcome_coupon_percent"]), f"welcome:{customer.id}")
             await queue.enqueue(
                 session,
                 "notify",

@@ -4,11 +4,14 @@ import logging
 from typing import Any
 
 from aiogram import F, Router
+from aiogram.filters import Command
 from aiogram.fsm.context import FSMContext
 from aiogram.types import BufferedInputFile, CallbackQuery, Message
+from aiogram.utils.keyboard import InlineKeyboardBuilder
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from paurubot import kv
 from paurubot.bot import infocard, keyboards
 from paurubot.bot.callbacks import Svc
 from paurubot.bot.keyboards import STATUS_ICON
@@ -29,7 +32,22 @@ from paurubot.provisioning.subscription import customer_link
 
 log = logging.getLogger(__name__)
 router = Router(name="services")
-PAGE = 8
+
+
+@router.message(Command("volumenow"), F.chat.type == "private")
+async def volume_now(message: Message, session: AsyncSession, customer: Customer, t: Texts) -> None:
+    from paurubot.core.orders import release_volume
+
+    args = (message.text or "").split()
+    if len(args) != 3 or not args[1].isdecimal() or len(args[1]) > 18 or args[2] != "confirm":
+        await message.answer("/volumenow 123 confirm")
+        return
+    s = await owned(session, customer, int(args[1]))
+    if s and s.shop_id == customer.shop_id and await release_volume(session, s.id):
+        await session.commit()
+        await message.answer(t("order_processing"))
+    else:
+        await message.answer(t("no_volume_wait"))
 
 
 async def owned(session: AsyncSession, customer: Customer, service_id: int) -> Service | None:
@@ -73,6 +91,7 @@ def _service_markup(t: Texts, service: Service, cfg: dict[str, Any]):  # type: i
 async def list_services(
     event: Message | CallbackQuery, session: AsyncSession, customer: Customer, t: Texts, page: int = 0
 ) -> None:
+    from paurubot.bot.service_layout import layout, page_shape
     from paurubot.core import stock
 
     base = select(Service).where(Service.customer_id == customer.id, Service.status != ServiceStatus.DELETED)
@@ -80,13 +99,24 @@ async def list_services(
     has_stock = bool(await stock.for_customer(session, customer.id, limit=1))
     shop_cfg = await shop_settings.load(session, customer.shop_id)
     claim = bool(shop_cfg.get("service_import_enabled"))
+    if claim:
+        claim = not bool(await kv.get_redis().exists(_hidden_key(customer)))
+    first = bool(shop_cfg.get("service_import_first"))
     guides = bool(shop_cfg.get("connection_guides"))
     if not total and not has_stock:
         await show(
-            event, t("no_services"), keyboards.services_kb(t, [], 0, False, claim=claim, guides=guides)
+            event,
+            t("no_services"),
+            keyboards.services_kb(t, [], 0, False, claim=claim, guides=guides, claim_first=first),
         )
         return
-    rows = list(await session.scalars(base.order_by(Service.id.desc()).offset(page * PAGE).limit(PAGE)))
+    prefs = await layout(customer)
+    # Reserve room for navigation and actions within Telegram's 100-button limit.
+    row_count, width = page_shape(prefs)
+    prefs = {**prefs, "columns": width}
+    limit = width * row_count
+    page = min(max(0, page), max(0, total - 1) // limit)
+    rows = list(await session.scalars(base.order_by(Service.id.desc()).offset(page * limit).limit(limit)))
     await show(
         event,
         t("services_header", count=total),
@@ -94,11 +124,13 @@ async def list_services(
             t,
             rows,
             page,
-            (page + 1) * PAGE < total,
+            (page + 1) * limit < total,
+            prefs=prefs,
             stock=has_stock,
             muted=customer.alerts_muted,
             all_links=total > 1,
             claim=claim,
+            claim_first=first,
             guides=guides,
         ),
     )
@@ -130,8 +162,23 @@ async def guide(call: CallbackQuery, callback_data: Svc, t: Texts, cfg: dict[str
             inline_keyboard=[[InlineKeyboardButton(text=t("guide_open_link"), url=str(item["link"]))]]
         )
     media, kind = str(item.get("media_url") or ""), str(item.get("media_type") or "photo")
+    if media:
+        from paurubot.bot.rich_guide import guide_content
+        from paurubot.bot.rich_ui import render
+
+        payload = guide_content(
+            str(item.get("title") or ""), str(item.get("text") or ""), media, kind, t.locale == "fa"
+        )
+        if await render(call.message, False, text, markup, {"payload": payload}):
+            return
     if media and len(text) <= 1024:
-        if kind == "video":
+        if kind == "document":
+            await call.message.answer_document(media, caption=text, reply_markup=markup)
+        elif kind == "audio":
+            await call.message.answer_audio(media, caption=text, reply_markup=markup)
+        elif kind == "animation":
+            await call.message.answer_animation(media, caption=text, reply_markup=markup)
+        elif kind == "video":
             await call.message.answer_video(media, caption=text, reply_markup=markup)
         else:
             await call.message.answer_photo(media, caption=text, reply_markup=markup)
@@ -167,13 +214,39 @@ async def lookup_text(
     await message.answer(service_card(t, service))
 
 
+def _hidden_key(customer: Customer) -> str:
+    return f"hide_import:{customer.shop_id}:{customer.id}:{customer.telegram_id}"
+
+
+@router.callback_query(Svc.filter(F.action == "hide_import"))
+async def hide_import(call: CallbackQuery, customer: Customer, t: Texts, state: FSMContext) -> None:
+    await kv.get_redis().set(_hidden_key(customer), "1")
+    await state.clear()
+    await call.answer()
+    await show(call, t("import_hidden"), keyboards.back_to_services(t))
+
+
+@router.message(Command("show_import"), F.chat.type == "private")
+async def restore_import(
+    message: Message, customer: Customer, t: Texts, state: FSMContext, session: AsyncSession
+) -> None:
+    await kv.get_redis().delete(_hidden_key(customer))
+    await state.clear()
+    await list_services(message, session, customer, t)
+
+
 @router.callback_query(Svc.filter(F.action == "claim"))
 async def claim_ask(call: CallbackQuery, t: Texts, state: FSMContext) -> None:
     """Add a previous service: ask for its subscription link or username."""
     await call.answer()
     await state.set_state(ServiceStates.claim)
     if isinstance(call.message, Message):
-        await call.message.answer(t("import_ask"), reply_markup=keyboards.cancel(t))
+        kb = InlineKeyboardBuilder()
+        kb.button(text=t("import_hide"), callback_data=Svc(action="hide_import"))
+        from paurubot.bot.callbacks import Nav
+
+        kb.button(text=t("btn_cancel"), callback_data=Nav(to="home"))
+        await call.message.answer(t("import_ask"), reply_markup=kb.as_markup())
 
 
 @router.message(ServiceStates.claim, F.text)
@@ -266,6 +339,9 @@ async def services_entry(
     message: Message, session: AsyncSession, customer: Customer, t: Texts, state: FSMContext
 ) -> None:
     await state.clear()
+    from paurubot.bot.routers.foxima import send_section_banner
+
+    await send_section_banner(message, session, shop_id=customer.shop_id, section_id="services")
     await list_services(message, session, customer, t)
 
 
@@ -299,6 +375,30 @@ async def view(
     if service.status == ServiceStatus.DELETED:
         await show(call, t("service_removed_from_panel"))
         return
+    await show(
+        call,
+        service_card(t, service, customer_link(service, cfg), rich=bool(cfg.get("rich_tables_enabled"))),
+        await _resale_service_markup(session, t, service, cfg),
+    )
+
+
+@router.callback_query(Svc.filter(F.action == "volume_alert"), F.message.chat.type == "private")
+async def volume_alert(
+    call: CallbackQuery,
+    callback_data: Svc,
+    session: AsyncSession,
+    customer: Customer,
+    t: Texts,
+    cfg: dict[str, Any],
+) -> None:
+    from paurubot.core.customer_preferences import set_volume_alert
+
+    service = await set_volume_alert(session, customer, callback_data.id, bool(callback_data.value))
+    if service is None:
+        await call.answer(t("service_not_found"), show_alert=True)
+        return
+    await session.commit()
+    await call.answer(t("alerts_muted") if customer.alerts_muted and not service.volume_muted else None)
     await show(
         call,
         service_card(t, service, customer_link(service, cfg), rich=bool(cfg.get("rich_tables_enabled"))),
@@ -515,7 +615,19 @@ async def links(
         )
         return
     body = "\n\n".join(f"<code>{esc(link)}</code>" for link in items[:12])
-    await call.message.answer(t("links_header") + "\n\n" + body, disable_web_page_preview=True)
+    from aiogram.utils.keyboard import InlineKeyboardBuilder
+
+    from paurubot.panels.config_links import telegram_proxy
+
+    kb = InlineKeyboardBuilder()
+    for index, link in enumerate(items[:12], 1):
+        if url := telegram_proxy(link):
+            kb.button(text=t("open_telegram_proxy", index=index), url=url)
+    await call.message.answer(
+        t("links_header") + "\n\n" + body,
+        disable_web_page_preview=True,
+        reply_markup=kb.adjust(1).as_markup() if list(kb.buttons) else None,
+    )
 
 
 ALL_LIMIT = 100
@@ -895,3 +1007,23 @@ async def auto_set(
         note = "auto_renew_disabled"
     await call.answer(t(note))
     await _auto_menu(call, session, customer, t, cfg, service)
+
+
+@router.callback_query(Svc.filter(F.action.startswith("layout")), F.message.chat.type == "private")
+async def layout_settings(
+    call: CallbackQuery, callback_data: Svc, session: AsyncSession, customer: Customer, t: Texts
+) -> None:
+    from paurubot.bot.service_layout import controls, layout
+
+    active = bool(
+        await session.scalar(
+            select(Service.id)
+            .where(Service.customer_id == customer.id, Service.status == ServiceStatus.ACTIVE)
+            .limit(1)
+        )
+    )
+    prefs = await layout(
+        customer, callback_data.action.removeprefix("layout_"), callback_data.value, active=active
+    )
+    await call.answer()
+    await show(call, t("layout_title") if active else t("layout_inactive"), controls(t, prefs, active))

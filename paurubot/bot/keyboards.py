@@ -98,7 +98,7 @@ def trial_panels_kb(t: Texts, panels: Sequence[Panel]) -> InlineKeyboardMarkup:
     for panel in panels:
         loc = panel.location if "location" in panel.__dict__ and panel.location is not None else None
         if loc is not None:
-            prefix = f"{loc.flag} {loc.title}" if loc.flag else loc.title
+            prefix = f"{loc.flag} {t.location_name(loc.title)}" if loc.flag else t.location_name(loc.title)
             label = f"{prefix} · {panel.name}" if panel.name != loc.title else prefix
         else:
             label = panel.name
@@ -111,7 +111,7 @@ def trial_panels_kb(t: Texts, panels: Sequence[Panel]) -> InlineKeyboardMarkup:
 def locations_kb(t: Texts, items: Sequence[Location]) -> InlineKeyboardMarkup:
     kb = InlineKeyboardBuilder()
     for loc in items:
-        label = f"{loc.flag} {loc.title}" if loc.flag else loc.title
+        label = f"{loc.flag} {t.location_name(loc.title)}" if loc.flag else t.location_name(loc.title)
         kb.button(text=label, callback_data=Shop(step="loc", loc=loc.id))
     kb.adjust(2)
     kb.row(InlineKeyboardButton(text=t("btn_back"), callback_data=Shop(step="exit").pack()))
@@ -292,23 +292,41 @@ def services_kb(
     page: int,
     has_next: bool,
     *,
+    prefs: dict[str, int] | None = None,
     stock: bool = False,
     muted: bool | None = None,
     all_links: bool = False,
     claim: bool = False,
     guides: bool = False,
+    claim_first: bool = False,
 ) -> InlineKeyboardMarkup:
     kb = InlineKeyboardBuilder()
+    if claim and claim_first:
+        kb.row(InlineKeyboardButton(text=t("btn_import_service"), callback_data=Svc(action="claim").pack()))
     if all_links:
         kb.row(InlineKeyboardButton(text=t("btn_all_links"), callback_data=Svc(action="all").pack()))
+    from paurubot.core.formatting import size
+
+    options = prefs or {"name": 1, "columns": 1}
+    buttons = []
     for service in items:
-        name = service.label or service.panel_username
-        kb.row(
-            InlineKeyboardButton(
-                text=f"{STATUS_ICON.get(service.status, '')} {name}",
-                callback_data=Svc(action="view", id=service.id).pack(),
-            )
+        parts = [STATUS_ICON.get(service.status, "")]
+        if options.get("prefix"):
+            parts.append(t("layout_prefix"))
+        if options.get("name"):
+            parts.append(service.label or service.panel_username)
+        else:
+            parts.append(f"#{service.id}")
+        if options.get("panel") and service.panel:
+            parts.append(service.panel.name)
+        if options.get("volume"):
+            parts.append(size(service.remaining_bytes) if service.data_limit else "∞")
+        buttons.append(
+            InlineKeyboardButton(text=" ".join(parts), callback_data=Svc(action="view", id=service.id).pack())
         )
+    if buttons:
+        kb.row(*buttons, width=options["columns"])
+    kb.row(InlineKeyboardButton(text=t("layout_title"), callback_data=Svc(action="layout").pack()))
     nav: list[InlineKeyboardButton] = []
     if page > 0:
         nav.append(
@@ -322,7 +340,7 @@ def services_kb(
         kb.row(*nav)
     if stock:
         kb.row(InlineKeyboardButton(text=t("btn_stock"), callback_data=Svc(action="stock").pack()))
-    if claim:
+    if claim and not claim_first:
         kb.row(InlineKeyboardButton(text=t("btn_import_service"), callback_data=Svc(action="claim").pack()))
     if guides:
         kb.row(InlineKeyboardButton(text=t("btn_guides"), callback_data=Svc(action="guides").pack()))
@@ -386,8 +404,15 @@ def service_kb(
         kb.button(text=t("btn_move"), callback_data=Svc(action="move", id=sid))
     if can_change(service, "revoke"):
         kb.button(text=t("btn_revoke"), callback_data=Svc(action="revoke", id=sid))
+    kb.button(
+        text=t("volume_unmute" if service.volume_muted else "volume_mute"),
+        callback_data=Svc(action="volume_alert", id=sid, value=int(not service.volume_muted)),
+    )
     kb.button(text=t("btn_rename"), callback_data=Svc(action="rename", id=sid))
     kb.button(text=t("btn_report_problem"), callback_data=Svc(action="report", id=sid))
+    from paurubot.bot.routers.foxima import FoximaCb
+
+    kb.button(text=t("outage_details"), callback_data=FoximaCb(action="dispute", id=sid))
     if cancel and not service.is_trial:
         kb.button(text=t("btn_cancel_service"), callback_data=Svc(action="cancel", id=sid))
     kb.adjust(2)
@@ -480,7 +505,11 @@ def extra_kb(
 def move_kb(t: Texts, service_id: int, targets: Sequence[Any]) -> InlineKeyboardMarkup:
     kb = InlineKeyboardBuilder()
     for location in targets:
-        title = f"{location.flag} {location.title}" if location.flag else location.title
+        title = (
+            f"{location.flag} {t.location_name(location.title)}"
+            if location.flag
+            else t.location_name(location.title)
+        )
         kb.button(text=title, callback_data=Svc(action="move_to", id=service_id, value=location.id))
     kb.adjust(2)
     kb.row(InlineKeyboardButton(text=t("btn_back"), callback_data=Svc(action="view", id=service_id).pack()))
@@ -509,6 +538,7 @@ def tickets_kb(
     items: Sequence[Any],
     *,
     has_faq: bool = False,
+    intake: bool = True,
     miniapp_url: str | None = None,
 ) -> InlineKeyboardMarkup:
     kb = InlineKeyboardBuilder()
@@ -527,6 +557,8 @@ def tickets_kb(
             )
     if has_faq:
         kb.row(InlineKeyboardButton(text=t("btn_support_faq"), callback_data=Ticket(action="faq").pack()))
+    if not intake and not miniapp_url:
+        return kb.as_markup()
     kb.row(
         _ticket_open_button(
             t,
@@ -571,10 +603,11 @@ def departments_kb(t: Texts, items: Sequence[Any]) -> InlineKeyboardMarkup:
     return kb.as_markup()
 
 
-def ticket_kb(t: Texts, ticket_id: int, closed: bool) -> InlineKeyboardMarkup:
+def ticket_kb(t: Texts, ticket_id: int, closed: bool, *, can_reopen: bool = False) -> InlineKeyboardMarkup:
     kb = InlineKeyboardBuilder()
-    if not closed:
+    if not closed or can_reopen:
         kb.button(text=t("btn_ticket_reply"), callback_data=Ticket(action="reply", id=ticket_id))
+    if not closed:
         kb.button(text=t("btn_ticket_close"), callback_data=Ticket(action="close", id=ticket_id))
     kb.button(text=t("btn_back"), callback_data=Ticket(action="list"))
     kb.adjust(2)

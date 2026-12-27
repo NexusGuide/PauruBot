@@ -39,11 +39,52 @@ def clean_accent(value: Any) -> str:
     return ""
 
 
+def valid_library(data: Any) -> bool:
+    if data == {}:
+        return True
+    if not isinstance(data, dict) or set(data) != {"active", "themes"}:
+        return False
+    items, active = data["themes"], data["active"]
+    if (
+        not isinstance(items, list)
+        or len(items) > 20
+        or type(active) is not int
+        or not -1 <= active < len(items)
+    ):
+        return False
+    names = set()
+    for item in items:
+        if not isinstance(item, dict) or set(item) != {"name", "light", "dark", "radius", "opacity"}:
+            return False
+        name = item["name"]
+        if not isinstance(name, str) or not name.strip() or len(name) > 48 or name.strip() in names:
+            return False
+        names.add(name.strip())
+        for field, limit in (("radius", 40), ("opacity", 100)):
+            if type(item[field]) is not int or not 0 <= item[field] <= limit:
+                return False
+        for mode in ("light", "dark"):
+            colors = item[mode]
+            if not isinstance(colors, dict) or set(colors) != {"accent", "bg", "surface", "text"}:
+                return False
+            if not all(isinstance(c, str) and HEX.fullmatch(c) for c in colors.values()):
+                return False
+    return True
+
+
 def view(cfg: dict[str, Any]) -> dict[str, Any]:
     accent = clean_accent(cfg.get("miniapp_accent"))
     # The app needs the two apart: a preset switches `data-accent`, a free colour sets variables.
     is_hex = bool(HEX.match(accent))
+    library = cfg.get("miniapp_themes")
+    extra: dict[str, Any] = {}
+    if cfg.get("miniapp_theme_choice") and library and valid_library(library):
+        extra["choices"] = library["themes"]
+    if library and valid_library(library) and library["active"] >= 0:
+        item = library["themes"][library["active"]]
+        extra["theme"] = {k: v for k, v in item.items() if k != "name"}
     return {
+        **extra,
         "accent": accent if accent and not is_hex else None,
         "hex": accent if is_hex else None,
         "logo": bool(cfg.get("miniapp_logo")),

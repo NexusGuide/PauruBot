@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { direction, makeT, type Translate } from "@shared/i18n";
 import { api, type GateInfo, type JoinChannel, type Me } from "./api";
+import { allowThemeMode } from "./telegram";
 import en from "./locales/en.json";
 import fa from "./locales/fa.json";
 
@@ -9,6 +10,27 @@ const DICTS: Record<string, Record<string, string>> = { fa, en };
 /** The shop's accent colour (REF-08): a preset palette, or a free #rrggbb with a readable ink. */
 const ACCENTS = new Set(["green", "purple", "orange", "rose", "teal"]);
 const HEX = /^#[0-9a-f]{6}$/i;
+
+export function savedPalette(me: Me): string {
+  if (!me.shop.allow_palette) return "";
+  try {
+    const key = localStorage.getItem("pauru.palette." + me.id) ?? "";
+    return ACCENTS.has(key) ? key : "";
+  } catch {
+    return "";
+  }
+}
+
+export function choosePalette(me: Me, key: string): void {
+  if (!me.shop.allow_palette || (key && !ACCENTS.has(key))) return;
+  try {
+    localStorage.setItem("pauru.palette." + me.id, key);
+  } catch {
+    // The current session can still display the palette.
+  }
+  const brand = me.shop.brand;
+  applyBrand(key || brand?.accent || null, key ? null : brand?.hex);
+}
 
 function inkFor(hex: string): string {
   const red = parseInt(hex.slice(1, 3), 16);
@@ -51,6 +73,19 @@ interface AppState {
   toastMessage: { text: string; tone: "ok" | "error" } | null;
 }
 
+export function choiceKey(profile: Me) {
+  return "shop-theme:" + profile.id + ":" + (profile.shop.bot_username ?? profile.shop.title);
+}
+
+export function selectedTheme(profile: Me) {
+  const options = profile.shop.brand?.choices;
+  if (!options?.length) return "";
+  try {
+    const value = localStorage.getItem(choiceKey(profile));
+    return options.find(item => item.name === value)?.name ?? "";
+  } catch { return ""; }
+}
+
 const Ctx = createContext<AppState | null>(null);
 
 export function AppProvider({ children }: { children: ReactNode }) {
@@ -70,7 +105,26 @@ export function AppProvider({ children }: { children: ReactNode }) {
       const profile = await api.me();
       if (revision.current !== initialRevision || reloadId.current !== requestId) return;
       setMe(profile);
-      applyBrand(profile.shop.brand?.accent ?? null, profile.shop.brand?.hex ?? null);
+      allowThemeMode(profile.shop.allow_mode !== false);
+      const palette = savedPalette(profile);
+      const brand = profile.shop.brand;
+      const selected = selectedTheme(profile);
+      const theme = brand?.choices?.find(item => item.name === selected) ?? brand?.theme;
+      const root = document.documentElement;
+      if (theme && !palette) {
+        applyBrand(null);
+        root.dataset.shopTheme = "active";
+        root.style.setProperty("--shop-radius", theme.radius + "px");
+        root.style.setProperty("--shop-opacity", theme.opacity + "%");
+        for (const mode of ["light", "dark"] as const) {
+          const palette = theme[mode];
+          for (const [key, color] of Object.entries(palette)) root.style.setProperty(`--shop-${mode}-${key}`, color);
+          root.style.setProperty(`--shop-${mode}-ink`, inkFor(palette.accent));
+        }
+      } else {
+        delete root.dataset.shopTheme;
+        applyBrand(palette || brand?.accent || null, palette ? null : brand?.hex);
+      }
       setError(null);
       setJoin(null);
       setGate(null);

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState, type DragEvent } from "react";
 import { call, type SettingItem } from "../api";
 import { useAction, useLoad } from "../hooks";
 import { useSession } from "../session";
-import { Async, Button, Empty, Field, Input, Page, Section, Select, Textarea } from "../ui";
+import { Async, Button, Empty, Field, Input, Page, Section, Select, Textarea, Toggle } from "../ui";
 import { GuidesEditor, type Guide } from "./ClockTools2";
 
 const BUTTONS = [
@@ -35,6 +35,8 @@ interface HelpItem {
   url: string;
 }
 interface AppItem {
+  group?: string;
+  target?: string;
   name: string;
   platform: string;
   repo: string;
@@ -267,6 +269,12 @@ function AppsEditor({ items, onChange }: { items: AppItem[]; onChange: (items: A
           </Select>
           <Input aria-label={t("app_repo")} placeholder="owner/repo" dir="ltr" value={app.repo} onChange={(e) => update(i, { repo: e.target.value.trim() })} />
           <Input aria-label={t("app_pattern")} placeholder="*universal.apk" dir="ltr" value={app.pattern} onChange={(e) => update(i, { pattern: e.target.value.trim() })} />
+          <Input aria-label={t("app_group")} placeholder={t("app_group")} dir="ltr" maxLength={24} value={app.group ?? ""} onChange={e => update(i, {group:e.target.value.toLowerCase().replace(/[^a-z0-9-]/g,"")})} />
+          <Input aria-label={t("app_target")} placeholder={t("app_target")} dir="ltr" disabled={!app.group} maxLength={24} value={app.target ?? ""} onChange={e => update(i, {target:e.target.value.toLowerCase().replace(/[^a-z0-9-]/g,"")})} />
+          {app.group && <div className="sm:col-span-2 break-all text-sm">
+            {t("app_link_help")} <code dir="ltr">?start=app_{app.group}</code>
+            {app.target && <> · <code dir="ltr">?start=app_{app.group}_{app.target}</code></>}
+          </div>}
           <Input aria-label={t("app_store_url")} placeholder="https://" dir="ltr" className="sm:col-span-2" value={app.store_url} onChange={(e) => update(i, { store_url: e.target.value.trim() })} />
           <Button small tone="ghost" icon="close" className="justify-self-start" onClick={() => onChange(items.filter((_, j) => j !== i))}>
             {t("remove")}
@@ -291,6 +299,13 @@ export function BotMenu() {
   const [apps, setApps] = useState<AppItem[]>([]);
   const [guides, setGuides] = useState<Guide[]>([]);
   const [cacheChat, setCacheChat] = useState<number | null>(null);
+  const [persistent, setPersistent] = useState(false);
+  const [restartRow, setRestartRow] = useState(false);
+  const [decorations, setDecorations] = useState(true);
+  const [bigReaction, setBigReaction] = useState(true);
+  const [mediaEnabled, setMediaEnabled] = useState(true);
+  const [reaction, setReaction] = useState("");
+  const [effect, setEffect] = useState("");
   const [menuMode, setMenuMode] = useState("reply");
   const [busy, run] = useAction();
   const writable = can("settings.write");
@@ -304,17 +319,30 @@ export function BotMenu() {
     setApps(((values.download_apps as AppItem[]) ?? []).map((a) => ({ ...a, repo: a.repo ?? "", pattern: a.pattern ?? "", store_url: a.store_url ?? "" })));
     setCacheChat((values.app_cache_chat_id as number | null) ?? null);
     setGuides((values.connection_guides as Guide[]) ?? []);
+    setPersistent(Boolean(values.menu_persistent || values.keyboard_persistent));
+    setRestartRow(Boolean(values.menu_restart_row || values.keyboard_restart));
+    setDecorations(values.start_decorations !== false);
+    setBigReaction(values.start_big_reaction !== false);
+    setMediaEnabled(values.start_media_enabled !== false);
+    setReaction(String(values.start_reaction ?? ""));
+    setEffect(String(values.start_effect ?? ""));
     setMenuMode((values.menu_mode as string) || "reply");
   }, [data, values]);
 
   const dirty = useMemo(() => {
     if (!data) return false;
+    if (decorations !== (values.start_decorations !== false)) return true;
+    if (bigReaction !== (values.start_big_reaction !== false)) return true;
+    if (mediaEnabled !== (values.start_media_enabled !== false)) return true;
+    if (reaction !== (values.start_reaction ?? "") || effect !== (values.start_effect ?? "") ||
+      restartRow !== Boolean(values.menu_restart_row || values.keyboard_restart) ||
+      persistent !== Boolean(values.menu_persistent || values.keyboard_persistent)) return true;
     const savedLayout = (values.menu_layout as Layout | undefined);
     const baseLayout = savedLayout && savedLayout.length ? savedLayout : DEFAULT_LAYOUT;
     const baseHelp = ((values.help_items as HelpItem[]) ?? []).map((h) => ({ title: h.title, text: h.text ?? "", url: h.url ?? "" }));
     const baseApps = ((values.download_apps as AppItem[]) ?? []).map((a) => ({ ...a, repo: a.repo ?? "", pattern: a.pattern ?? "", store_url: a.store_url ?? "" }));
     return (
-      JSON.stringify({ layout, styles, help, apps, cacheChat, guides, menuMode }) !==
+      JSON.stringify({ layout, styles, help, apps, cacheChat, guides, menuMode, persistent, restartRow }) !==
       JSON.stringify({
         layout: baseLayout,
         styles: (values.button_styles as Styles) ?? {},
@@ -323,9 +351,11 @@ export function BotMenu() {
         cacheChat: (values.app_cache_chat_id as number | null) ?? null,
         guides: (values.connection_guides as Guide[]) ?? [],
         menuMode: (values.menu_mode as string) || "reply",
+        persistent: Boolean(values.menu_persistent || values.keyboard_persistent),
+        restartRow: Boolean(values.menu_restart_row || values.keyboard_restart),
       })
     );
-  }, [data, values, layout, styles, help, apps, cacheChat, guides, menuMode]);
+  }, [data, values, layout, styles, help, apps, cacheChat, guides, menuMode, decorations, bigReaction, mediaEnabled, reaction, effect, restartRow, persistent]);
 
   useEffect(() => {
     if (!dirty) return;
@@ -347,12 +377,21 @@ export function BotMenu() {
               menu_layout: layout,
               button_styles: styles,
               help_items: help.filter((h) => h.title.trim()),
-              download_apps: apps.filter((a) => a.name.trim()),
+              download_apps: apps.filter((a) => a.name.trim()).map(a => a.group ? a : {...a, target: ""}),
               connection_guides: guides
                 .filter((g) => g.title.trim() && g.text.trim())
                 .map((g) => ({ ...g, media_url: g.media_url || undefined, link: g.link || undefined })),
               app_cache_chat_id: cacheChat,
               menu_mode: menuMode,
+              menu_persistent: persistent,
+              menu_restart_row: restartRow,
+              start_decorations: decorations,
+              start_big_reaction: bigReaction,
+              start_media_enabled: mediaEnabled,
+              start_reaction: reaction,
+              start_effect: effect,
+              keyboard_restart: restartRow,
+              keyboard_persistent: persistent,
             },
           },
         }),
@@ -398,6 +437,30 @@ export function BotMenu() {
                     </Select>
                   )}
                 </Field>
+              </div>
+              <div className="mb-4 space-y-3">
+                <Toggle label={t("setting_menu_persistent")} hint={t("setting_menu_persistent_hint")}
+                  checked={persistent} onChange={setPersistent} disabled={!writable} />
+                <Toggle label={t("setting_menu_restart_row")} checked={restartRow}
+                  onChange={setRestartRow} disabled={!writable} />
+              </div>
+              <div className="mb-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <label><input type="checkbox" checked={decorations} disabled={!writable}
+                  onChange={e => setDecorations(e.target.checked)} /> {t("setting_start_decorations")}</label>
+                <label><input type="checkbox" checked={bigReaction} disabled={!writable}
+                  onChange={e => setBigReaction(e.target.checked)} /> {t("setting_start_big_reaction")}</label>
+                <label><input type="checkbox" checked={mediaEnabled} disabled={!writable}
+                  onChange={e => setMediaEnabled(e.target.checked)} /> {t("setting_start_media_enabled")}</label>
+                {(["reaction", "effect"] as const).map(kind => (
+                  <Field key={kind} label={t("setting_start_" + kind)}>
+                    {id => <Select id={id} disabled={!writable} value={kind === "reaction" ? reaction : effect}
+                      onChange={e => (kind === "reaction" ? setReaction : setEffect)(e.target.value)}>
+                      <option value="">{t("welcome_off")}</option>
+                      {["🔥","👍","👎","❤️","🎉","💩",...(kind === "reaction" ? ["😍","👏","😁","🤩","💯","⚡"] : [])]
+                        .map(value => <option key={value} value={value}>{value}</option>)}
+                    </Select>}
+                  </Field>
+                ))}
               </div>
               <LayoutEditor layout={layout} styles={styles} onLayout={setLayout} onStyles={setStyles} />
             </Section>

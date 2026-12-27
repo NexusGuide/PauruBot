@@ -46,7 +46,7 @@ async def _ensure(
             kind=kind,
             customer_id=customer_id,
             balance=0,
-            allow_negative=kind != LedgerAccountKind.WALLET,
+            allow_negative=kind not in (LedgerAccountKind.WALLET, LedgerAccountKind.REFERRAL),
         )
         .on_conflict_do_nothing()
     )

@@ -1,0 +1,1 @@
+{"admission_pending":"Awaiting approval. Send /start after approval.","admit_item":"Customer {cid}, Telegram {tg}\n/admit {cid} {token}","admit_done":"Approved.","admit_invalid":"Invalid or previously reviewed request.","admit_empty":"Queue empty."}

@@ -56,7 +56,18 @@ async def test_ticket_desk_flow(session, env) -> None:  # type: ignore[no-untype
     assert "Sales desk" in offered and "Old desk" not in offered
     await send(callback_update(CUSTOMER, TicketCb(action="dept", id=closed_desk.id).pack()))
     await send(callback_update(CUSTOMER, TicketCb(action="dept", id=desk.id).pack()))
+    await send(message_update(CUSTOMER, "س" * 129))
+    assert FA("ticket_bad_subject") in _texts(fake)
     await send(message_update(CUSTOMER, "Billing"))
+    await send(message_update(CUSTOMER, "   "))
+    assert await session.scalar(select(Ticket).where(Ticket.customer_id == customer.id)) is None
+    from paurubot.core import settings
+
+    await settings.set_many(session, customer.shop_id, {"ticket_body_max": 100})
+    await session.commit()
+    await send(message_update(CUSTOMER, "آ" * 101))
+    assert FA("ticket_body_long") in _texts(fake)
+    assert await session.scalar(select(Ticket).where(Ticket.customer_id == customer.id)) is None
     await send(message_update(CUSTOMER, "Please help"))
     ticket = await session.scalar(select(Ticket).where(Ticket.customer_id == customer.id))
     assert ticket is not None
@@ -98,3 +109,31 @@ async def test_ticket_desk_flow(session, env) -> None:  # type: ignore[no-untype
     await send(callback_update(OWNER, Admin(section="ticket", action="prio", id=ticket.id).pack()))
     await session.refresh(ticket)
     assert ticket.priority == "high"
+
+
+async def test_read_closed_history(session, env) -> None:  # type: ignore[no-untyped-def]  # noqa: F811
+    from paurubot.core import tickets
+
+    send, fake = env["send"], env["fake"]
+    await send(message_update(CUSTOMER, "/start"))
+    customer = await session.scalar(select(Customer).where(Customer.telegram_id == CUSTOMER))
+    assert customer
+    ticket = await tickets.open_ticket(session, customer, "Archive")
+    await tickets.add_message(
+        session, ticket, author_type="customer", author_id=customer.id, text="Old message"
+    )
+    await tickets.close(session, ticket)
+    await session.commit()
+    fake.reset()
+    await send(callback_update(CUSTOMER, TicketCb(action="view", id=ticket.id).pack()))
+    assert any("Old message" in msg for msg in _texts(fake))
+    await send(callback_update(CUSTOMER, TicketCb(action="reply", id=ticket.id).pack()))
+    assert not any("Old message" not in msg and "مگابایت" in msg for msg in _texts(fake))
+
+
+def test_disabled_attachments_prompt() -> None:
+    from paurubot.bot.routers.account import _ticket_prompt
+
+    assert _ticket_prompt(FA, {"ticket_files_enabled": False, "ticket_body_max": 250}) == FA(
+        "ticket_prompt_text", limit=250
+    )

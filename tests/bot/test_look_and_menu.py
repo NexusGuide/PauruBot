@@ -54,6 +54,54 @@ async def env(session):  # type: ignore[no-untyped-def]
     premium_emoji.forget()
 
 
+async def test_personal_layout(session, env) -> None:  # type: ignore[no-untyped-def]
+    from aiogram.methods import EditMessageText
+
+    from paurubot.bot.callbacks import Svc
+    from paurubot.bot.service_layout import layout
+
+    send, shop, panel = env["send"], env["shop"], env["panel"]
+    await send(message_update(UID, "/start"))
+    person = await _customer(session, shop.id, UID)
+    assert person
+    action = Svc(action="layout_columns", value=2).pack()
+    await send(callback_update(UID, action))
+    assert (await layout(person))["columns"] == 1
+    for name in ("left", "right"):
+        session.add(
+            Service(
+                shop_id=shop.id,
+                customer_id=person.id,
+                panel_id=panel.id,
+                panel_username=name,
+                status=ServiceStatus.ACTIVE,
+            )
+        )
+    await session.commit()
+    await send(callback_update(UID, action))
+    assert (await layout(person))["columns"] == 2
+    await send(callback_update(UID, Svc(action="list").pack()))
+    kb = env["fake"].last(EditMessageText).reply_markup
+    assert any(
+        "left" in row[1].text and "right" in row[0].text for row in kb.inline_keyboard if len(row) == 2
+    )
+    assert (await layout(await factories.customer(session, shop)))["columns"] == 1
+
+
+async def test_private_qr(env) -> None:  # type: ignore[no-untyped-def]
+    send, fake = env["send"], env["fake"]
+    await send(message_update(UID, "/start"))
+    await send(message_update(UID, "/advanced"))
+    assert fake.last(SendMessage).text == FA("advanced_menu")
+    await send(callback_update(UID, "advanced:qr"))
+    await send(message_update(UID, "x" * 513))
+    assert fake.last(SendMessage).text == FA("qr_prompt_text")
+    await send(message_update(UID, "a" * 512))
+    assert fake.last(SendPhoto).caption == FA("advanced_menu")
+    await send(message_update(UID, "/qr hello"))
+    assert fake.last(SendPhoto).reply_markup
+
+
 def test_premium_emoji_text_rewrite() -> None:
     mapping = premium_emoji.clean_map({"🔥": "5368324170671202286", "<b>": "1", "😀": "nope"})
     assert mapping == {"🔥": "5368324170671202286"}
@@ -302,6 +350,13 @@ async def test_customer_adds_a_previous_service_from_the_bot(session, env) -> No
             await session.scalars(select(ServiceClaim.status).where(ServiceClaim.customer_id == customer.id))
         )
         assert statuses == ["approved", "pending"]
+        await send(callback_update(CUID, Svc(action="hide_import").pack()))
+        await send(message_update(CUID, FA("btn_services")))
+        assert Svc(action="claim").pack() not in [d for _, d in fake.buttons(fake.last(SendMessage))]
+        await shop_settings.set_many(session, shop.id, {"service_import_first": True})
+        await session.commit()
+        await send(message_update(CUID, "/show_import"))
+        assert fake.buttons(fake.last(SendMessage))[0][1] == Svc(action="claim").pack()
     finally:
         registry.test_transports.clear()
         registry._cache.clear()
@@ -390,3 +445,292 @@ async def test_connection_guides_per_device(session, env) -> None:  # type: igno
         await shop_settings.set_many(
             session, shop.id, {"connection_guides": [{"title": "x", "text": "y", "media_url": "http://bad"}]}
         )
+
+
+def test_selected_row_count() -> None:
+    from paurubot.bot.service_layout import page_shape
+
+    for rows in range(1, 21):
+        for columns in range(1, 9):
+            height, width = page_shape({"rows": rows, "columns": columns})
+            assert height == rows and 1 <= width <= columns and width * height <= 90
+
+
+async def test_start_effect_reaction_and_emoji(session, env) -> None:  # type: ignore[no-untyped-def]
+    from aiogram.methods import SetMessageReaction
+
+    await shop_settings.set_many(
+        session,
+        env["shop"].id,
+        {
+            "start_effect": "🎉",
+            "start_reaction": "🔥",
+            "keyboard_persistent": True,
+            "start_media": {"type": "custom_emoji", "text": "🔥", "id": "12345"},
+        },
+    )
+    await session.commit()
+    await env["send"](message_update(UID, "/start"))
+    fake = env["fake"]
+    assert fake.last(SetMessageReaction).is_big
+    assert fake.last(SendMessage).message_effect_id == "5046509860389126442"
+    assert fake.last(SendMessage).reply_markup.is_persistent
+    media = next(c for c in fake.calls if isinstance(c, SendMessage) and c.text == "🔥")
+    assert media.entities[0].length == 2
+    assert media.entities[0].custom_emoji_id == "12345"
+
+
+def test_invalid_start_effect() -> None:
+    with pytest.raises(shop_settings.SettingError):
+        shop_settings._check("start_effect", "unknown")
+
+
+async def test_media_confirm(session, env) -> None:  # type: ignore[no-untyped-def]
+    from aiogram.methods import EditMessageText
+
+    send, fake, shop = env["send"], env["fake"], env["shop"]
+    await send(message_update(OWNER, "/start"))
+    await shop_settings.set_many(session, shop.id, {"buy_banner_file_id": "abc"})
+
+    async def press(action: str) -> None:
+        await send(callback_update(OWNER, Admin(section="look", action=action).pack()))
+
+    await press("banner_preview")
+    assert fake.last(SendPhoto).photo == "abc"
+    await press("banner_clear")
+    confirm = next(d for _, d in fake.buttons(fake.last(EditMessageText)) if d and "banner_clear_ok" in d)
+    await press("cancel_delete")
+    await send(callback_update(OWNER, confirm))
+    assert (await shop_settings.load(session, shop.id, fresh=True))["buy_banner_file_id"] == "abc"
+    await press("banner_clear")
+    confirm = next(d for _, d in fake.buttons(fake.last(EditMessageText)) if d and "banner_clear_ok" in d)
+    await send(callback_update(OWNER, confirm))
+    assert not (await shop_settings.load(session, shop.id, fresh=True))["buy_banner_file_id"]
+
+
+def test_restart_is_opt_in() -> None:
+    from aiogram.types import ReplyKeyboardMarkup
+
+    from paurubot.bot.menu import main_menu
+
+    for enabled in (False, True):
+        kb = main_menu(FA, {"keyboard_restart": enabled}, is_staff=False)
+        assert isinstance(kb, ReplyKeyboardMarkup)
+        assert (kb.keyboard[-1][0].text == "/start") == enabled
+
+
+async def test_pick_reaction(session, env) -> None:  # type: ignore[no-untyped-def]
+    from aiogram.methods import EditMessageText
+
+    send = env["send"]
+    await send(message_update(OWNER, "/start"))
+    await send(callback_update(OWNER, Admin(section="look", action="pick_reaction").pack()))
+    buttons = env["fake"].buttons(env["fake"].last(EditMessageText))
+    data = next(d for text, d in buttons if "🔥" in text)
+    assert data
+    await send(callback_update(OWNER, data))
+    assert (await shop_settings.load(session, env["shop"].id, fresh=True))["start_reaction"] == "🔥"
+    for i, expected in [(-1, "🔥"), (0, "")]:
+        await send(callback_update(OWNER, Admin(section="look", action="set_reaction", id=i).pack()))
+        assert (await shop_settings.load(session, env["shop"].id, fresh=True))["start_reaction"] == expected
+
+
+async def test_pick_effect(session, env) -> None:  # type: ignore[no-untyped-def]
+    from aiogram.methods import EditMessageText
+
+    send = env["send"]
+    await send(message_update(OWNER, "/start"))
+    await send(callback_update(OWNER, Admin(section="look", action="pick_effect").pack()))
+    buttons = env["fake"].buttons(env["fake"].last(EditMessageText))
+    data = next(d for text, d in buttons if "🔥" in text)
+    assert data
+    await send(callback_update(OWNER, data))
+    assert (await shop_settings.load(session, env["shop"].id, fresh=True))["start_effect"] == "🔥"
+    for i, expected in [(-1, "🔥"), (0, "")]:
+        await send(callback_update(OWNER, Admin(section="look", action="set_effect", id=i).pack()))
+        assert (await shop_settings.load(session, env["shop"].id, fresh=True))["start_effect"] == expected
+
+
+async def test_start_decorations(session, env) -> None:  # type: ignore[no-untyped-def]
+    from aiogram.methods import SetMessageReaction
+
+    send, fake = env["send"], env["fake"]
+    await send(message_update(OWNER, "/start"))
+    await shop_settings.set_many(
+        session,
+        env["shop"].id,
+        {
+            "start_reaction": "🔥",
+            "start_effect": "🎉",
+            "start_media": {"type": "sticker", "file_id": "stored"},
+        },
+    )
+    await session.commit()
+    await send(callback_update(OWNER, Admin(section="look", action="toggle_start_decorations").pack()))
+    cfg = await shop_settings.load(session, env["shop"].id, fresh=True)
+    assert cfg["start_decorations"] is False and cfg["start_reaction"] == "🔥"
+    fake.reset()
+    await send(message_update(UID, "/start"))
+    assert not any(isinstance(item, SetMessageReaction) for item in fake.calls)
+    assert fake.last(SendMessage).message_effect_id is None
+
+
+async def test_start_big_reaction(session, env) -> None:  # type: ignore[no-untyped-def]
+    from aiogram.methods import SetMessageReaction
+
+    send, fake = env["send"], env["fake"]
+    await send(message_update(OWNER, "/start"))
+    await shop_settings.set_many(
+        session,
+        env["shop"].id,
+        {
+            "start_reaction": "🔥",
+            "start_effect": "🎉",
+            "start_media": {"type": "sticker", "file_id": "stored"},
+        },
+    )
+    await session.commit()
+    await send(callback_update(OWNER, Admin(section="look", action="toggle_start_big_reaction").pack()))
+    cfg = await shop_settings.load(session, env["shop"].id, fresh=True)
+    assert cfg["start_big_reaction"] is False and cfg["start_reaction"] == "🔥"
+    fake.reset()
+    await send(message_update(UID, "/start"))
+    assert fake.last(SetMessageReaction).is_big is False
+
+
+async def test_start_media_enabled(session, env) -> None:  # type: ignore[no-untyped-def]
+
+    send, fake = env["send"], env["fake"]
+    await send(message_update(OWNER, "/start"))
+    await shop_settings.set_many(
+        session,
+        env["shop"].id,
+        {
+            "start_reaction": "🔥",
+            "start_effect": "🎉",
+            "start_media": {"type": "sticker", "file_id": "stored"},
+        },
+    )
+    await session.commit()
+    await send(callback_update(OWNER, Admin(section="look", action="toggle_start_media_enabled").pack()))
+    cfg = await shop_settings.load(session, env["shop"].id, fresh=True)
+    assert cfg["start_media_enabled"] is False and cfg["start_reaction"] == "🔥"
+    fake.reset()
+    await send(message_update(UID, "/start"))
+    assert not any(isinstance(item, SendSticker) for item in fake.calls)
+    assert cfg["start_media"]["file_id"] == "stored"
+
+
+async def test_try_effect(session, env) -> None:  # type: ignore[no-untyped-def]
+    send, fake = env["send"], env["fake"]
+    await send(message_update(OWNER, "/start"))
+    await shop_settings.set_many(session, env["shop"].id, {"start_effect": "🎉"})
+    await session.commit()
+    await send(callback_update(OWNER, Admin(section="look", action="try_effect").pack()))
+    assert fake.last(SendMessage).message_effect_id == "5046509860389126442"
+
+
+async def test_start_video_upload_preview_and_delivery(session, env) -> None:  # type: ignore[no-untyped-def]
+    from aiogram.methods import SendVideo
+    from aiogram.types import Video
+
+    send, fake = env["send"], env["fake"]
+    await send(message_update(OWNER, "/start"))
+    await send(callback_update(OWNER, Admin(section="look", action="start_set").pack()))
+    await send(
+        message_update(
+            OWNER, video=Video(file_id="clip", file_unique_id="unique", duration=3, width=120, height=120)
+        )
+    )
+    cfg = await shop_settings.load(session, env["shop"].id, fresh=True)
+    assert cfg["start_media"] == {"type": "video", "file_id": "clip"}
+    await send(callback_update(OWNER, Admin(section="look", action="start_preview").pack()))
+    assert fake.last(SendVideo).video == "clip"
+    fake.reset()
+    await send(message_update(UID, "/start"))
+    assert fake.last(SendVideo).video == "clip"
+
+
+async def test_start_voice_upload_preview_and_delivery(session, env) -> None:  # type: ignore[no-untyped-def]
+    from aiogram.methods import SendVoice
+    from aiogram.types import Voice
+
+    send, fake = env["send"], env["fake"]
+    await send(message_update(OWNER, "/start"))
+    await send(callback_update(OWNER, Admin(section="look", action="start_set").pack()))
+    await send(
+        message_update(
+            OWNER,
+            voice=Voice(
+                file_id="clip",
+                file_unique_id="unique",
+                duration=3,
+            ),
+        )
+    )
+    cfg = await shop_settings.load(session, env["shop"].id, fresh=True)
+    assert cfg["start_media"] == {"type": "voice", "file_id": "clip"}
+    await send(callback_update(OWNER, Admin(section="look", action="start_preview").pack()))
+    assert fake.last(SendVoice).voice == "clip"
+    fake.reset()
+    await send(message_update(UID, "/start"))
+    assert fake.last(SendVoice).voice == "clip"
+
+
+async def test_start_video_note_upload_preview_and_delivery(session, env) -> None:  # type: ignore[no-untyped-def]
+    from aiogram.methods import SendVideoNote
+    from aiogram.types import VideoNote
+
+    send, fake = env["send"], env["fake"]
+    await send(message_update(OWNER, "/start"))
+    await send(callback_update(OWNER, Admin(section="look", action="start_set").pack()))
+    await send(
+        message_update(
+            OWNER, video_note=VideoNote(file_id="clip", file_unique_id="unique", duration=3, length=120)
+        )
+    )
+    cfg = await shop_settings.load(session, env["shop"].id, fresh=True)
+    assert cfg["start_media"] == {"type": "video_note", "file_id": "clip"}
+    await send(callback_update(OWNER, Admin(section="look", action="start_preview").pack()))
+    assert fake.last(SendVideoNote).video_note == "clip"
+    fake.reset()
+    await send(message_update(UID, "/start"))
+    assert fake.last(SendVideoNote).video_note == "clip"
+
+
+async def test_start_audio_upload_preview_and_delivery(session, env) -> None:  # type: ignore[no-untyped-def]
+    from aiogram.methods import SendAudio
+    from aiogram.types import Audio
+
+    send, fake = env["send"], env["fake"]
+    await send(message_update(OWNER, "/start"))
+    await send(callback_update(OWNER, Admin(section="look", action="start_set").pack()))
+    await send(
+        message_update(
+            OWNER,
+            audio=Audio(
+                file_id="clip",
+                file_unique_id="unique",
+                duration=3,
+            ),
+        )
+    )
+    cfg = await shop_settings.load(session, env["shop"].id, fresh=True)
+    assert cfg["start_media"] == {"type": "audio", "file_id": "clip"}
+    await send(callback_update(OWNER, Admin(section="look", action="start_preview").pack()))
+    assert fake.last(SendAudio).audio == "clip"
+    fake.reset()
+    await send(message_update(UID, "/start"))
+    assert fake.last(SendAudio).audio == "clip"
+
+
+async def test_new_shop_start_default(session, env) -> None:  # type: ignore[no-untyped-def]
+    from aiogram.methods import SetMessageReaction
+
+    await env["send"](message_update(UID, "/start"))
+    assert env["fake"].last(SetMessageReaction).reaction[0].emoji == "🔥"
+    await shop_settings.set_many(session, env["shop"].id, {"start_reaction": ""})
+    await session.commit()
+    env["fake"].reset()
+    await env["send"](message_update(UID, "/start"))
+    assert not any(isinstance(item, SetMessageReaction) for item in env["fake"].calls)
