@@ -25,12 +25,15 @@ struct Session {
     acting_shop_id: Option<i64>,
 }
 #[derive(Clone, Copy)]
-enum Action {
+pub(crate) enum Action<'a> {
+    Report(super::admin::Report<'a>),
     List,
     Profile,
     Logout,
 }
-enum Failure {
+pub(crate) enum Failure {
+    Forbidden,
+    Invalid,
     Csrf,
     Missing,
     Revoked,
@@ -61,7 +64,7 @@ fn key(headers: &HeaderMap) -> Option<String> {
     found
 }
 
-async fn read(app: &App, headers: &HeaderMap, action: Action) -> Result<Value, Failure> {
+async fn read(app: &App, headers: &HeaderMap, action: Action<'_>) -> Result<Value, Failure> {
     let current = key(headers).ok_or(Failure::Missing)?;
     let mut cache = app
         .redis
@@ -113,8 +116,8 @@ async fn read(app: &App, headers: &HeaderMap, action: Action) -> Result<Value, F
         }
         return Ok(json!({"ok":true}));
     }
-    if matches!(action, Action::Profile) {
-        return identity(app, data).await;
+    if matches!(action, Action::Profile | Action::Report(_)) {
+        return identity(app, data, action).await;
     }
     let mut keys: Vec<String> = cache
         .smembers(format!("staff_sessions:{}", data.staff_id))
@@ -153,9 +156,21 @@ pub async fn sessions(State(app): State<App>, headers: HeaderMap) -> Response {
 pub async fn me(State(app): State<App>, headers: HeaderMap) -> Response {
     response(&app, &headers, Action::Profile).await
 }
-async fn response(app: &App, headers: &HeaderMap, action: Action) -> Response {
+pub(crate) fn invalid() -> Response {
+    (
+        StatusCode::UNPROCESSABLE_ENTITY,
+        Json(json!({"error":"validation_error"})),
+    )
+        .into_response()
+}
+pub(crate) async fn response(app: &App, headers: &HeaderMap, action: Action<'_>) -> Response {
     let (status, body) = match timeout(Duration::from_secs(3), read(app, headers, action)).await {
+        Ok(Ok(value)) if matches!(action, Action::Report(super::admin::Report::Export(_))) => {
+            return super::admin::download(value);
+        }
         Ok(Ok(value)) => (StatusCode::OK, value),
+        Ok(Err(Failure::Forbidden)) => (StatusCode::FORBIDDEN, json!({"error":"forbidden"})),
+        Ok(Err(Failure::Invalid)) => return invalid(),
         Ok(Err(Failure::Csrf)) => (StatusCode::FORBIDDEN, json!({"error":"csrf_failed"})),
         Ok(Err(Failure::Missing)) => (
             StatusCode::UNAUTHORIZED,
@@ -193,7 +208,7 @@ impl From<sqlx::Error> for Failure {
         Self::Unavailable
     }
 }
-async fn identity(app: &App, data: Session) -> Result<Value, Failure> {
+async fn identity(app: &App, data: Session, action: Action<'_>) -> Result<Value, Failure> {
     use sqlx::Row;
     let mut tx = app.db.begin().await?;
     sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
@@ -280,6 +295,15 @@ async fn identity(app: &App, data: Session) -> Result<Value, Failure> {
             features.insert(spec.key.clone(), json!(enabled));
         }
         result["child_features"] = Value::Object(features);
+    }
+    if let Action::Report(report) = action {
+        // Never silently return the parent records for a stale child selection.
+        if data.acting_shop_id.is_some_and(|target| target != shop) {
+            return Err(Failure::Forbidden);
+        }
+        let payload = report.fetch(&mut tx, shop, &grants).await?;
+        tx.commit().await?;
+        return Ok(payload);
     }
     tx.commit().await?;
     grants.sort_unstable();

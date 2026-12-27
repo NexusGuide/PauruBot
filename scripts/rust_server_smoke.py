@@ -1,6 +1,8 @@
 """Exercise a built pauru-server against a temporary schema in a local test database."""
 
 import asyncio
+import csv
+import io
 import json
 import os
 import subprocess
@@ -69,6 +71,35 @@ def sessions(client: httpx.Client, url: str, staff: int) -> None:
             assert me(n).status_code == 401
             assert request(n).status_code == 401
         headers = {"cookie": "pb_session=" + tokens[0]}
+
+        def admin(route: str, n: int = 0):
+            return client.get("/api/admin/" + route, headers={"cookie": "pb_session=" + tokens[n]})
+
+        for resource in ("audit", "jobs"):
+            assert client.get("/api/admin/" + resource).status_code == 401
+            for user in (6, 7, 8, 9):
+                assert admin(resource, user).status_code == 403
+            for invalid in ("offset=-1", "limit=0", "limit=201", "offset=bad"):
+                assert admin(resource + "?" + invalid).status_code == 422
+            assert admin(resource + "?offset=99").json()["items"] == []
+            assert admin(resource + "?limit=1").json()["total"] == 2
+            assert admin(resource, 1).json()["items"][0]["id"] == 3
+        export = admin("audit.csv")
+        assert export.status_code == 200 and export.content.startswith(b"\xef\xbb\xbf")
+        assert export.headers["content-disposition"].startswith('attachment; filename="audit-')
+        rows = list(csv.DictReader(io.StringIO(export.content.decode("utf-8-sig"))))
+        assert [r["id"] for r in rows] == ["2", "1"]
+        assert rows[0]["entity"] == "'=cell"
+        assert admin("audit.csv", 6).status_code == 403
+        filtered = admin("audit?action=shop.&entity=shop&entity_id=1&actor_id=42").json()
+        assert filtered["total"] == 1 and filtered["items"][0]["id"] == 1
+        assert admin("audit?actor_id=42").json()["total"] == 1
+        assert admin("audit?action=" + "a" * 65).status_code == 422
+        assert admin("jobs?status=bogus").status_code == 422
+        jobs = admin("jobs?status=queued").json()
+        assert jobs["total"] == 1 and jobs["counts"]["dead"] == 1 and jobs["counts"]["paused"] == 0
+        assert len(jobs["counts"]) == 8 and "payload" not in jobs["items"][0]
+        assert "claim_token" not in jobs["items"][0]
         logout = "/api/auth/logout"
         assert client.post(logout, headers=headers).status_code == 403
         assert client.post(logout, headers={**headers, "x-csrf-token": "invalid"}).status_code == 403
@@ -133,6 +164,10 @@ async def main() -> None:
                 INSERT INTO reseller_profiles VALUES(1,1,true,NULL,'["services.read","staff.manage"]',NULL),(2,1,true,now()-interval '1 day','["services.read"]',NULL),(3,2,true,NULL,'["services.read"]',NULL);
                 CREATE TABLE shops(id bigint, parent_id bigint,own_mode text,title text,bot_username text);
                 INSERT INTO shops VALUES (1,NULL,NULL,'Main',NULL),(2,1,'partner_panels','Child',NULL);
+                CREATE TABLE audit_log(id bigint,shop_id bigint,actor_type text,actor_id bigint,action text,entity text,entity_id bigint,before json,after json,ip text,created_at timestamptz);
+                INSERT INTO audit_log VALUES (1,1,'staff',42,'shop.edit','shop',1,NULL,'{}',NULL,now()),(2,1,'system',42,'job.done','=cell',1,NULL,NULL,NULL,now()),(3,2,'staff',42,'shop.edit','shop',2,NULL,NULL,NULL,now());
+                CREATE TABLE jobs(id bigint,shop_id bigint,queue text,kind text,status text,attempts int,max_attempts int,run_at timestamptz,last_error text,created_at timestamptz,finished_at timestamptz,payload json,claim_token text);
+                INSERT INTO jobs(id,shop_id,status,created_at) VALUES (1,1,'queued',now()),(2,1,'dead',now()),(3,2,'running',now());
                 CREATE TABLE shop_settings(shop_id int,key text,value jsonb);
                 INSERT INTO shop_settings VALUES (1,'child_bot_default_features','{"broadcasts":false}'),(2,'child_bot_features','{"card_payments":true}'),(1,'install_app',
                     '{"name":"Shop","revision":"2","icons":{"icon-192.png":"bmV3"}}');

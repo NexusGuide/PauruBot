@@ -1,5 +1,6 @@
 //! Development listener, intentionally loopback-only until API parity.
 #![forbid(unsafe_code)]
+mod admin;
 mod domains;
 mod frontend;
 mod sessions;
@@ -105,6 +106,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .acquire_timeout(Duration::from_secs(2))
         .after_connect(move |conn, _| {
             Box::pin(async move {
+                sqlx::query("SET TIME ZONE 'UTC'")
+                    .execute(&mut *conn)
+                    .await?;
                 sqlx::query("SET default_transaction_read_only = on")
                     .execute(&mut *conn)
                     .await?;
@@ -148,6 +152,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .route("/api/auth/sessions", get(sessions::sessions))
         .route("/api/auth/me", get(sessions::me))
         .route("/api/auth/logout", axum::routing::post(sessions::logout))
+        .route("/api/admin/audit.csv", get(admin::export))
+        .route("/api/admin/audit", get(admin::audit))
+        .route("/api/admin/jobs", get(admin::jobs))
         .route("/readyz", get(ready))
         .route("/internal/tls-ask", get(tls))
         .merge(frontend::routes())
