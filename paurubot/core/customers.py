@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from sqlalchemy import ColumnElement, func, or_, select
+from sqlalchemy import ColumnElement, func, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -20,6 +20,18 @@ async def upsert_from_telegram(
     locale: str | None = None,
 ) -> tuple[Customer, bool]:
     """Race-safe get-or-create: concurrent first messages from one user create a single row."""
+    # Returning visitors need a last-seen write anyway. Fetch the updated row
+    # directly and retain the conflict-safe insert below for concurrent first visits.
+    existing = await session.scalar(
+        update(Customer)
+        .where(Customer.shop_id == shop_id, Customer.telegram_id == telegram_id)
+        .values(username=username, first_name=first_name, last_seen_at=utcnow(), blocked_bot_at=None)
+        .returning(Customer)
+        .execution_options(populate_existing=True, synchronize_session=False)
+    )
+    if existing is not None:
+        return existing, False
+
     stmt = (
         insert(Customer)
         .values(

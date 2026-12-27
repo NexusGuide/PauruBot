@@ -75,9 +75,13 @@ def append_watermark(text: str, watermark_text: str, *, removed: bool = False) -
     return f"{text}\n\n{wm}" if text else wm
 
 
-async def child_watermark(session: AsyncSession, shop_id: int) -> str:
+async def child_watermark(
+    session: AsyncSession, shop_id: int, *, features: dict[str, bool] | None = None
+) -> str:
     """Return active watermark text for a child shop, or empty string if VIP-unlocked or none."""
-    if await child_features.is_enabled(session, shop_id, "remove_watermark"):
+    if features is None:
+        features = await child_features.effective_for_shop_id(session, shop_id)
+    if features.get("remove_watermark", True):
         return ""
     cfg = await pb.get_config(session, shop_id)
     if cfg is not None and (cfg.watermark_text or "").strip():

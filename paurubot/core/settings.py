@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import time
 import uuid
 from dataclasses import dataclass
 from typing import Any
@@ -11,6 +10,7 @@ from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from paurubot.core.shop_cache import ShopCache
 from paurubot.db.models import ShopSetting
 from paurubot.security import secretbox
 
@@ -583,7 +583,7 @@ SPECS: dict[str, Spec] = {
 }
 
 _TTL = 15.0
-_cache: dict[int, tuple[float, dict[str, Any]]] = {}
+_cache = ShopCache[dict[str, Any]](_TTL)
 
 
 class SettingError(ValueError):
@@ -1001,8 +1001,8 @@ def defaults() -> dict[str, Any]:
 
 async def load(session: AsyncSession, shop_id: int, *, fresh: bool = False) -> dict[str, Any]:
     cached = _cache.get(shop_id)
-    if cached and not fresh and cached[0] > time.monotonic():
-        return cached[1]
+    if cached is not None and not fresh:
+        return cached
     data = defaults()
     # Plain columns, not ORM rows: set_many writes with an upsert the identity map never sees.
     rows = await session.execute(
@@ -1024,7 +1024,7 @@ async def load(session: AsyncSession, shop_id: int, *, fresh: bool = False) -> d
 
     # Not a setting: the healthy domain the shop chose for its links (ClockBot parity B4).
     data["link_domain"] = await domains.link_domain(session, shop_id)
-    _cache[shop_id] = (time.monotonic() + _TTL, data)
+    _cache.put(shop_id, data)
     return data
 
 
@@ -1044,10 +1044,11 @@ async def _inherit(session: AsyncSession, shop_id: int, data: dict[str, Any], fr
         for key in INHERITED_BY_OWN_BOTS:
             data[key] = parent[key]
         data["own_bot"] = True
-    await child_features.apply_to_settings_for_shop(session, shop, data)
+    features = await child_features.effective_for_shop(session, shop)
+    child_features.apply_to_settings(data, features)
     from paurubot.core import partner_network
 
-    data["partner_watermark"] = await partner_network.child_watermark(session, shop.id)
+    data["partner_watermark"] = await partner_network.child_watermark(session, shop.id, features=features)
 
 
 async def get(session: AsyncSession, shop_id: int, key: str) -> Any:
@@ -1148,10 +1149,7 @@ async def set_many(session: AsyncSession, shop_id: int, values: dict[str, Any]) 
 
 
 def invalidate(shop_id: int | None = None) -> None:
-    if shop_id is None:
-        _cache.clear()
-    else:
-        _cache.pop(shop_id, None)
+    _cache.invalidate(shop_id)
 
 
 def public_view(data: dict[str, Any]) -> dict[str, Any]:

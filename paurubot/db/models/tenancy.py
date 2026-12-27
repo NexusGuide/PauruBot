@@ -85,6 +85,7 @@ class Customer(Base, TimestampMixin):
     __table_args__ = (
         UniqueConstraint("shop_id", "telegram_id"),
         Index("ix_customers_shop_created", "shop_id", "created_at"),
+        Index("ix_customers_referrer", "referrer_id", postgresql_where=text("referrer_id IS NOT NULL")),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)

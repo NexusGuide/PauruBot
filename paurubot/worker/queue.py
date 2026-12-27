@@ -62,6 +62,25 @@ class Claimed:
     token: str
 
 
+async def ready_queues(session: AsyncSession, names: tuple[str, ...]) -> set[str]:
+    """Probe idle queues in one trip. EXISTS stops at the first eligible job per queue."""
+    if not names:
+        return set()
+    now = utcnow()
+    probes = [
+        select(Job.id)
+        .where(
+            Job.queue == name,
+            Job.run_at <= now,
+            or_(Job.status == JobStatus.QUEUED, (Job.status == JobStatus.RUNNING) & (Job.lease_until < now)),
+        )
+        .exists()
+        for name in names
+    ]
+    flags = (await session.execute(select(*probes))).one()
+    return {name for name, ready in zip(names, flags, strict=True) if ready}
+
+
 async def claim(
     session: AsyncSession, queue: str, *, limit: int = 10, lease_seconds: int = 120
 ) -> list[Claimed]:
