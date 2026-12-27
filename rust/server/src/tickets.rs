@@ -44,7 +44,7 @@ async fn list(
     q: Result<Query<Filters>, QueryRejection>,
 ) -> Response {
     let Ok(Query(f)) = q else {
-        return sessions::invalid();
+        return sessions::invalid(&headers, &[]);
     };
     sessions::response(&app, &headers, Action::Tickets(Request::List(&f))).await
 }
@@ -73,24 +73,33 @@ impl Request<'_> {
             Self::List(f) => {
                 let limit = f.limit.unwrap_or(25);
                 let offset = f.offset.unwrap_or(0);
-                if !(1..=200).contains(&limit)
-                    || offset < 0
-                    || !matches!(
-                        f.priority.as_deref(),
-                        None | Some("low" | "normal" | "high" | "urgent")
-                    )
-                    || !matches!(
-                        f.status.as_deref(),
-                        None | Some("open" | "answered" | "closed")
-                    )
-                {
-                    return Err(Failure::Invalid);
+                let mut errors = Vec::new();
+                if !(1..=200).contains(&limit) {
+                    errors.push("limit")
+                }
+                if offset < 0 {
+                    errors.push("offset")
+                }
+                if !matches!(
+                    f.priority.as_deref(),
+                    None | Some("low" | "normal" | "high" | "urgent")
+                ) {
+                    errors.push("priority")
+                }
+                if !matches!(
+                    f.status.as_deref(),
+                    None | Some("open" | "answered" | "closed")
+                ) {
+                    errors.push("status")
+                }
+                if !errors.is_empty() {
+                    return Err(Failure::Invalid(errors));
                 }
                 let (unassigned, assigned) = match f.assigned.as_deref() {
                     Some("me") => (false, Some(staff)),
                     Some("none") => (true, None),
                     None => (false, f.assigned_staff_id),
-                    _ => return Err(Failure::Invalid),
+                    _ => return Err(Failure::Invalid(vec!["assigned"])),
                 };
                 let wait = match f
                     .awaiting
@@ -101,7 +110,7 @@ impl Request<'_> {
                     None => None,
                     Some("t" | "true" | "1" | "yes" | "y" | "on") => Some(true),
                     Some("f" | "false" | "0" | "no" | "n" | "off") => Some(false),
-                    _ => return Err(Failure::Invalid),
+                    _ => return Err(Failure::Invalid(vec!["awaiting"])),
                 };
                 let filter = format!(
                     "{SCOPE} AND ($3::text IS NULL OR t.status=$3)

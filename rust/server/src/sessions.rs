@@ -38,7 +38,7 @@ pub(crate) enum Failure {
     NotFound,
     Conflict(&'static str),
     Forbidden,
-    Invalid,
+    Invalid(Vec<&'static str>),
     Csrf,
     Missing,
     Revoked,
@@ -167,15 +167,19 @@ pub async fn sessions(State(app): State<App>, headers: HeaderMap) -> Response {
 pub async fn me(State(app): State<App>, headers: HeaderMap) -> Response {
     response(&app, &headers, Action::Profile).await
 }
-pub(crate) fn invalid() -> Response {
+fn request_id(headers: &HeaderMap) -> Option<&str> {
+    headers.get("x-request-id")?.to_str().ok()
+}
+pub(crate) fn invalid(headers: &HeaderMap, fields: &[&str]) -> Response {
     (
         StatusCode::UNPROCESSABLE_ENTITY,
-        Json(json!({"error":"validation_error"})),
+        [(header::CACHE_CONTROL,"no-store"),(header::X_CONTENT_TYPE_OPTIONS,"nosniff")],Json(json!({"error":"validation_error","fields":fields,"correlation_id":request_id(headers)})),
     )
         .into_response()
 }
 pub(crate) async fn response(app: &App, headers: &HeaderMap, action: Action<'_>) -> Response {
-    let (status, body) = match timeout(Duration::from_secs(3), read(app, headers, action)).await {
+    let (status, mut body) = match timeout(Duration::from_secs(3), read(app, headers, action)).await
+    {
         Ok(Ok(value)) if matches!(action, Action::Report(super::admin::Report::Export(_))) => {
             return super::admin::download(value);
         }
@@ -183,7 +187,7 @@ pub(crate) async fn response(app: &App, headers: &HeaderMap, action: Action<'_>)
         Ok(Err(Failure::NotFound)) => (StatusCode::NOT_FOUND, json!({"error":"not_found"})),
         Ok(Err(Failure::Conflict(reason))) => (StatusCode::CONFLICT, json!({"error":reason})),
         Ok(Err(Failure::Forbidden)) => (StatusCode::FORBIDDEN, json!({"error":"forbidden"})),
-        Ok(Err(Failure::Invalid)) => return invalid(),
+        Ok(Err(Failure::Invalid(fields))) => return invalid(headers, &fields),
         Ok(Err(Failure::Csrf)) => (StatusCode::FORBIDDEN, json!({"error":"csrf_failed"})),
         Ok(Err(Failure::Missing)) => (
             StatusCode::UNAUTHORIZED,
@@ -195,6 +199,9 @@ pub(crate) async fn response(app: &App, headers: &HeaderMap, action: Action<'_>)
             json!({"error":"unavailable"}),
         ),
     };
+    if !status.is_success() {
+        body["correlation_id"] = json!(request_id(headers));
+    }
     (
         status,
         [
@@ -340,7 +347,7 @@ async fn identity(app: &App, data: Session, action: Action<'_>) -> Result<Value,
         };
         let payload = request.fetch(&mut tx, shop, data.staff_id, owner).await?;
         tx.commit().await?;
-        return Ok(payload);
+        return Ok(super::timestamps::normalize(payload));
     }
     if let Action::Change(change) = action {
         if data.acting_shop_id.is_some_and(|target| target != shop)
@@ -359,7 +366,7 @@ async fn identity(app: &App, data: Session, action: Action<'_>) -> Result<Value,
         }
         let payload = report.fetch(&mut tx, shop, &grants).await?;
         tx.commit().await?;
-        return Ok(payload);
+        return Ok(super::timestamps::normalize(payload));
     }
     tx.commit().await?;
     grants.sort_unstable();

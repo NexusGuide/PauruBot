@@ -35,7 +35,7 @@ pub async fn audit(
     query: Result<Query<Filters>, axum::extract::rejection::QueryRejection>,
 ) -> Response {
     let Ok(Query(filter)) = query else {
-        return sessions::invalid();
+        return sessions::invalid(&headers, &[]);
     };
     sessions::response(&app, &headers, Action::Report(Report::Audit(&filter))).await
 }
@@ -45,7 +45,7 @@ pub async fn jobs(
     query: Result<Query<Filters>, axum::extract::rejection::QueryRejection>,
 ) -> Response {
     let Ok(Query(filter)) = query else {
-        return sessions::invalid();
+        return sessions::invalid(&headers, &[]);
     };
     sessions::response(&app, &headers, Action::Report(Report::Jobs(&filter))).await
 }
@@ -69,16 +69,26 @@ impl Report<'_> {
         }
         let limit = f.limit.unwrap_or(25);
         let offset = f.offset.unwrap_or(0);
-        if !(1..=200).contains(&limit) || offset < 0 {
-            return Err(Failure::Invalid);
+        let mut errors = Vec::new();
+        if !(1..=200).contains(&limit) {
+            errors.push("limit")
+        }
+        if offset < 0 {
+            errors.push("offset")
+        }
+        if !matches!(self, Self::Jobs(_)) {
+            if f.action.as_ref().is_some_and(|s| s.chars().count() > 64) {
+                errors.push("action")
+            }
+            if f.entity.as_ref().is_some_and(|s| s.chars().count() > 32) {
+                errors.push("entity")
+            }
+        }
+        if !errors.is_empty() {
+            return Err(Failure::Invalid(errors));
         }
         match self {
             Self::Audit(_) | Self::Export(_) => {
-                if f.action.as_ref().is_some_and(|s| s.chars().count() > 64)
-                    || f.entity.as_ref().is_some_and(|s| s.chars().count() > 32)
-                {
-                    return Err(Failure::Invalid);
-                }
                 let condition=" FROM audit_log WHERE shop_id=$1 AND ($2::text IS NULL OR starts_with(action,$2))
  AND ($3::text IS NULL OR entity=$3) AND ($4::bigint IS NULL OR entity_id=$4)
  AND ($5::bigint IS NULL OR (actor_type='staff' AND actor_id=$5))";
@@ -116,7 +126,7 @@ impl Report<'_> {
             }
             Self::Jobs(_) => {
                 if f.status.as_deref().is_some_and(|s| !STATES.contains(&s)) {
-                    return Err(Failure::Invalid);
+                    return Err(Failure::Invalid(vec!["status"]));
                 }
                 let mut counts = serde_json::Map::new();
                 for state in STATES {
@@ -153,7 +163,7 @@ pub async fn export(
     query: Result<Query<Filters>, axum::extract::rejection::QueryRejection>,
 ) -> Response {
     let Ok(Query(filter)) = query else {
-        return sessions::invalid();
+        return sessions::invalid(&headers, &[]);
     };
     sessions::response(&app, &headers, Action::Report(Report::Export(&filter))).await
 }

@@ -42,7 +42,7 @@ async fn replies(
     q: Result<Query<Filter>, QueryRejection>,
 ) -> Response {
     let Ok(Query(f)) = q else {
-        return sessions::invalid();
+        return sessions::invalid(&headers, &[]);
     };
     sessions::response(
         &app,

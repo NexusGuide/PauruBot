@@ -75,6 +75,20 @@ def sessions(client: httpx.Client, url: str, staff: int, writes: bool) -> None:
         def admin(route: str, n: int = 0):
             return client.get("/api/admin/" + route, headers={"cookie": "pb_session=" + tokens[n]})
 
+        invalid_page = client.get(
+            "/api/admin/tickets?limit=0&offset=-1", headers={**headers, "x-request-id": "test-id-123"}
+        )
+        assert invalid_page.status_code == 422
+        assert invalid_page.headers["x-request-id"] == "test-id-123"
+        assert invalid_page.json() == {
+            "error": "validation_error",
+            "fields": ["limit", "offset"],
+            "correlation_id": "test-id-123",
+        }
+        denied = client.get("/api/admin/jobs", headers={"x-request-id": "--------"})
+        generated = denied.headers["x-request-id"]
+        assert len(generated) == 32 and denied.json()["correlation_id"] == generated
+
         for resource in ("audit", "jobs"):
             assert client.get("/api/admin/" + resource).status_code == 401
             for user in (6, 7, 8, 9):

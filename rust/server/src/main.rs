@@ -2,11 +2,13 @@
 #![forbid(unsafe_code)]
 mod admin;
 mod catalog;
+mod correlation;
 mod domains;
 mod frontend;
 mod job_actions;
 mod sessions;
 mod tickets;
+mod timestamps;
 
 use axum::{
     Json, Router,
@@ -169,6 +171,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .route("/readyz", get(ready))
         .route("/internal/tls-ask", get(tls))
         .merge(frontend::routes())
+        .layer(axum::middleware::from_fn(correlation::layer))
         .with_state(app.clone());
     let port = env::var("PAURU_RUST_PORT")
         .unwrap_or_else(|_| "8081".into())

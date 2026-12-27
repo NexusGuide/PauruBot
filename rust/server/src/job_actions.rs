@@ -44,7 +44,7 @@ async fn cancel(State(app): State<App>, headers: HeaderMap, Path(id): Path<i64>)
 }
 async fn retry_dead(State(app): State<App>, headers: HeaderMap, body: Input) -> Response {
     let Ok(Json(b)) = body else {
-        return sessions::invalid();
+        return sessions::invalid(&headers, &[]);
     };
     sessions::response(
         &app,
@@ -55,7 +55,7 @@ async fn retry_dead(State(app): State<App>, headers: HeaderMap, body: Input) -> 
 }
 async fn clear_dead(State(app): State<App>, headers: HeaderMap, body: Input) -> Response {
     let Ok(Json(b)) = body else {
-        return sessions::invalid();
+        return sessions::invalid(&headers, &[]);
     };
     sessions::response(
         &app,
@@ -96,7 +96,7 @@ impl Change<'_> {
             }
             Self::ClearDead(name) | Self::RetryDead(name) => {
                 if name.is_some_and(|s| s.chars().count() > 32 || s.contains('\0')) {
-                    return Err(Failure::Invalid);
+                    return Err(Failure::Invalid(vec!["queue"]));
                 }
                 let filter = name.filter(|s| !s.is_empty());
                 let (action, count, field) = if matches!(self, Self::ClearDead(_)) {
