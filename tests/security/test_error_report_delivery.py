@@ -19,6 +19,7 @@ from paurubot.db.base import utcnow
 from paurubot.db.models import Job, JobStatus, LogChannel
 from paurubot.logs import TelegramErrorHandler, log_tags
 from paurubot.notifications import error_reports, telegram
+from paurubot.notifications import handlers as _handlers  # noqa: F401  (register notify queue)
 from paurubot.worker import jobs, queue
 from paurubot.worker.runner import QUEUES, Retry, run_job
 from tests import factories

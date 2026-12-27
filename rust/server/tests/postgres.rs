@@ -1,0 +1,433 @@
+//! Only run explicitly against a disposable local database. No shared tables are touched.
+use pauru_core::ledger::Error as Rule;
+use pauru_server::ledger::{Error, Journal, post, reconcile, reverse};
+use sqlx::{
+    PgPool,
+    postgres::{PgConnectOptions, PgPoolOptions},
+};
+use std::time::{SystemTime, UNIX_EPOCH};
+use tokio::task::JoinSet;
+
+fn journal(key: &str) -> Journal<'_> {
+    Journal {
+        shop: 1,
+        kind: "test",
+        key,
+        reference_id: Some(5),
+        ..Default::default()
+    }
+}
+
+#[tokio::test]
+#[ignore = "requires PAURU_TEST_DATABASE_URL on a local test cluster"]
+async fn transactions() {
+    let url = std::env::var("PAURU_TEST_DATABASE_URL")
+        .unwrap()
+        .replace("postgresql+asyncpg://", "postgresql://");
+    let opts = url.parse::<PgConnectOptions>().unwrap();
+    assert!(matches!(opts.get_host(), "127.0.0.1" | "localhost"));
+    assert!(opts.get_database().unwrap().ends_with("_test"));
+    let schema = format!(
+        "rust_test_{}",
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    );
+    let admin = PgPoolOptions::new()
+        .max_connections(1)
+        .connect_with(opts.clone())
+        .await
+        .unwrap();
+    sqlx::query(&format!("CREATE SCHEMA {schema}"))
+        .execute(&admin)
+        .await
+        .unwrap();
+    let pool = PgPoolOptions::new()
+        .max_connections(10)
+        .connect_with(opts.options([("search_path", schema.as_str())]))
+        .await
+        .unwrap();
+    let test = tokio::spawn(exercise(pool.clone())).await;
+    pool.close().await;
+    sqlx::query(&format!("DROP SCHEMA {schema} CASCADE"))
+        .execute(&admin)
+        .await
+        .unwrap();
+    test.unwrap();
+}
+
+async fn exercise(pool: PgPool) {
+    queue_checks(&pool).await;
+    sqlx::raw_sql("
+ CREATE TABLE ledger_accounts(id bigint PRIMARY KEY,shop_id bigint,code varchar(64),balance bigint,allow_negative boolean);
+ CREATE TABLE ledger_journals(id bigserial PRIMARY KEY,shop_id bigint,kind varchar(32),idempotency_key varchar(128) UNIQUE,reference_type varchar(32),reference_id bigint,memo text,actor text,reverses_id bigint REFERENCES ledger_journals,created_at timestamptz);
+ CREATE TABLE ledger_entries(id bigserial PRIMARY KEY,journal_id bigint REFERENCES ledger_journals,account_id bigint REFERENCES ledger_accounts,amount bigint,balance_after bigint,created_at timestamptz);
+ INSERT INTO ledger_accounts VALUES(1,1,'gateway',0,true),(2,1,'wallet',0,false),(3,2,'other',0,false);
+ ").execute(&pool).await.unwrap();
+    let mut tasks = JoinSet::new();
+    for _ in 0..10 {
+        let db = pool.clone();
+        tasks.spawn(async move {
+            let mut tx = db.begin().await.unwrap();
+            let initial = post(&mut tx, journal("credit"), &[(1, -30), (2, 10), (2, 20)])
+                .await
+                .unwrap();
+            tx.commit().await.unwrap();
+            initial.created
+        });
+    }
+    let mut credits = 0;
+    while let Some(r) = tasks.join_next().await {
+        credits += usize::from(r.unwrap());
+    }
+    assert_eq!(credits, 1);
+    let mut tx = pool.begin().await.unwrap();
+    let replay = post(&mut tx, journal("credit"), &[(2, 30), (1, -30)])
+        .await
+        .unwrap();
+    assert!(!replay.created);
+    assert!(matches!(
+        post(&mut tx, journal("credit"), &[(2, 31), (1, -31)]).await,
+        Err(Error::ReplayConflict)
+    ));
+    assert!(matches!(
+        post(
+            &mut tx,
+            Journal {
+                reference_id: None,
+                ..journal("credit")
+            },
+            &[(2, 30), (1, -30)]
+        )
+        .await,
+        Err(Error::ReplayConflict)
+    ));
+    assert!(matches!(
+        post(&mut tx, journal("wrong"), &[(3, 30), (1, -30)]).await,
+        Err(Error::Rule(Rule::CrossShop))
+    ));
+    let rev = reverse(&mut tx, replay.id, "reverse", None, None)
+        .await
+        .unwrap();
+    assert!(rev.created);
+    assert!(
+        !reverse(&mut tx, replay.id, "reverse", None, None)
+            .await
+            .unwrap()
+            .created
+    );
+    tx.rollback().await.unwrap();
+    for n in 0..10 {
+        let db = pool.clone();
+        tasks.spawn(async move {
+            let mut tx = db.begin().await.unwrap();
+            let result = post(
+                &mut tx,
+                journal(&format!("charge-{n}")),
+                &[(2, -10), (1, 10)],
+            )
+            .await;
+            let ok = match result {
+                Ok(row) => row.created,
+                Err(Error::Rule(Rule::Insufficient(2, 0, 10))) => false,
+                other => panic!("{other:?}"),
+            };
+            tx.commit().await.unwrap();
+            ok
+        });
+    }
+    let mut charges = 0;
+    while let Some(r) = tasks.join_next().await {
+        charges += usize::from(r.unwrap());
+    }
+    assert_eq!(charges, 3);
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM ledger_journals")
+            .fetch_one(&pool)
+            .await
+            .unwrap(),
+        4
+    );
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>("SELECT balance FROM ledger_accounts WHERE id=2")
+            .fetch_one(&pool)
+            .await
+            .unwrap(),
+        0
+    );
+    assert!(reconcile(&pool).await.unwrap().is_empty());
+    wallet_checks(&pool).await;
+    sqlx::query("UPDATE ledger_accounts SET balance=9 WHERE id=2")
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert_eq!(
+        reconcile(&pool).await.unwrap(),
+        [("wallet".into(), "9".into(), "0".into())]
+    );
+}
+
+async fn queue_checks(pool: &PgPool) {
+    use pauru_server::queue::*;
+    use serde_json::json;
+    let mut db = pool.acquire().await.unwrap();
+    sqlx::query("CREATE TABLE jobs(id bigserial PRIMARY KEY,shop_id bigint,queue varchar(32),kind varchar(48),payload json,
+ status varchar(24),attempts int,max_attempts int,run_at timestamptz,lease_until timestamptz,claim_token varchar(64),
+ last_error text,dedupe_key varchar(128) UNIQUE,finished_at timestamptz,created_at timestamptz,updated_at timestamptz);")
+ .execute(&mut *db).await.unwrap();
+    let data = json!({"cursor":1});
+    let job = |key| Job {
+        shop: Some(1),
+        queue: "notify",
+        kind: "deliver_config_file",
+        dedupe: Some(key),
+        payload: &data,
+        maximum: 3,
+        delay_seconds: 0.,
+    };
+    let id = enqueue(&mut db, job("a"), Some("req"))
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(enqueue(&mut db, job("a"), None).await.unwrap().is_none());
+    let next = enqueue(&mut db, job("b"), None).await.unwrap().unwrap();
+    assert_eq!(
+        ready(&mut db, &["notify".into(), "none".into()])
+            .await
+            .unwrap(),
+        ["notify"]
+    );
+    let mut lock = pool.begin().await.unwrap();
+    let old = claim(&mut lock, "notify", 1, 30)
+        .await
+        .unwrap()
+        .pop()
+        .unwrap();
+    assert_eq!(old.id, id);
+    assert_eq!(old.payload["_cid"], "req");
+    let other = claim(&mut db, "notify", 2, 30)
+        .await
+        .unwrap()
+        .pop()
+        .unwrap();
+    assert_eq!(other.id, next);
+    lock.commit().await.unwrap();
+    assert!(other.complete(&mut db).await.unwrap());
+    assert!(!other.complete(&mut db).await.unwrap());
+    assert!(old.progress(&mut db, &json!({"cursor":2})).await.unwrap());
+    assert!(old.renew(&mut db, 20).await.unwrap());
+    sqlx::query("UPDATE jobs SET lease_until=now()-interval '1s' WHERE id=$1")
+        .bind(id)
+        .execute(&mut *db)
+        .await
+        .unwrap();
+    assert!(!old.renew(&mut db, 20).await.unwrap());
+    let current = claim(&mut db, "notify", 1, 30)
+        .await
+        .unwrap()
+        .pop()
+        .unwrap();
+    assert_eq!(current.payload["cursor"], 2);
+    assert_eq!(current.attempts, 2);
+    assert!(!old.complete(&mut db).await.unwrap());
+    assert!(!old.progress(&mut db, &data).await.unwrap());
+    assert_eq!(
+        old.fail(&mut db, "stale", true, 0., 1.).await.unwrap(),
+        None
+    );
+    assert!(current.defer(&mut db, "wait", 0).await.unwrap());
+    let current = claim(&mut db, "notify", 1, 30)
+        .await
+        .unwrap()
+        .pop()
+        .unwrap();
+    assert_eq!(current.attempts, 2);
+    assert_eq!(
+        current
+            .fail(&mut db, "temporary", true, 150., 1.)
+            .await
+            .unwrap(),
+        Some(false)
+    );
+    assert!(
+        sqlx::query_scalar::<_, bool>(
+            "SELECT run_at>=updated_at+interval '149 seconds' FROM jobs WHERE id=$1"
+        )
+        .bind(id)
+        .fetch_one(&mut *db)
+        .await
+        .unwrap()
+    );
+    sqlx::query("UPDATE jobs SET run_at=now() WHERE id=$1")
+        .bind(id)
+        .execute(&mut *db)
+        .await
+        .unwrap();
+    let exhausted = claim(&mut db, "notify", 1, 30)
+        .await
+        .unwrap()
+        .pop()
+        .unwrap();
+    assert_eq!(
+        exhausted
+            .fail(&mut db, "terminal", true, 0., 1.)
+            .await
+            .unwrap(),
+        Some(true)
+    );
+    assert_eq!(clear_dead(&mut db, 2, None).await.unwrap(), 0);
+    assert!(retry_dead(&mut db, id).await.unwrap());
+    assert!(cancel(&mut db, id).await.unwrap());
+    assert!(ready(&mut db, &["notify".into()]).await.unwrap().is_empty());
+}
+
+async fn wallet_checks(pool: &PgPool) {
+    use pauru_server::wallet::{Operation::*, apply, balance, history};
+    let mut tx = pool.begin().await.unwrap();
+    for sql in [
+        "CREATE TABLE customers(id bigint PRIMARY KEY,shop_id bigint)",
+        "INSERT INTO customers VALUES(22,1)",
+        "CREATE SEQUENCE account_seq START 10",
+        "ALTER TABLE ledger_accounts ALTER COLUMN id SET DEFAULT nextval('account_seq'), ADD COLUMN customer_id bigint UNIQUE, ADD COLUMN kind varchar(24), ADD COLUMN created_at timestamptz, ADD UNIQUE(shop_id,code)",
+    ] {
+        sqlx::query(sql).execute(&mut *tx).await.unwrap();
+    }
+    let payment = || Topup {
+        provider: "card",
+        payment: 19,
+    };
+    assert!(matches!(
+        apply(&mut tx, 2, 22, 100, payment()).await,
+        Err(Error::InvalidAccount)
+    ));
+    assert!(
+        apply(&mut tx, 1, 22, 100, payment())
+            .await
+            .unwrap()
+            .unwrap()
+            .created
+    );
+    assert!(
+        !apply(&mut tx, 1, 22, 100, payment())
+            .await
+            .unwrap()
+            .unwrap()
+            .created
+    );
+    assert!(matches!(
+        apply(&mut tx, 1, 22, 101, payment()).await,
+        Err(Error::ReplayConflict)
+    ));
+    apply(&mut tx, 1, 22, 60, Charge(81)).await.unwrap();
+    apply(
+        &mut tx,
+        1,
+        22,
+        10,
+        Reward {
+            key: "order:81:cashback",
+            separate: false,
+            memo: None,
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(balance(&mut tx, 1, 22).await.unwrap(), 50);
+    for _ in 0..2 {
+        apply(
+            &mut tx,
+            1,
+            22,
+            60,
+            Refund {
+                order: 81,
+                actor: Some("staff"),
+            },
+        )
+        .await
+        .unwrap();
+    }
+    assert_eq!(balance(&mut tx, 1, 22).await.unwrap(), 100);
+    apply(
+        &mut tx,
+        1,
+        22,
+        30,
+        Reward {
+            key: "invite",
+            separate: true,
+            memo: None,
+        },
+    )
+    .await
+    .unwrap();
+    apply(
+        &mut tx,
+        1,
+        22,
+        5,
+        Commission {
+            key: "commission",
+            memo: None,
+        },
+    )
+    .await
+    .unwrap();
+    apply(&mut tx, 1, 22, 15, Usage("bill")).await.unwrap();
+    apply(
+        &mut tx,
+        1,
+        22,
+        -10,
+        Adjustment {
+            key: "adjust",
+            actor: "staff",
+            memo: None,
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(balance(&mut tx, 1, 22).await.unwrap(), 80);
+    let page = history(&mut tx, 1, 22, None, 2).await.unwrap();
+    assert_eq!(page[0].amount, -10);
+    assert_eq!(
+        history(&mut tx, 1, 22, Some(page[1].id), 10)
+            .await
+            .unwrap()
+            .len(),
+        6
+    );
+    assert!(history(&mut tx, 2, 22, None, 20).await.unwrap().is_empty());
+    apply(
+        &mut tx,
+        1,
+        22,
+        100,
+        Reward {
+            key: "order:82:cashback",
+            separate: false,
+            memo: None,
+        },
+    )
+    .await
+    .unwrap();
+    apply(&mut tx, 1, 22, 180, Usage("spent")).await.unwrap();
+    assert!(matches!(
+        apply(
+            &mut tx,
+            1,
+            22,
+            30,
+            Refund {
+                order: 82,
+                actor: None
+            }
+        )
+        .await,
+        Err(Error::Rule(Rule::Insufficient(..)))
+    ));
+    assert_eq!(balance(&mut tx, 1, 22).await.unwrap(), 0);
+    tx.commit().await.unwrap();
+    assert!(reconcile(pool).await.unwrap().is_empty());
+}

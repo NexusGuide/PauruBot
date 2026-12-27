@@ -15,6 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from paurubot.db.base import utcnow
 from paurubot.db.models import LedgerAccount, LedgerEntry, LedgerJournal
+from paurubot.native import core as native
 
 
 class LedgerError(Exception):
@@ -41,6 +42,52 @@ class Posted:
     created: bool
 
 
+def _merge(lines: list[Line]) -> dict[int, int]:
+    if native is not None:
+        if any(not isinstance(line.amount, int) or isinstance(line.amount, bool) for line in lines):
+            raise LedgerError("amounts must be integers")
+        try:
+            return dict(native.ledger_merge([(line.account_id, line.amount) for line in lines]))
+        except (ValueError, OverflowError) as exc:
+            raise LedgerError(str(exc)) from exc
+    merged: dict[int, int] = defaultdict(int)
+    for line in lines:
+        if not isinstance(line.amount, int) or isinstance(line.amount, bool):
+            raise LedgerError("amounts must be integers")
+        merged[line.account_id] += line.amount
+    merged = {acc: amt for acc, amt in merged.items() if amt != 0}
+    if not merged:
+        raise LedgerError("journal has no effect")
+    if sum(merged.values()) != 0:
+        raise LedgerError("journal does not balance")
+    return merged
+
+
+def _project(shop_id: int, merged: dict[int, int], accounts: dict[int, LedgerAccount]) -> dict[int, int]:
+    if native is not None:
+        try:
+            balances, insufficient = native.ledger_project(
+                shop_id,
+                list(merged.items()),
+                [(a.id, a.shop_id, a.balance, a.allow_negative) for a in accounts.values()],
+            )
+        except (ValueError, OverflowError) as exc:
+            raise LedgerError(str(exc)) from exc
+        if insufficient is not None:
+            raise InsufficientFunds(*insufficient)
+        return dict(balances)
+    if len(accounts) != len(merged):
+        raise LedgerError("unknown ledger account")
+    for account_id, amount in merged.items():
+        account = accounts[account_id]
+        if account.shop_id != shop_id:
+            raise LedgerError("cross-shop posting is not allowed")
+        new_balance = account.balance + amount
+        if new_balance < 0 and not account.allow_negative:
+            raise InsufficientFunds(account.id, account.balance, -amount)
+    return {key: accounts[key].balance + amount for key, amount in merged.items()}
+
+
 async def post(
     session: AsyncSession,
     *,
@@ -55,16 +102,7 @@ async def post(
     reverses_id: int | None = None,
 ) -> Posted:
     """Post once; replay a key only for the same financial effect and business reference."""
-    merged: dict[int, int] = defaultdict(int)
-    for line in lines:
-        if not isinstance(line.amount, int) or isinstance(line.amount, bool):
-            raise LedgerError("amounts must be integers")
-        merged[line.account_id] += line.amount
-    merged = {acc: amt for acc, amt in merged.items() if amt != 0}
-    if not merged:
-        raise LedgerError("journal has no effect")
-    if sum(merged.values()) != 0:
-        raise LedgerError("journal does not balance")
+    merged = _merge(lines)
 
     # A savepoint keeps a rejected journal (e.g. insufficient funds) from leaking into the caller.
     async with session.begin_nested():
@@ -122,18 +160,10 @@ async def post(
                 .execution_options(populate_existing=True)
             )
         }
-        if len(accounts) != len(merged):
-            raise LedgerError("unknown ledger account")
-        for account_id, amount in merged.items():
-            account = accounts[account_id]
-            if account.shop_id != shop_id:
-                raise LedgerError("cross-shop posting is not allowed")
-            new_balance = account.balance + amount
-            if new_balance < 0 and not account.allow_negative:
-                raise InsufficientFunds(account.id, account.balance, -amount)
+        projected = _project(shop_id, merged, accounts)
         for account_id in sorted(merged):
             account = accounts[account_id]
-            account.balance += merged[account_id]
+            account.balance = projected[account_id]
             session.add(
                 LedgerEntry(
                     journal_id=journal_id,

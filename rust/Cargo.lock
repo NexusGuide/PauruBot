@@ -833,6 +833,7 @@ dependencies = [
  "axum",
  "base64",
  "idna",
+ "pauru-core",
  "redis",
  "serde",
  "serde_json",

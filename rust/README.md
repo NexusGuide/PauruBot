@@ -43,3 +43,12 @@ PYTHONPATH=. python scripts/rust_server_smoke.py rust/target/debug/pauru-server
 ```
 
 The server does not yet handle authenticated application APIs, worker jobs or Telegram updates. Do not route production traffic to this listener. Keep side effects single-writer and compare read-only results before moving traffic. The extension size does not predict complete bot memory usage.
+
+## Finance and background work
+
+On dev, the native bridge validates and merges journal lines, calculates balances under the original locks, and determines retry delays and terminal jobs. Existing Python callers still own the outer SQLAlchemy transactions. The Rust PostgreSQL adapters are available to native callers and are tested separately. No second worker consumes live queues.
+
+- The Rust ledger takes a caller-owned transaction and uses a savepoint per journal. Idempotency checks include shop, reference, reversal and merged financial effects. Wallet refunds and cashback reversals share a savepoint.
+- The queue supports deduplication, concurrent claims, renewal, progress, deferral, retries and cancellation. Commit claims before processing. Treat a false ownership result as a lost lease.
+- Run `rust/target/debug/pauru-server reconcile` with DATABASE_URL for a read-only check of all journals and account balances. A discrepancy returns a nonzero status. This command needs no Redis or Telegram credentials.
+- Run `bash scripts/check_rust.sh` from the root with Rust 1.90, Python dependencies and local test services. It replaces the local development extension with a debug build. The PostgreSQL test creates an isolated schema and tests competing credits and charges, rollback, refunds, drift detection and stale worker fencing. It uses a reduced schema. The dev CI runs the existing Python suites with the bridge on Python 3.12 and the default implementation on Python 3.14.

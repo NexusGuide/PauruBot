@@ -183,6 +183,10 @@ fn available(flags: Features) -> Vec<&'static str> {
 }
 #[pymodule]
 fn _pauru(m: &Bound<'_, PyModule>) -> PyResult<()> {
+    m.add_function(wrap_pyfunction!(job_backoff, m)?)?;
+    m.add_function(wrap_pyfunction!(retry_delay, m)?)?;
+    m.add_function(wrap_pyfunction!(ledger_merge, m)?)?;
+    m.add_function(wrap_pyfunction!(ledger_project, m)?)?;
     m.add_function(wrap_pyfunction!(pause_action, m)?)?;
     m.add_function(wrap_pyfunction!(low_volume, m)?)?;
     m.add_function(wrap_pyfunction!(expiring, m)?)?;
@@ -232,4 +236,37 @@ fn pause_action(
         Restore => "restore",
         Verify => "verify",
     }
+}
+
+use pauru_core::ledger::{self, Account, Line};
+#[pyfunction]
+fn ledger_merge(lines: Vec<Line>) -> PyResult<Vec<Line>> {
+    ledger::merge(&lines).map_err(|e| PyValueError::new_err(e.message()))
+}
+type Projection = (Vec<Line>, Option<(i64, i64, i128)>);
+#[pyfunction]
+fn ledger_project(shop: i64, merged: Vec<Line>, accounts: Vec<Account>) -> PyResult<Projection> {
+    match ledger::project(shop, &merged, &accounts) {
+        Ok(lines) => Ok((lines, None)),
+        Err(ledger::Error::Insufficient(id, balance, required)) => {
+            Ok((vec![], Some((id, balance, required))))
+        }
+        Err(e) => Err(PyValueError::new_err(e.message())),
+    }
+}
+#[pyfunction]
+fn retry_delay(
+    attempt: i32,
+    maximum: i32,
+    retry: bool,
+    config: bool,
+    after: f64,
+    backoff: f64,
+) -> Option<f64> {
+    pauru_core::retry::delay(attempt, maximum, retry, config, after, backoff)
+}
+
+#[pyfunction]
+fn job_backoff(attempt: i32, jitter: f64) -> f64 {
+    pauru_core::retry::backoff(attempt, jitter)
 }

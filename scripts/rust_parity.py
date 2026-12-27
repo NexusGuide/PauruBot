@@ -11,8 +11,10 @@ from paurubot.bot import menu
 from paurubot.core import alert_policy as alerts
 from paurubot.core import formatting, pauses, pricing
 from paurubot.db.models import DiscountKind, OrderKind
+from paurubot.ledger import posting
 from paurubot.provisioning import renewal_policy as renewal
 from paurubot.provisioning import renewal_state
+from paurubot.worker import queue
 
 
 def cases() -> list[Any]:
@@ -136,6 +138,33 @@ def cases() -> list[Any]:
         (99, 100, 101, 102, 103),
     ):
         out.append(pauses._action((100, 51, prepared, held, vacation, 50), now, status, expiry))
+    for amount, balance, negative, shop, offset in product(
+        (-100, 0, 1, 500, 10**12), (0, 1, 1000), (False, True), (1, 2), (-1, 0, 1)
+    ):
+        accounts = {
+            key: SimpleNamespace(
+                id=key, shop_id=1 if key == 2 else shop, balance=balance, allow_negative=negative
+            )
+            for key in (1, 2)
+        }
+        try:
+            merged = posting._merge(
+                [posting.Line(2, amount), posting.Line(1, -amount - 5), posting.Line(1, 5 + offset)]
+            )
+            out.append((merged, posting._project(1, merged, accounts)))
+        except posting.LedgerError as exc:
+            out.append((type(exc).__name__, str(exc)))
+    for attempt, maximum, retry, kind, after, jitter in product(
+        (0, 1, 2, 6, 7, 8, 9, 15),
+        (1, 8, 16),
+        (True, False),
+        ("notify", "deliver_config_file"),
+        (None, 0.0, 90.0, 7200.0),
+        (0.8, 1.0, 1.2),
+    ):
+        with patch.object(queue.random, "uniform", return_value=jitter):
+            job = queue.Claimed(1, kind, {}, attempt, maximum, None, "test")
+            out.append(queue._retry_delay(job, retry, after))
     return out
 
 
@@ -145,6 +174,8 @@ def main() -> None:
         patch.object(pricing, "native", None),
         patch.object(renewal, "native", None),
         patch.object(menu, "native", None),
+        patch.object(posting, "native", None),
+        patch.object(queue, "native", None),
         patch.object(pauses, "native", None),
         patch.object(formatting, "native", None),
     ):
@@ -154,6 +185,8 @@ def main() -> None:
         patch.object(pricing, "native", _pauru),
         patch.object(renewal, "native", _pauru),
         patch.object(menu, "native", _pauru),
+        patch.object(posting, "native", _pauru),
+        patch.object(queue, "native", _pauru),
         patch.object(pauses, "native", _pauru),
         patch.object(formatting, "native", _pauru),
     ):

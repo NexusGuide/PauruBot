@@ -91,25 +91,48 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         println!("{VERSION}");
         return Ok(());
     }
+    let reconcile = match env::args().nth(1).as_deref() {
+        Some("reconcile") => true,
+        None | Some("api") => false,
+        _ => return Err("expected api, reconcile or --version".into()),
+    };
     let url = env::var("DATABASE_URL")
         .map_err(|_| "missing DATABASE_URL")?
         .replacen("postgresql+asyncpg://", "postgresql://", 1);
     let db = PgPoolOptions::new()
         .max_connections(5)
         .acquire_timeout(Duration::from_secs(2))
-        .after_connect(|conn, _| {
+        .after_connect(move |conn, _| {
             Box::pin(async move {
                 sqlx::query("SET default_transaction_read_only = on")
                     .execute(&mut *conn)
                     .await?;
-                sqlx::query("SET statement_timeout = 2500")
-                    .execute(conn)
-                    .await?;
+                sqlx::query(if reconcile {
+                    "SET statement_timeout = 120000"
+                } else {
+                    "SET statement_timeout = 2500"
+                })
+                .execute(conn)
+                .await?;
                 Ok(())
             })
         })
         .connect_lazy(&url)
         .map_err(|_| "invalid DATABASE_URL")?;
+    if reconcile {
+        let drift = pauru_server::ledger::reconcile(&db)
+            .await
+            .map_err(|_| "ledger query failed")?;
+        db.close().await;
+        if drift.is_empty() {
+            println!("ledger is consistent");
+            return Ok(());
+        }
+        for (code, cached, actual) in drift {
+            println!("DRIFT account={code} cached={cached} actual={actual}");
+        }
+        std::process::exit(1);
+    }
     let cache = redis::Client::open(env::var("REDIS_URL").map_err(|_| "missing REDIS_URL")?)
         .map_err(|_| "invalid REDIS_URL")?;
     let root = PathBuf::from(env::var_os("FRONTEND_DIR").unwrap_or_else(|| "frontend/dist".into()));

@@ -1,7 +1,7 @@
 {
   "name": "paurubot-frontend",
   "private": true,
-  "version": "0.1.5-dev",
+  "version": "0.1.6-dev",
   "type": "module",
   "scripts": {
     "dev": "vite",

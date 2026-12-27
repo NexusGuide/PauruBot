@@ -54,8 +54,18 @@ async def test_same_key_different_financial_request_is_rejected(session, changed
     with pytest.raises(posting.LedgerError, match="idempotency key"):
         await posting.post(session, **params)
     assert await wallet_balance(session, shop.id, customer.id) == 100
-    assert await session.scalar(select(func.count(LedgerJournal.id))) == 1
-    assert await session.scalar(select(func.count(LedgerEntry.id))) == 2
+    assert (
+        await session.scalar(select(func.count(LedgerJournal.id)).where(LedgerJournal.shop_id == shop.id))
+        == 1
+    )
+    assert (
+        await session.scalar(
+            select(func.count(LedgerEntry.id))
+            .join(LedgerJournal, LedgerEntry.journal_id == LedgerJournal.id)
+            .where(LedgerJournal.shop_id == shop.id)
+        )
+        == 2
+    )
     assert await posting.reconcile(session, shop.id) == []
     # Rejection stays inside its savepoint; the caller's transaction remains usable.
     params.update(

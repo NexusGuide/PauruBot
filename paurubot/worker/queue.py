@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from paurubot.db.base import affected, utcnow
 from paurubot.db.models import Job, JobStatus
+from paurubot.native import core as native
 from paurubot.security.tokens import new_token
 
 
@@ -175,8 +176,25 @@ async def update_payload(session: AsyncSession, job: Claimed, payload: dict[str,
 
 
 def backoff(attempt: int, base: float = 15.0, cap: float = 3600.0) -> float:
+    if native is not None and base == 15.0 and cap == 3600.0:
+        return float(native.job_backoff(attempt, random.uniform(0.8, 1.2)))
     delay = min(cap, base * (2 ** max(0, attempt - 1)))
     return delay * random.uniform(0.8, 1.2)
+
+
+def _retry_delay(job: Claimed, retry: bool, retry_after: float | None) -> float | None:
+    if native is not None:
+        config = job.kind == "deliver_config_file"
+        base = backoff(job.attempts) if retry and job.attempts < job.max_attempts and not config else 0.0
+        delay: float | None = native.retry_delay(
+            job.attempts, job.max_attempts, retry, config, retry_after or 0.0, base
+        )
+        return delay
+    if not retry or job.attempts >= job.max_attempts:
+        return None
+    if job.kind == "deliver_config_file":
+        return max(min(3600, 60 * 2 ** min(6, max(0, job.attempts - 1))), retry_after or 0.0)
+    return max(backoff(job.attempts), retry_after or 0.0)
 
 
 async def fail(
@@ -188,15 +206,12 @@ async def fail(
     retry_after: float | None = None,
 ) -> bool | None:
     """True=dead, False=retry, None=lost claim (no mutation and no dead-letter hooks)."""
-    dead = not retry or job.attempts >= job.max_attempts
+    delay = _retry_delay(job, retry, retry_after)
+    dead = delay is None
     values: dict[str, Any] = {"last_error": error[:2000], "lease_until": None}
-    if dead:
+    if delay is None:
         values.update(status=JobStatus.DEAD, finished_at=utcnow())
     else:
-        if job.kind == "deliver_config_file":
-            delay = max(min(3600, 60 * 2 ** min(6, max(0, job.attempts - 1))), retry_after or 0.0)
-        else:
-            delay = max(backoff(job.attempts), retry_after or 0.0)
         values.update(status=JobStatus.QUEUED, run_at=utcnow() + timedelta(seconds=delay))
     result = await session.execute(update(Job).where(*_owned(job)).values(**values))
     return dead if affected(result) else None
