@@ -350,6 +350,9 @@ class Worker:
     def __init__(
         self, idle_sleep: float = 1.0, *, max_jobs: int = MAX_JOBS, grace: float = SHUTDOWN_GRACE
     ) -> None:
+        self._probe_lock = asyncio.Lock()
+        self._probe_until = 0.0
+        self._ready: set[str] = set()
         self.idle_sleep = idle_sleep
         self.grace = grace
         self._stop = asyncio.Event()
@@ -392,14 +395,28 @@ class Worker:
             await asyncio.gather(*(one(job) for job in jobs))
         return len(jobs)
 
+    async def _has_work(self, name: str) -> bool:
+        # Share a short-lived hint across idle loops. Claims still take row locks
+        # independently and busy queues bypass this probe entirely.
+        async with self._probe_lock:
+            if time.monotonic() >= self._probe_until:
+                async with get_sessionmaker()() as session:
+                    self._ready = await queue.ready_queues(session, tuple(QUEUES))
+                self._probe_until = time.monotonic() + min(0.05, self.idle_sleep / 4)
+            return name in self._ready
+
     async def _queue_loop(self, name: str, spec: QueueSpec) -> None:
+        busy = True
         while not self._stop.is_set():
             try:
-                ran = await self._drain(name, spec)
+                if busy or await self._has_work(name):
+                    busy = bool(await self._drain(name, spec))
             except Exception:
                 log.exception("draining %s failed", name)
-                ran = 0
-            if not ran:
+                await self._idle(self.idle_sleep)
+                busy = True  # fall back to a direct claim after a probe error
+                continue
+            if not busy:
                 await self._idle(self.idle_sleep)
 
     async def _load_cron_overrides(self) -> dict[str, dict[str, Any]]:

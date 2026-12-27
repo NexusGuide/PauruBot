@@ -13,7 +13,7 @@ from aiogram import BaseMiddleware, Bot
 from aiogram.exceptions import TelegramAPIError
 from aiogram.types import CallbackQuery, Message, PreCheckoutQuery, TelegramObject, Update
 from aiogram.types import User as TgUser
-from sqlalchemy import select
+from sqlalchemy import bindparam, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from paurubot import kv
@@ -53,12 +53,20 @@ class StaffIdentity:
         return self.staff.id if self.staff else None
 
 
+_ACTIVE_STAFF = select(Staff).where(
+    Staff.shop_id == bindparam("sid"),
+    Staff.telegram_id == bindparam("uid"),
+    Staff.is_active.is_(True),
+)
+_ACTIVE_CHANNELS = (
+    select(ForcedChannel)
+    .where(ForcedChannel.shop_id == bindparam("sid"), ForcedChannel.is_active.is_(True))
+    .order_by(ForcedChannel.sort)
+)
+
+
 async def resolve_staff(session: AsyncSession, shop_id: int, telegram_id: int) -> StaffIdentity | None:
-    staff = await session.scalar(
-        select(Staff).where(
-            Staff.shop_id == shop_id, Staff.telegram_id == telegram_id, Staff.is_active.is_(True)
-        )
-    )
+    staff = await session.scalar(_ACTIVE_STAFF, {"sid": shop_id, "uid": telegram_id})
     if staff is not None and staff.role != StaffRole.RESELLER:
         return StaffIdentity(staff.role, staff, frozenset(rbac.permissions_for(staff.role)))
     if telegram_id in get_settings().owner_telegram_ids and await _is_root(session, shop_id):
@@ -367,20 +375,15 @@ class GateMiddleware(BaseMiddleware):
 async def missing_channels(bot: Bot, session: AsyncSession, customer: Customer) -> list[ForcedChannel]:
     from paurubot.core import child_features
 
-    if not await child_features.is_enabled(session, customer.shop_id, "forced_join"):
-        return []
-    channels = list(
-        await session.scalars(
-            select(ForcedChannel)
-            .where(ForcedChannel.shop_id == customer.shop_id, ForcedChannel.is_active.is_(True))
-            .order_by(ForcedChannel.sort)
-        )
-    )
+    channels = list(await session.scalars(_ACTIVE_CHANNELS, {"sid": customer.shop_id}))
     now = time.monotonic()
-    for expired in [key for key, expiry in _join_ok.items() if expiry <= now]:
-        _join_ok.pop(expired, None)
+    # Fixed TTL and insertion order keep expired entries at the front.
+    while _join_ok and next(iter(_join_ok.values())) <= now:
+        _join_ok.popitem(last=False)
     cache_key = (customer.shop_id, customer.telegram_id)
     if not channels or _join_ok.get(cache_key, 0) > now:
+        return []
+    if not await child_features.is_enabled(session, customer.shop_id, "forced_join"):
         return []
     missing, _unknown = await channel_rules.missing_members(bot, channels, customer.telegram_id)
     if not missing:

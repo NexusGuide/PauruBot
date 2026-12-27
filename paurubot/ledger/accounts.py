@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from sqlalchemy import select
+from sqlalchemy import bindparam, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -79,10 +79,11 @@ async def wallet_account(session: AsyncSession, shop_id: int, customer_id: int) 
     return await _ensure(session, shop_id, f"wallet:{customer_id}", LedgerAccountKind.WALLET, customer_id)
 
 
+_WALLET_BALANCE = select(LedgerAccount.balance).where(
+    LedgerAccount.shop_id == bindparam("sid"), LedgerAccount.customer_id == bindparam("cid")
+)
+
+
 async def wallet_balance(session: AsyncSession, shop_id: int, customer_id: int) -> int:
-    value = await session.scalar(
-        select(LedgerAccount.balance).where(
-            LedgerAccount.shop_id == shop_id, LedgerAccount.customer_id == customer_id
-        )
-    )
+    value = await session.scalar(_WALLET_BALANCE, {"sid": shop_id, "cid": customer_id})
     return int(value or 0)

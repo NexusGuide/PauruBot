@@ -22,7 +22,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import select, tuple_
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -227,8 +227,22 @@ async def effective_for_shop(session: AsyncSession, shop: Shop | None) -> dict[s
     """Resolved feature map for a shop. Main shops (parent_id=None) always have all features ON."""
     if shop is None or shop.parent_id is None:
         return {spec.key: True for spec in FEATURE_CATALOG}
-    defaults = await load_defaults(session, shop.parent_id)
-    overrides = await load_overrides(session, shop.id)
+    parent_key = "child_bot_default_features"
+    child_key = "child_bot_features"
+    rows = await session.execute(
+        select(ShopSetting.key, ShopSetting.value).where(
+            tuple_(ShopSetting.shop_id, ShopSetting.key).in_(
+                [(shop.parent_id, parent_key), (shop.id, child_key)]
+            )
+        )
+    )
+    values = {
+        key: {k: v for k, v in raw.items() if isinstance(v, bool)}
+        for key, raw in rows
+        if isinstance(raw, dict)
+    }
+    defaults = values.get(parent_key, {})
+    overrides = values.get(child_key, {})
     return resolve_effective(defaults, overrides, hard_locks=hard_locks_for_shop(shop))
 
 
