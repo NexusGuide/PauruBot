@@ -42,7 +42,7 @@ The server implements health and readiness, the internal domain check, redirects
 PYTHONPATH=. python scripts/rust_server_smoke.py rust/target/debug/pauru-server
 ```
 
-The server does not yet handle authenticated application APIs, worker jobs or Telegram updates. Do not route production traffic to this listener. Keep side effects single-writer and compare read-only results before moving traffic. The extension size does not predict complete bot memory usage.
+Most authenticated application APIs, worker jobs and Telegram updates still run in Python. Do not route production traffic to this listener. Keep side effects single-writer and compare read-only results before moving traffic. The extension size does not predict complete bot memory usage.
 
 ## Finance and background work
 
@@ -52,3 +52,9 @@ On dev, the native bridge validates and merges journal lines, calculates balance
 - The queue supports deduplication, concurrent claims, renewal, progress, deferral, retries and cancellation. Commit claims before processing. Treat a false ownership result as a lost lease.
 - Run `rust/target/debug/pauru-server reconcile` with DATABASE_URL for a read-only check of all journals and account balances. A discrepancy returns a nonzero status. This command needs no Redis or Telegram credentials.
 - Run `bash scripts/check_rust.sh` from the root with Rust 1.90, Python dependencies and local test services. It replaces the local development extension with a debug build. The PostgreSQL test creates an isolated schema and tests competing credits and charges, rollback, refunds, drift detection and stale worker fencing. It uses a reduced schema. The dev CI runs the existing Python suites with the bridge on Python 3.12 and the default implementation on Python 3.14.
+
+## Browser session support
+
+The development listener accepts existing browser sessions on `GET /api/auth/me`, `GET /api/auth/sessions` and `POST /api/auth/logout`. It reads staff state from PostgreSQL and validates the Redis session version and shop. The profile endpoint handles acting shops, reseller grants, profile expiry and child feature overrides. The sessions endpoint omits stale and foreign rows without pruning the Redis index. Logout requires a matching CSRF header and removes the current Redis session and index membership. Use isolated development Redis and PostgreSQL services.
+
+Login, bearer authentication, switching shops and revoking other sessions still use Python. The standalone responses do not yet include the application-wide correlation ID. The native permission matrix is checked against the existing matrix by the parity script and against docs/AUTHZ.md in the dev security suite.

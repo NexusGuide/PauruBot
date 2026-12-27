@@ -7,6 +7,7 @@ from typing import Any
 from unittest.mock import patch
 
 from paurubot import _pauru
+from paurubot.auth import rbac
 from paurubot.bot import menu
 from paurubot.core import alert_policy as alerts
 from paurubot.core import formatting, pauses, pricing
@@ -165,6 +166,13 @@ def cases() -> list[Any]:
         with patch.object(queue.random, "uniform", return_value=jitter):
             job = queue.Claimed(1, kind, {}, attempt, maximum, None, "test")
             out.append(queue._retry_delay(job, retry, after))
+    for role, narrow in product(
+        (*rbac.MATRIX, "unknown"),
+        (None, [], ["services.create", "panels.secrets", "unknown"], list(rbac.PERMISSIONS)),
+    ):
+        out.append(rbac.permissions_for(role, narrow))
+        for perm in (*rbac.PERMISSIONS, "unknown"):
+            out.append(rbac.allowed(role, perm, narrow))
     return out
 
 
@@ -174,6 +182,7 @@ def main() -> None:
         patch.object(pricing, "native", None),
         patch.object(renewal, "native", None),
         patch.object(menu, "native", None),
+        patch.object(rbac, "native", None),
         patch.object(posting, "native", None),
         patch.object(queue, "native", None),
         patch.object(pauses, "native", None),
@@ -185,6 +194,7 @@ def main() -> None:
         patch.object(pricing, "native", _pauru),
         patch.object(renewal, "native", _pauru),
         patch.object(menu, "native", _pauru),
+        patch.object(rbac, "native", _pauru),
         patch.object(posting, "native", _pauru),
         patch.object(queue, "native", _pauru),
         patch.object(pauses, "native", _pauru),

@@ -1,6 +1,7 @@
 //! Pure domain rules shared by the native runtime and the migration bridge.
 #![forbid(unsafe_code)]
 
+pub mod access;
 pub mod alerts;
 pub mod display;
 pub mod ledger;

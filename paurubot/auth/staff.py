@@ -11,6 +11,7 @@ from paurubot.audit.log import Actor, record
 from paurubot.auth import sessions
 from paurubot.db.base import utcnow
 from paurubot.db.models import ResellerProfile, Staff, StaffApiKey, StaffRole
+from paurubot.native import core as native
 from paurubot.security import login_guard
 from paurubot.security.tokens import (
     constant_equals,
@@ -111,6 +112,18 @@ async def change_password(session: AsyncSession, staff: Staff, new_password: str
 async def resolve(session: AsyncSession, data: sessions.StaffSession) -> Staff | None:
     """Load the staff row for a session; stale session versions and disabled accounts are rejected."""
     staff = await session.get(Staff, data.staff_id)
+    if native is not None and staff is not None:
+        if not all(
+            type(value) is int and -(2**63) <= value < 2**63 for value in (data.shop_id, data.session_version)
+        ):
+            return None
+        return (
+            staff
+            if native.valid_staff(
+                staff.is_active, staff.shop_id, staff.session_version, data.shop_id, data.session_version
+            )
+            else None
+        )
     if staff is None or not staff.is_active or staff.shop_id != data.shop_id:
         return None
     if staff.session_version != data.session_version:

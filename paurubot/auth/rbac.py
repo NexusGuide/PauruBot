@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Iterable
 
 from paurubot.db.models import StaffRole
+from paurubot.native import core as native
 
 PERMISSIONS: tuple[str, ...] = (
     "dashboard.view",
@@ -127,6 +128,11 @@ def allowed(role: StaffRole | str, permission: str, reseller_allow_list: Iterabl
         role = StaffRole(role)
     except ValueError:
         return False
+    if native is not None:
+        narrow = None
+        if role == StaffRole.RESELLER and reseller_allow_list is not None:
+            narrow = [item for item in reseller_allow_list if isinstance(item, str)]
+        return bool(native.permission(role.value, permission, narrow))
     granted = MATRIX.get(role, frozenset())
     if permission not in granted:
         return False
@@ -138,6 +144,12 @@ def allowed(role: StaffRole | str, permission: str, reseller_allow_list: Iterabl
 
 def permissions_for(role: StaffRole | str, reseller_allow_list: Iterable[str] | None = None) -> list[str]:
     allow = list(reseller_allow_list) if reseller_allow_list is not None else None
+    if native is not None:
+        if not isinstance(role, str):
+            return []
+        return list(
+            native.grants(role, [p for p in allow if isinstance(p, str)] if allow is not None else None)
+        )
     return [perm for perm in PERMISSIONS if allowed(role, perm, allow)]
 
 

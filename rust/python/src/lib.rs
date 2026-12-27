@@ -183,6 +183,9 @@ fn available(flags: Features) -> Vec<&'static str> {
 }
 #[pymodule]
 fn _pauru(m: &Bound<'_, PyModule>) -> PyResult<()> {
+    m.add_function(wrap_pyfunction!(permission, m)?)?;
+    m.add_function(wrap_pyfunction!(grants, m)?)?;
+    m.add_function(wrap_pyfunction!(valid_staff, m)?)?;
     m.add_function(wrap_pyfunction!(job_backoff, m)?)?;
     m.add_function(wrap_pyfunction!(retry_delay, m)?)?;
     m.add_function(wrap_pyfunction!(ledger_merge, m)?)?;
@@ -269,4 +272,22 @@ fn retry_delay(
 #[pyfunction]
 fn job_backoff(attempt: i32, jitter: f64) -> f64 {
     pauru_core::retry::backoff(attempt, jitter)
+}
+#[pyfunction]
+fn permission(role: &str, name: &str, narrow: Option<Vec<String>>) -> bool {
+    pauru_core::access::allows(role, name, narrow.as_deref())
+}
+#[pyfunction]
+fn grants(role: &str, narrow: Option<Vec<String>>) -> Vec<&'static str> {
+    pauru_core::access::grants(role, narrow.as_deref())
+}
+#[pyfunction]
+fn valid_staff(
+    active: bool,
+    shop: i64,
+    version: i64,
+    expected_shop: i64,
+    expected_version: i64,
+) -> bool {
+    pauru_core::access::valid_staff(active, shop, version, expected_shop, expected_version)
 }

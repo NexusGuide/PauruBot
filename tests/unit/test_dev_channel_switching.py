@@ -114,11 +114,11 @@ def test_release_version_is_the_same_everywhere() -> None:
     pyproject = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
     pkg = json.loads((ROOT / "frontend/package.json").read_text(encoding="utf-8"))
     lock = json.loads((ROOT / "frontend/package-lock.json").read_text(encoding="utf-8"))
-    assert __version__ == "0.1.6-dev"
-    assert pyproject["project"]["version"] == "0.1.6-dev"
-    assert pkg["version"] == "0.1.6-dev"
-    assert lock["version"] == "0.1.6-dev"
-    assert lock["packages"][""]["version"] == "0.1.6-dev"
+    assert __version__ == "0.1.7-dev"
+    assert pyproject["project"]["version"] == "0.1.7-dev"
+    assert pkg["version"] == "0.1.7-dev"
+    assert lock["version"] == "0.1.7-dev"
+    assert lock["packages"][""]["version"] == "0.1.7-dev"
     assert updater.VERSION_RE.match(__version__)
 
 

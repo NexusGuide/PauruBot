@@ -2,6 +2,7 @@
 #![forbid(unsafe_code)]
 mod domains;
 mod frontend;
+mod sessions;
 
 use axum::{
     Json, Router,
@@ -144,6 +145,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     });
     let router = Router::new()
         .route("/healthz", get(health))
+        .route("/api/auth/sessions", get(sessions::sessions))
+        .route("/api/auth/me", get(sessions::me))
+        .route("/api/auth/logout", axum::routing::post(sessions::logout))
         .route("/readyz", get(ready))
         .route("/internal/tls-ask", get(tls))
         .merge(frontend::routes())
