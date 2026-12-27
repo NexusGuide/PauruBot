@@ -19,6 +19,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any, Literal
 
 from paurubot.db.models import OrderKind, Service, ServiceStatus
+from paurubot.native import core as native
 from paurubot.panels import PanelError, PanelUser
 
 Rule = Literal["append", "reset", "keep"]
@@ -71,6 +72,11 @@ def policy_for(
     carry_queued: bool = False,
 ) -> Policy:
     """The policy a change of `kind` follows. `mode` only matters for renewals."""
+    if native is not None:
+        result = native.policy(kind, mode or DEFAULT_MODE, queued, lapsed, carry_queued)
+        if result is None:
+            raise UnsupportedChange(kind.value)
+        return Policy(*result)
     if kind == OrderKind.RENEW:
         if lapsed:
             return FRESH
@@ -167,7 +173,9 @@ def compute(
     # Data.
     reset = policy.reset_usage
     limit: int | None = None
-    if policy.volume != "keep":
+    if native is not None and all(-(1 << 63) <= n < 1 << 63 for n in (before.limit, before.used, data_bytes)):
+        limit, reset = native.volume(policy.volume, reset, before.limit, before.used, data_bytes, addon)
+    elif policy.volume != "keep":
         if not addon and data_bytes <= 0:
             limit = 0  # an unlimited-data plan; resetting usage only makes sense with a fresh volume
             reset = policy.volume == "reset"

@@ -6,6 +6,8 @@ from collections.abc import Mapping
 from datetime import datetime, timedelta, tzinfo
 from typing import Any
 
+from paurubot.native import core as native
+
 _GB = 1024**3
 
 
@@ -27,6 +29,10 @@ def warn_time_percent(cfg: Mapping[str, Any]) -> int:
 
 def is_low_volume(data_limit: int, used_bytes: int, warn_percent: int, *, warn_gb: int = 0) -> bool:
     """True when remaining data crosses either the percentage or fixed-GB threshold."""
+    if native is not None and all(
+        -(1 << 63) <= n < 1 << 63 for n in (data_limit, used_bytes, warn_percent, warn_gb)
+    ):
+        return bool(native.low_volume(data_limit, used_bytes, warn_percent, warn_gb))
     if data_limit <= 0:
         return False
     remaining = max(0, data_limit - used_bytes)
@@ -56,6 +62,8 @@ def is_expiring(
     warn_time_pct: int = 0,
 ) -> bool:
     """True when remaining time crosses either the fixed day threshold or the percentage threshold."""
+    if native is not None:
+        return bool(native.expiring(seconds, warn_days_value, total_seconds, warn_time_pct))
     if seconds <= 0:
         return False
     if warn_days_value > 0 and seconds <= warn_days_value * 86400:
@@ -91,6 +99,13 @@ def quiet_until(now: datetime, cfg: Mapping[str, Any], tz: tzinfo) -> datetime |
     if start == end:
         return None
     local = now.astimezone(tz)
+    if native is not None:
+        window = native.quiet_release(local.hour, start, end)
+        if window is None:
+            return None
+        return local.replace(hour=window[0], minute=0, second=0, microsecond=0) + timedelta(
+            days=int(window[1])
+        )
     inside = start <= local.hour < end if start < end else local.hour >= start or local.hour < end
     if not inside:
         return None

@@ -20,6 +20,7 @@ from paurubot.db.models import (
     ResellerProfile,
     StickyDiscount,
 )
+from paurubot.native import core as native
 
 
 class DiscountError(Exception):
@@ -56,6 +57,11 @@ def reseller_percent(customer: Customer | None) -> int:
 def code_discount_amount(code: DiscountCode, amount: int) -> int:
     if amount <= 0:
         return 0
+    # Beyond this range preserve legacy double-rounding on very large orders.
+    if native is not None and amount <= 10**12:
+        return int(
+            native.code_discount(amount, code.kind == DiscountKind.FIXED, int(code.value), code.max_discount)
+        )
     if code.kind == DiscountKind.FIXED:
         off = int(code.value)
     else:
@@ -65,9 +71,15 @@ def code_discount_amount(code: DiscountCode, amount: int) -> int:
     return max(0, min(off, amount))
 
 
+def _after_percent(price: int, percent: int) -> int:
+    if native is not None and 0 <= price <= 10**12 and 0 <= percent <= 100:
+        return int(native.after_percent(price, percent))
+    return round_price(price * (100 - percent) / 100)
+
+
 def quote(base_price: int, customer: Customer | None, code: DiscountCode | None = None) -> Quote:
     percent = reseller_percent(customer)
-    after_reseller = round_price(base_price * (100 - percent) / 100) if percent else base_price
+    after_reseller = _after_percent(base_price, percent) if percent else base_price
     off = code_discount_amount(code, after_reseller) if code else 0
     return Quote(base_price, base_price - after_reseller, off, max(0, after_reseller - off), code)
 
@@ -148,7 +160,7 @@ async def catalog_discounted(session: AsyncSession, shop_id: int, plan_id: int |
         plan = await session.get(Plan, plan_id)
         if plan is None or plan.category_id not in categories:
             return price
-    return round_price(price * (100 - percent) / 100)
+    return _after_percent(price, percent)
 
 
 CODE_TRIES_PER_HOUR = 20

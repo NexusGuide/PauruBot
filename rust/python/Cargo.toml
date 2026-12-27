@@ -1,0 +1,15 @@
+[package]
+name = "pauru-python"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[lib]
+name = "_pauru"
+crate-type = ["cdylib"]
+test = false
+doctest = false
+
+[dependencies]
+pauru-core = { path = "../core" }
+pyo3 = { version = "0.27.2", features = ["abi3-py312", "extension-module"] }

@@ -15,6 +15,14 @@ COPY requirements.lock .
 # Only the pinned, hash-checked set (SEC-F24): a changed or substituted file fails the build.
 RUN pip wheel --require-hashes --wheel-dir /wheels -r requirements.lock
 
+# Build the optional dev extension for the target architecture. No Python
+# headers, Rust toolchain or build cache are needed in the runtime image.
+FROM rust:1.90.0-slim-bookworm AS native
+WORKDIR /native
+COPY rust/ ./
+ENV PYO3_NO_PYTHON=1
+RUN cargo test --locked -p pauru-core && cargo build --locked --release -p pauru-python
+
 FROM python:3.14-slim AS runtime
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
@@ -42,7 +50,10 @@ COPY --chown=paurubot:paurubot pyproject.toml alembic.ini README.md ./
 COPY --chown=paurubot:paurubot migrations ./migrations
 COPY --chown=paurubot:paurubot paurubot ./paurubot
 COPY --from=frontend --chown=paurubot:paurubot /build/dist ./frontend/dist
+COPY --from=native --chown=paurubot:paurubot /native/target/release/lib_pauru.so ./paurubot/_pauru.so
 ENV FRONTEND_DIR=/app/frontend/dist PYTHONPATH=/app
+RUN --mount=type=bind,source=scripts/rust_parity.py,target=/tmp/rust_parity.py \
+    python /tmp/rust_parity.py
 # The code runs from /app as it is. Installing it with pip would fetch an unpinned, unhashed
 # build backend (setuptools) from PyPI; the `paurubot` command is a wrapper instead.
 RUN printf '#!/bin/sh\nexec python -m paurubot "$@"\n' > /usr/local/bin/paurubot \

@@ -17,3 +17,6 @@ dump.rdb
 *.tsbuildinfo
 *.whl
 full-suite.log
+
+/rust/target/
+/paurubot/_pauru*.so

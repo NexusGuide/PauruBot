@@ -11,3 +11,6 @@ venv
 tests
 frontend/node_modules
 frontend/dist
+
+rust/target/
+paurubot/_pauru*.so

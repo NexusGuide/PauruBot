@@ -22,6 +22,7 @@ from typing import Any
 
 from paurubot.db.base import utcnow
 from paurubot.db.models import Order, OrderKind
+from paurubot.native import core as native
 
 PENDING, RUNNING, UNCERTAIN, APPLIED, FAILED, RECONCILED = (
     "pending",
@@ -96,7 +97,8 @@ def _save(order: Order, data: dict[str, Any]) -> None:
 def move(order: Order, new: str, note: str | None = None) -> None:
     """Change state, refusing transitions the machine does not allow."""
     current = state(order)
-    if new not in TRANSITIONS[current]:
+    allowed = native.allowed(current, new) if native is not None else new in TRANSITIONS[current]
+    if not allowed:
         raise IllegalTransition(current, new)
     data = record(order)
     entry: dict[str, Any] = {"state": new, "at": utcnow().isoformat()}
