@@ -2,6 +2,7 @@
 //! Table names, projections and write columns are all static allowlists.
 mod codes;
 mod desk;
+mod foxima;
 mod growth;
 mod records;
 mod reports;
@@ -26,6 +27,30 @@ use std::collections::HashMap;
 type Result<T> = std::result::Result<T, Failure>;
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Op {
+    Settings,
+    FxSettings,
+    Files,
+    Shelves,
+    Overrides,
+    Media,
+    Cards,
+    Telemetry,
+    Deposits,
+    Disputes,
+    Tronado,
+    TrustQueue,
+    AddFile,
+    AddShelf,
+    AddItems,
+    AddMap,
+    SetOverride,
+    AddCard,
+    IgnoreDeposit,
+    DeleteFile,
+    DeleteOverride,
+    DeleteMedia,
+    DeleteCard,
+    SetMedia,
     Save(Kind),
     Remove(Kind),
     Price,
@@ -69,6 +94,54 @@ pub struct Request<'a> {
 }
 pub fn routes() -> Router<App> {
     let router = Router::new()
+        .route(
+            "/api/admin/settings",
+            get(handle).layer(Extension(Settings)),
+        )
+        .route(
+            "/api/admin/foxima/settings",
+            get(handle).layer(Extension(FxSettings)),
+        )
+        .route(
+            "/api/admin/foxima/file-rules",
+            get(handle).layer(Extension(Files)),
+        )
+        .route(
+            "/api/admin/foxima/shelves",
+            get(handle).layer(Extension(Shelves)),
+        )
+        .route(
+            "/api/admin/foxima/test-overrides",
+            get(handle).layer(Extension(Overrides)),
+        )
+        .route(
+            "/api/admin/foxima/section-media",
+            get(handle).layer(Extension(Media)),
+        )
+        .route(
+            "/api/admin/foxima/card-rules",
+            get(handle).layer(Extension(Cards)),
+        )
+        .route(
+            "/api/admin/foxima/telemetry",
+            get(handle).layer(Extension(Telemetry)),
+        )
+        .route(
+            "/api/admin/foxima/card-deposits",
+            get(handle).layer(Extension(Deposits)),
+        )
+        .route(
+            "/api/admin/foxima/disputes",
+            get(handle).layer(Extension(Disputes)),
+        )
+        .route(
+            "/api/admin/foxima/tronado-disputes",
+            get(handle).layer(Extension(Tronado)),
+        )
+        .route(
+            "/api/admin/foxima/trust-queue",
+            get(handle).layer(Extension(TrustQueue)),
+        )
         .route(
             "/api/admin/channels",
             get(handle).layer(Extension(Channels)),
@@ -119,6 +192,54 @@ pub fn routes() -> Router<App> {
         return router;
     }
     router
+        .route(
+            "/api/admin/foxima/file-rules",
+            post(handle).layer(Extension(AddFile)),
+        )
+        .route(
+            "/api/admin/foxima/shelves",
+            post(handle).layer(Extension(AddShelf)),
+        )
+        .route(
+            "/api/admin/foxima/shelves/{shelf_id}/items",
+            post(handle).layer(Extension(AddItems)),
+        )
+        .route(
+            "/api/admin/foxima/shelves/maps",
+            post(handle).layer(Extension(AddMap)),
+        )
+        .route(
+            "/api/admin/foxima/test-overrides",
+            post(handle).layer(Extension(SetOverride)),
+        )
+        .route(
+            "/api/admin/foxima/card-rules",
+            post(handle).layer(Extension(AddCard)),
+        )
+        .route(
+            "/api/admin/foxima/card-deposits/{deposit_id}/ignore",
+            post(handle).layer(Extension(IgnoreDeposit)),
+        )
+        .route(
+            "/api/admin/foxima/section-media/{section_id}",
+            put(handle).layer(Extension(SetMedia)),
+        )
+        .route(
+            "/api/admin/foxima/file-rules/{rule_id}",
+            delete(handle).layer(Extension(DeleteFile)),
+        )
+        .route(
+            "/api/admin/foxima/test-overrides/{override_id}",
+            delete(handle).layer(Extension(DeleteOverride)),
+        )
+        .route(
+            "/api/admin/foxima/section-media/{section_id}",
+            delete(handle).layer(Extension(DeleteMedia)),
+        )
+        .route(
+            "/api/admin/foxima/card-rules/{rule_id}",
+            delete(handle).layer(Extension(DeleteCard)),
+        )
         .route(
             "/api/admin/categories",
             post(handle).layer(Extension(Save(Category))),
@@ -288,7 +409,7 @@ async fn handle(
     let id = match params
         .values()
         .next()
-        .filter(|_| op != DeleteButtons)
+        .filter(|_| !matches!(op, DeleteButtons | SetMedia | DeleteMedia))
         .map(|s| s.parse::<i64>())
         .transpose()
     {
@@ -314,7 +435,20 @@ async fn handle(
     let mut body = Value::Null;
     if matches!(
         op,
-        Save(_) | Price | SaveGift | SaveDiscount | Update | Note | SaveButtons
+        AddFile
+            | AddMap
+            | AddShelf
+            | SetOverride
+            | SetMedia
+            | AddItems
+            | AddCard
+            | Save(_)
+            | Price
+            | SaveGift
+            | SaveDiscount
+            | Update
+            | Note
+            | SaveButtons
     ) {
         let mime = headers
             .get("content-type")
@@ -336,7 +470,10 @@ async fn handle(
         op,
         id,
         body: &body,
-        set_id: params.get("set_id").map(String::as_str),
+        set_id: params
+            .get("set_id")
+            .or_else(|| params.get("section_id"))
+            .map(String::as_str),
         status: query.get("status").map(String::as_str),
         cid: sessions::request_id(&headers),
         limit,
@@ -348,7 +485,19 @@ impl Request<'_> {
     pub fn writes(self) -> bool {
         !matches!(
             self.op,
-            Discounts
+            Settings
+                | FxSettings
+                | Files
+                | Shelves
+                | Overrides
+                | Media
+                | Cards
+                | Telemetry
+                | Deposits
+                | Disputes
+                | Tronado
+                | TrustQueue
+                | Discounts
                 | Gifts
                 | DiscountUses
                 | GiftUses
@@ -367,7 +516,12 @@ impl Request<'_> {
             Save(Location | Category) | Remove(Location | Category) => "catalog.write",
             Save(Group) | Price => "resellers.manage",
             Save(_) | Remove(_) => "settings.write",
-            Channels | Domains => "settings.read",
+            Channels | Domains | Settings | FxSettings | Files | Shelves | Overrides | Media
+            | Cards | Telemetry | Deposits | Tronado | TrustQueue => "settings.read",
+            Disputes | SetOverride | DeleteOverride => "services.write",
+            AddShelf | AddItems | AddMap => "catalog.write",
+            AddFile | DeleteFile | AddCard | DeleteCard | SetMedia | DeleteMedia
+            | IgnoreDeposit => "settings.write",
             Claims | Cancellations => "services.write",
             Stuck => "orders.read",
             Note | Reopen | Update => "tickets.reply",
@@ -385,6 +539,7 @@ impl Request<'_> {
         staff: i64,
         locked: bool,
         performance: bool,
+        off: &serde_json::Map<String, Value>,
     ) -> Result<Value> {
         let mut ctx = Context {
             db,
@@ -393,6 +548,13 @@ impl Request<'_> {
             cid: self.cid,
         };
         match self.op {
+            Settings | FxSettings => foxima::settings(&mut ctx, self.op, off).await,
+            Files | Shelves | Overrides | Media | Cards | Telemetry | Deposits | Disputes
+            | Tronado | TrustQueue => foxima::read(&mut ctx, self).await,
+            AddFile | AddShelf | AddItems | AddMap | SetOverride | AddCard | IgnoreDeposit
+            | SetMedia | DeleteFile | DeleteOverride | DeleteMedia | DeleteCard => {
+                foxima::write(&mut ctx, self).await
+            }
             Update | Note | Reopen => desk::edit(&mut ctx, self).await,
             SaveButtons | DeleteButtons => growth::buttons(&mut ctx, self).await,
             Save(Forced) if locked => Err(Failure::Forbidden),

@@ -11,4 +11,5 @@ pub mod payments;
 pub mod pricing;
 pub mod renewal;
 pub mod retry;
+pub mod settings;
 pub mod verification;

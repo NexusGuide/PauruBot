@@ -1,0 +1,3507 @@
+{
+  "specs": [
+    {
+      "key": "admission_enabled",
+      "kind": "bool",
+      "group": "general",
+      "default": false,
+      "secret": false
+    },
+    {
+      "key": "staff_self_enabled",
+      "kind": "bool",
+      "group": "general",
+      "default": false,
+      "secret": false
+    },
+    {
+      "key": "staff_self_plans",
+      "kind": "list",
+      "group": "general",
+      "default": [],
+      "secret": false
+    },
+    {
+      "key": "staff_self_quota",
+      "kind": "int",
+      "group": "general",
+      "default": 1,
+      "secret": false
+    },
+    {
+      "key": "bot_enabled",
+      "kind": "bool",
+      "group": "general",
+      "default": true,
+      "secret": false
+    },
+    {
+      "key": "languages",
+      "kind": "list",
+      "group": "general",
+      "default": [
+        "fa",
+        "en"
+      ],
+      "secret": false
+    },
+    {
+      "key": "require_phone",
+      "kind": "bool",
+      "group": "general",
+      "default": false,
+      "secret": false
+    },
+    {
+      "key": "phone_country_codes",
+      "kind": "list",
+      "group": "general",
+      "default": [],
+      "secret": false
+    },
+    {
+      "key": "phone_when",
+      "kind": "str",
+      "group": "general",
+      "default": "entry",
+      "secret": false
+    },
+    {
+      "key": "support_username",
+      "kind": "str",
+      "group": "general",
+      "default": "",
+      "secret": false
+    },
+    {
+      "key": "terms_required",
+      "kind": "bool",
+      "group": "general",
+      "default": false,
+      "secret": false
+    },
+    {
+      "key": "terms_version",
+      "kind": "int",
+      "group": "general",
+      "default": 1,
+      "secret": false
+    },
+    {
+      "key": "terms_when",
+      "kind": "str",
+      "group": "general",
+      "default": "entry",
+      "secret": false
+    },
+    {
+      "key": "record_delete_button",
+      "kind": "bool",
+      "group": "general",
+      "default": false,
+      "secret": false
+    },
+    {
+      "key": "typed_confirm_enabled",
+      "kind": "bool",
+      "group": "general",
+      "default": false,
+      "secret": false
+    },
+    {
+      "key": "typed_confirm_refund_min",
+      "kind": "int",
+      "group": "general",
+      "default": 1000000,
+      "secret": false
+    },
+    {
+      "key": "discounts_enabled",
+      "kind": "bool",
+      "group": "general",
+      "default": true,
+      "secret": false
+    },
+    {
+      "key": "audit_retention_days",
+      "kind": "int",
+      "group": "general",
+      "default": 180,
+      "secret": false
+    },
+    {
+      "key": "light_mode",
+      "kind": "bool",
+      "group": "general",
+      "default": false,
+      "secret": false
+    },
+    {
+      "key": "cron_overrides",
+      "kind": "dict",
+      "group": "general",
+      "default": {},
+      "secret": false
+    },
+    {
+      "key": "trial_owner_unlimited",
+      "kind": "bool",
+      "group": "trial",
+      "default": false,
+      "secret": false
+    },
+    {
+      "key": "trial_enabled",
+      "kind": "bool",
+      "group": "trial",
+      "default": true,
+      "secret": false
+    },
+    {
+      "key": "trial_panel_id",
+      "kind": "int",
+      "group": "trial",
+      "default": null,
+      "secret": false
+    },
+    {
+      "key": "trial_panel_ids",
+      "kind": "list",
+      "group": "trial",
+      "default": [],
+      "secret": false
+    },
+    {
+      "key": "trial_choose_panel",
+      "kind": "bool",
+      "group": "trial",
+      "default": true,
+      "secret": false
+    },
+    {
+      "key": "trial_once_per_panel",
+      "kind": "bool",
+      "group": "trial",
+      "default": true,
+      "secret": false
+    },
+    {
+      "key": "trial_days",
+      "kind": "int",
+      "group": "trial",
+      "default": 1,
+      "secret": false
+    },
+    {
+      "key": "trial_hours",
+      "kind": "int",
+      "group": "trial",
+      "default": 0,
+      "secret": false
+    },
+    {
+      "key": "trial_gb",
+      "kind": "int",
+      "group": "trial",
+      "default": 1,
+      "secret": false
+    },
+    {
+      "key": "trial_mb",
+      "kind": "int",
+      "group": "trial",
+      "default": 0,
+      "secret": false
+    },
+    {
+      "key": "trial_generation",
+      "kind": "int",
+      "group": "trial",
+      "default": 1,
+      "secret": false
+    },
+    {
+      "key": "trial_daily_quota",
+      "kind": "int",
+      "group": "trial",
+      "default": 0,
+      "secret": false
+    },
+    {
+      "key": "trial_requires_phone",
+      "kind": "bool",
+      "group": "trial",
+      "default": false,
+      "secret": false
+    },
+    {
+      "key": "trial_min_account_minutes",
+      "kind": "int",
+      "group": "trial",
+      "default": 0,
+      "secret": false
+    },
+    {
+      "key": "trial_hide_after_use",
+      "kind": "bool",
+      "group": "trial",
+      "default": false,
+      "secret": false
+    },
+    {
+      "key": "inviter_coupon_percent",
+      "kind": "int",
+      "group": "growth",
+      "default": 0,
+      "secret": false
+    },
+    {
+      "key": "referral_enabled",
+      "kind": "bool",
+      "group": "growth",
+      "default": true,
+      "secret": false
+    },
+    {
+      "key": "referral_required",
+      "kind": "bool",
+      "group": "growth",
+      "default": false,
+      "secret": false
+    },
+    {
+      "key": "rebate_extra_days_percent",
+      "kind": "int",
+      "group": "loyalty",
+      "default": 0,
+      "secret": false
+    },
+    {
+      "key": "sale_gift_shop_cap",
+      "kind": "int",
+      "group": "loyalty",
+      "default": 0,
+      "secret": false
+    },
+    {
+      "key": "sale_gift_cap",
+      "kind": "int",
+      "group": "loyalty",
+      "default": 0,
+      "secret": false
+    },
+    {
+      "key": "referral_percent",
+      "kind": "int",
+      "group": "growth",
+      "default": 10,
+      "secret": false
+    },
+    {
+      "key": "rebate_min_days",
+      "kind": "int",
+      "group": "loyalty",
+      "default": 0,
+      "secret": false
+    },
+    {
+      "key": "sale_gift_min",
+      "kind": "int",
+      "group": "loyalty",
+      "default": 0,
+      "secret": false
+    },
+    {
+      "key": "referral_separate",
+      "kind": "bool",
+      "group": "growth",
+      "default": false,
+      "secret": false
+    },
+    {
+      "key": "referral_min_payout",
+      "kind": "int",
+      "group": "growth",
+      "default": 0,
+      "secret": false
+    },
+    {
+      "key": "referral_min_order",
+      "kind": "int",
+      "group": "growth",
+      "default": 0,
+      "secret": false
+    },
+    {
+      "key": "rebate_max_days",
+      "kind": "int",
+      "group": "loyalty",
+      "default": 0,
+      "secret": false
+    },
+    {
+      "key": "sale_gift_renew",
+      "kind": "bool",
+      "group": "loyalty",
+      "default": false,
+      "secret": false
+    },
+    {
+      "key": "referral_daily_max",
+      "kind": "int",
+      "group": "growth",
+      "default": 0,
+      "secret": false
+    },
+    {
+      "key": "referral_monthly_max",
+      "kind": "int",
+      "group": "growth",
+      "default": 0,
+      "secret": false
+    },
+    {
+      "key": "referral_require_phone",
+      "kind": "bool",
+      "group": "growth",
+      "default": false,
+      "secret": false
+    },
+    {
+      "key": "referral_min_account_hours",
+      "kind": "int",
+      "group": "growth",
+      "default": 0,
+      "secret": false
+    },
+    {
+      "key": "referral_every_purchase",
+      "kind": "bool",
+      "group": "growth",
+      "default": false,
+      "secret": false
+    },
+    {
+      "key": "referral_repeat_percent",
+      "kind": "int",
+      "group": "growth",
+      "default": null,
+      "secret": false
+    },
+    {
+      "key": "referral_reward_mode",
+      "kind": "str",
+      "group": "growth",
+      "default": "cash",
+      "secret": false
+    },
+    {
+      "key": "referral_config_counts",
+      "kind": "str",
+      "group": "growth",
+      "default": "purchase",
+      "secret": false
+    },
+    {
+      "key": "referral_config_every",
+      "kind": "int",
+      "group": "growth",
+      "default": 5,
+      "secret": false
+    },
+    {
+      "key": "referral_config_source",
+      "kind": "str",
+      "group": "growth",
+      "default": "plan",
+      "secret": false
+    },
+    {
+      "key": "referral_config_plan_id",
+      "kind": "int",
+      "group": "growth",
+      "default": null,
+      "secret": false
+    },
+    {
+      "key": "referral_config_gb",
+      "kind": "int",
+      "group": "growth",
+      "default": 5,
+      "secret": false
+    },
+    {
+      "key": "referral_config_days",
+      "kind": "int",
+      "group": "growth",
+      "default": 30,
+      "secret": false
+    },
+    {
+      "key": "referral_config_panel_id",
+      "kind": "int",
+      "group": "growth",
+      "default": null,
+      "secret": false
+    },
+    {
+      "key": "welcome_coupon_percent",
+      "kind": "int",
+      "group": "growth",
+      "default": 0,
+      "secret": false
+    },
+    {
+      "key": "rebate_first_only",
+      "kind": "bool",
+      "group": "loyalty",
+      "default": false,
+      "secret": false
+    },
+    {
+      "key": "sale_gift_valid",
+      "kind": "int",
+      "group": "loyalty",
+      "default": 0,
+      "secret": false
+    },
+    {
+      "key": "start_gift_amount",
+      "kind": "int",
+      "group": "growth",
+      "default": 0,
+      "secret": false
+    },
+    {
+      "key": "start_gift_referred_only",
+      "kind": "bool",
+      "group": "growth",
+      "default": true,
+      "secret": false
+    },
+    {
+      "key": "club_unit",
+      "kind": "int",
+      "group": "growth",
+      "default": 0,
+      "secret": false
+    },
+    {
+      "key": "catalog_discount_draw_low",
+      "kind": "int",
+      "group": "growth",
+      "default": 0,
+      "secret": false
+    },
+    {
+      "key": "catalog_discount_draw_high",
+      "kind": "int",
+      "group": "growth",
+      "default": 0,
+      "secret": false
+    },
+    {
+      "key": "catalog_discount_draw_min_pct",
+      "kind": "int",
+      "group": "growth",
+      "default": 0,
+      "secret": false
+    },
+    {
+      "key": "catalog_discount_draw_max_pct",
+      "kind": "int",
+      "group": "growth",
+      "default": 0,
+      "secret": false
+    },
+    {
+      "key": "catalog_discount_draw_fixed_budget",
+      "kind": "int",
+      "group": "growth",
+      "default": 0,
+      "secret": false
+    },
+    {
+      "key": "catalog_discount_draw_percent_budget",
+      "kind": "int",
+      "group": "growth",
+      "default": 0,
+      "secret": false
+    },
+    {
+      "key": "catalog_discount_draw_minimum",
+      "kind": "int",
+      "group": "growth",
+      "default": 0,
+      "secret": false
+    },
+    {
+      "key": "catalog_discount_draw_plans",
+      "kind": "list",
+      "group": "growth",
+      "default": [],
+      "secret": false
+    },
+    {
+      "key": "catalog_discount_draw_quota",
+      "kind": "int",
+      "group": "growth",
+      "default": 0,
+      "secret": false
+    },
+    {
+      "key": "catalog_discount_draw_renew",
+      "kind": "bool",
+      "group": "growth",
+      "default": false,
+      "secret": false
+    },
+    {
+      "key": "catalog_discount_percent",
+      "kind": "int",
+      "group": "growth",
+      "default": 0,
+      "secret": false
+    },
+    {
+      "key": "catalog_discount_until",
+      "kind": "str",
+      "group": "growth",
+      "default": "",
+      "secret": false
+    },
+    {
+      "key": "catalog_discount_category_ids",
+      "kind": "list",
+      "group": "growth",
+      "default": [],
+      "secret": false
+    },
+    {
+      "key": "next_coupon_percent",
+      "kind": "int",
+      "group": "growth",
+      "default": 0,
+      "secret": false
+    },
+    {
+      "key": "club_tiers",
+      "kind": "bool",
+      "group": "growth",
+      "default": false,
+      "secret": false
+    },
+    {
+      "key": "rebate_purchase_percent",
+      "kind": "int",
+      "group": "loyalty",
+      "default": 0,
+      "secret": false
+    },
+    {
+      "key": "sale_gift_gb",
+      "kind": "int",
+      "group": "loyalty",
+      "default": 0,
+      "secret": false
+    },
+    {
+      "key": "loyalty_enabled",
+      "kind": "bool",
+      "group": "growth",
+      "default": false,
+      "secret": false
+    },
+    {
+      "key": "rebate_renew_percent",
+      "kind": "int",
+      "group": "loyalty",
+      "default": 0,
+      "secret": false
+    },
+    {
+      "key": "sale_gift_days",
+      "kind": "int",
+      "group": "loyalty",
+      "default": 0,
+      "secret": false
+    },
+    {
+      "key": "loyalty_tiers",
+      "kind": "list",
+      "group": "growth",
+      "default": [],
+      "secret": false
+    },
+    {
+      "key": "return_coupon_percent",
+      "kind": "int",
+      "group": "growth",
+      "default": 0,
+      "secret": false
+    },
+    {
+      "key": "rebate_extra_volume_percent",
+      "kind": "int",
+      "group": "loyalty",
+      "default": 0,
+      "secret": false
+    },
+    {
+      "key": "sale_gift_days_first",
+      "kind": "bool",
+      "group": "loyalty",
+      "default": false,
+      "secret": false
+    },
+    {
+      "key": "wheel_enabled",
+      "kind": "bool",
+      "group": "growth",
+      "default": false,
+      "secret": false
+    },
+    {
+      "key": "wheel_min_balance",
+      "kind": "int",
+      "group": "growth",
+      "default": 0,
+      "secret": false
+    },
+    {
+      "key": "wheel_service_panel",
+      "kind": "int",
+      "group": "growth",
+      "default": 0,
+      "secret": false
+    },
+    {
+      "key": "wheel_service_days",
+      "kind": "int",
+      "group": "growth",
+      "default": 30,
+      "secret": false
+    },
+    {
+      "key": "wheel_claim_hours",
+      "kind": "int",
+      "group": "growth",
+      "default": 0,
+      "secret": false
+    },
+    {
+      "key": "wheel_every_hours",
+      "kind": "int",
+      "group": "growth",
+      "default": 24,
+      "secret": false
+    },
+    {
+      "key": "wheel_buyers_only",
+      "kind": "bool",
+      "group": "growth",
+      "default": true,
+      "secret": false
+    },
+    {
+      "key": "wheel_style",
+      "kind": "str",
+      "group": "growth",
+      "default": "wheel",
+      "secret": false
+    },
+    {
+      "key": "wheel_games_enabled",
+      "kind": "bool",
+      "group": "growth",
+      "default": false,
+      "secret": false
+    },
+    {
+      "key": "wheel_games_prize",
+      "kind": "int",
+      "group": "growth",
+      "default": 0,
+      "secret": false
+    },
+    {
+      "key": "wheel_dice_prize",
+      "kind": "int",
+      "group": "growth",
+      "default": 10000,
+      "secret": false
+    },
+    {
+      "key": "wheel_prizes",
+      "kind": "list",
+      "group": "growth",
+      "default": [
+        {
+          "label": "5,000",
+          "kind": "wallet",
+          "value": 5000,
+          "weight": 30
+        },
+        {
+          "label": "10%",
+          "kind": "discount",
+          "value": 10,
+          "weight": 20
+        },
+        {
+          "label": "20,000",
+          "kind": "wallet",
+          "value": 20000,
+          "weight": 5
+        },
+        {
+          "label": "-",
+          "kind": "nothing",
+          "value": 0,
+          "weight": 45
+        }
+      ],
+      "secret": false
+    },
+    {
+      "key": "lottery_enabled",
+      "kind": "bool",
+      "group": "growth",
+      "default": false,
+      "secret": false
+    },
+    {
+      "key": "trust_channel_id",
+      "kind": "int",
+      "group": "growth",
+      "default": null,
+      "secret": false
+    },
+    {
+      "key": "wallet_topup_presets",
+      "kind": "list",
+      "group": "payments",
+      "default": [],
+      "secret": false
+    },
+    {
+      "key": "min_topup",
+      "kind": "int",
+      "group": "payments",
+      "default": 20000,
+      "secret": false
+    },
+    {
+      "key": "payment_method_rules",
+      "kind": "list",
+      "group": "payments",
+      "default": [],
+      "secret": false
+    },
+    {
+      "key": "max_topup",
+      "kind": "int",
+      "group": "payments",
+      "default": 50000000,
+      "secret": false
+    },
+    {
+      "key": "order_expire_minutes",
+      "kind": "int",
+      "group": "payments",
+      "default": 60,
+      "secret": false
+    },
+    {
+      "key": "payment_expire_minutes",
+      "kind": "int",
+      "group": "payments",
+      "default": 60,
+      "secret": false
+    },
+    {
+      "key": "card_enabled",
+      "kind": "bool",
+      "group": "payments",
+      "default": true,
+      "secret": false
+    },
+    {
+      "key": "card_accounts",
+      "kind": "list",
+      "group": "payments",
+      "default": [],
+      "secret": false
+    },
+    {
+      "key": "zarinpal_enabled",
+      "kind": "bool",
+      "group": "payments",
+      "default": false,
+      "secret": false
+    },
+    {
+      "key": "zarinpal_merchant",
+      "kind": "str",
+      "group": "payments",
+      "default": "",
+      "secret": true
+    },
+    {
+      "key": "zarinpal_sandbox",
+      "kind": "bool",
+      "group": "payments",
+      "default": false,
+      "secret": false
+    },
+    {
+      "key": "stars_enabled",
+      "kind": "bool",
+      "group": "payments",
+      "default": false,
+      "secret": false
+    },
+    {
+      "key": "stars_rate",
+      "kind": "int",
+      "group": "payments",
+      "default": 2000,
+      "secret": false
+    },
+    {
+      "key": "reviewed_receipt_cleanup",
+      "kind": "bool",
+      "group": "payments",
+      "default": false,
+      "secret": false
+    },
+    {
+      "key": "receipt_duplicate_block",
+      "kind": "bool",
+      "group": "payments",
+      "default": false,
+      "secret": false
+    },
+    {
+      "key": "card_auto_approve",
+      "kind": "bool",
+      "group": "payments",
+      "default": false,
+      "secret": false
+    },
+    {
+      "key": "card_auto_max_amount",
+      "kind": "int",
+      "group": "payments",
+      "default": 300000,
+      "secret": false
+    },
+    {
+      "key": "card_auto_min_history",
+      "kind": "int",
+      "group": "payments",
+      "default": 3,
+      "secret": false
+    },
+    {
+      "key": "card_auto_approve_after_minutes",
+      "kind": "int",
+      "group": "payments",
+      "default": 0,
+      "secret": false
+    },
+    {
+      "key": "card_pick",
+      "kind": "str",
+      "group": "payments",
+      "default": "all",
+      "secret": false
+    },
+    {
+      "key": "card_random_tail",
+      "kind": "bool",
+      "group": "payments",
+      "default": false,
+      "secret": false
+    },
+    {
+      "key": "card_sms_enabled",
+      "kind": "bool",
+      "group": "payments",
+      "default": false,
+      "secret": false
+    },
+    {
+      "key": "card_sms_secret",
+      "kind": "str",
+      "group": "payments",
+      "default": "",
+      "secret": true
+    },
+    {
+      "key": "card_verify_enabled",
+      "kind": "bool",
+      "group": "payments",
+      "default": false,
+      "secret": false
+    },
+    {
+      "key": "card_verify_min_amount",
+      "kind": "int",
+      "group": "payments",
+      "default": 0,
+      "secret": false
+    },
+    {
+      "key": "rebate_topup_percent",
+      "kind": "int",
+      "group": "loyalty",
+      "default": 0,
+      "secret": false
+    },
+    {
+      "key": "topup_bonus_rules",
+      "kind": "list",
+      "group": "payments",
+      "default": [],
+      "secret": false
+    },
+    {
+      "key": "wallet_transfer_enabled",
+      "kind": "bool",
+      "group": "payments",
+      "default": false,
+      "secret": false
+    },
+    {
+      "key": "wallet_transfer_min",
+      "kind": "int",
+      "group": "payments",
+      "default": 10000,
+      "secret": false
+    },
+    {
+      "key": "wallet_transfer_daily_max",
+      "kind": "int",
+      "group": "payments",
+      "default": 5000000,
+      "secret": false
+    },
+    {
+      "key": "nowpayments_enabled",
+      "kind": "bool",
+      "group": "payments",
+      "default": false,
+      "secret": false
+    },
+    {
+      "key": "nowpayments_api_key",
+      "kind": "str",
+      "group": "payments",
+      "default": "",
+      "secret": true
+    },
+    {
+      "key": "nowpayments_ipn_secret",
+      "kind": "str",
+      "group": "payments",
+      "default": "",
+      "secret": true
+    },
+    {
+      "key": "plisio_enabled",
+      "kind": "bool",
+      "group": "payments",
+      "default": false,
+      "secret": false
+    },
+    {
+      "key": "plisio_api_key",
+      "kind": "str",
+      "group": "payments",
+      "default": "",
+      "secret": true
+    },
+    {
+      "key": "gateway_vpn_off_reminder",
+      "kind": "bool",
+      "group": "payments",
+      "default": true,
+      "secret": false
+    },
+    {
+      "key": "reject_reasons",
+      "kind": "list",
+      "group": "payments",
+      "default": [],
+      "secret": false
+    },
+    {
+      "key": "business_enabled",
+      "kind": "bool",
+      "group": "business",
+      "default": false,
+      "secret": false
+    },
+    {
+      "key": "business_reply",
+      "kind": "str",
+      "group": "business",
+      "default": "",
+      "secret": false
+    },
+    {
+      "key": "business_reply_every_hours",
+      "kind": "int",
+      "group": "business",
+      "default": 12,
+      "secret": false
+    },
+    {
+      "key": "business_quiet_minutes",
+      "kind": "int",
+      "group": "business",
+      "default": 30,
+      "secret": false
+    },
+    {
+      "key": "business_rules",
+      "kind": "list",
+      "group": "business",
+      "default": [],
+      "secret": false
+    },
+    {
+      "key": "ticket_intake",
+      "kind": "bool",
+      "group": "tickets",
+      "default": true,
+      "secret": false
+    },
+    {
+      "key": "ticket_open_limit",
+      "kind": "int",
+      "group": "tickets",
+      "default": 3,
+      "secret": false
+    },
+    {
+      "key": "ticket_body_max",
+      "kind": "int",
+      "group": "tickets",
+      "default": 3500,
+      "secret": false
+    },
+    {
+      "key": "ticket_message_limit",
+      "kind": "int",
+      "group": "tickets",
+      "default": 0,
+      "secret": false
+    },
+    {
+      "key": "ticket_reopen_days",
+      "kind": "int",
+      "group": "tickets",
+      "default": 0,
+      "secret": false
+    },
+    {
+      "key": "ticket_window_minutes",
+      "kind": "int",
+      "group": "tickets",
+      "default": 10,
+      "secret": false
+    },
+    {
+      "key": "ticket_files_enabled",
+      "kind": "bool",
+      "group": "tickets",
+      "default": true,
+      "secret": false
+    },
+    {
+      "key": "ticket_file_mb",
+      "kind": "int",
+      "group": "tickets",
+      "default": 4,
+      "secret": false
+    },
+    {
+      "key": "ticket_auto_close_days",
+      "kind": "int",
+      "group": "tickets",
+      "default": 0,
+      "secret": false
+    },
+    {
+      "key": "ticket_reminder_minutes",
+      "kind": "int",
+      "group": "tickets",
+      "default": 0,
+      "secret": false
+    },
+    {
+      "key": "ticket_live_seconds",
+      "kind": "int",
+      "group": "tickets",
+      "default": 0,
+      "secret": false
+    },
+    {
+      "key": "ticket_live_silent",
+      "kind": "bool",
+      "group": "tickets",
+      "default": false,
+      "secret": false
+    },
+    {
+      "key": "ticket_single_alert",
+      "kind": "bool",
+      "group": "tickets",
+      "default": false,
+      "secret": false
+    },
+    {
+      "key": "ticket_miniapp_only",
+      "kind": "bool",
+      "group": "tickets",
+      "default": false,
+      "secret": false
+    },
+    {
+      "key": "support_faq",
+      "kind": "list",
+      "group": "tickets",
+      "default": [],
+      "secret": false
+    },
+    {
+      "key": "resale_markup_percent",
+      "kind": "int",
+      "group": "resale",
+      "default": 20,
+      "secret": false
+    },
+    {
+      "key": "resale_prices",
+      "kind": "dict",
+      "group": "resale",
+      "default": {},
+      "secret": false
+    },
+    {
+      "key": "resale_blocked",
+      "kind": "bool",
+      "group": "resale",
+      "default": false,
+      "secret": false
+    },
+    {
+      "key": "own_sales_paused",
+      "kind": "str",
+      "group": "own",
+      "default": "",
+      "secret": false
+    },
+    {
+      "key": "own_sales_hold",
+      "kind": "bool",
+      "group": "own",
+      "default": false,
+      "secret": false
+    },
+    {
+      "key": "own_bot",
+      "kind": "bool",
+      "group": "own",
+      "default": false,
+      "secret": false
+    },
+    {
+      "key": "child_bot_default_features",
+      "kind": "dict",
+      "group": "own",
+      "default": {},
+      "secret": false
+    },
+    {
+      "key": "child_bot_features",
+      "kind": "dict",
+      "group": "own",
+      "default": {},
+      "secret": false
+    },
+    {
+      "key": "own_bot_expires_at",
+      "kind": "str",
+      "group": "own",
+      "default": "",
+      "secret": false
+    },
+    {
+      "key": "own_bot_expiry_warned",
+      "kind": "str",
+      "group": "own",
+      "default": "",
+      "secret": false
+    },
+    {
+      "key": "resale_trial_fee",
+      "kind": "int",
+      "group": "resale",
+      "default": 2000,
+      "secret": false
+    },
+    {
+      "key": "miniapp_theme_choice",
+      "kind": "bool",
+      "group": "appearance",
+      "default": false,
+      "secret": false
+    },
+    {
+      "key": "miniapp_enabled",
+      "kind": "bool",
+      "group": "appearance",
+      "default": true,
+      "secret": false
+    },
+    {
+      "key": "miniapp_themes",
+      "kind": "dict",
+      "group": "appearance",
+      "default": {},
+      "secret": false
+    },
+    {
+      "key": "miniapp_accent",
+      "kind": "str",
+      "group": "appearance",
+      "default": "",
+      "secret": false
+    },
+    {
+      "key": "miniapp_allow_mode",
+      "kind": "bool",
+      "group": "appearance",
+      "default": true,
+      "secret": false
+    },
+    {
+      "key": "miniapp_allow_palette",
+      "kind": "bool",
+      "group": "appearance",
+      "default": false,
+      "secret": false
+    },
+    {
+      "key": "miniapp_logo",
+      "kind": "bool",
+      "group": "appearance",
+      "default": false,
+      "secret": false
+    },
+    {
+      "key": "miniapp_notice",
+      "kind": "str",
+      "group": "appearance",
+      "default": "",
+      "secret": false
+    },
+    {
+      "key": "miniapp_notice_expires_at",
+      "kind": "str",
+      "group": "appearance",
+      "default": "",
+      "secret": false
+    },
+    {
+      "key": "guest_buy_enabled",
+      "kind": "bool",
+      "group": "guest",
+      "default": false,
+      "secret": false
+    },
+    {
+      "key": "guest_plan_ids",
+      "kind": "list",
+      "group": "guest",
+      "default": [],
+      "secret": false
+    },
+    {
+      "key": "guest_accounts_enabled",
+      "kind": "bool",
+      "group": "guest",
+      "default": true,
+      "secret": false
+    },
+    {
+      "key": "zibal_sandbox",
+      "kind": "bool",
+      "group": "gateways",
+      "default": false,
+      "secret": false
+    },
+    {
+      "key": "zibal_enabled",
+      "kind": "bool",
+      "group": "gateways",
+      "default": false,
+      "secret": false
+    },
+    {
+      "key": "aqayepardakht_enabled",
+      "kind": "bool",
+      "group": "gateways",
+      "default": false,
+      "secret": false
+    },
+    {
+      "key": "zibal_merchant",
+      "kind": "str",
+      "group": "gateways",
+      "default": "",
+      "secret": true
+    },
+    {
+      "key": "aqayepardakht_pin",
+      "kind": "str",
+      "group": "gateways",
+      "default": "",
+      "secret": true
+    },
+    {
+      "key": "tetra98_enabled",
+      "kind": "bool",
+      "group": "gateways",
+      "default": false,
+      "secret": false
+    },
+    {
+      "key": "tetra98_api_key",
+      "kind": "str",
+      "group": "gateways",
+      "default": "",
+      "secret": true
+    },
+    {
+      "key": "variza_enabled",
+      "kind": "bool",
+      "group": "gateways",
+      "default": false,
+      "secret": false
+    },
+    {
+      "key": "variza_api_token",
+      "kind": "str",
+      "group": "gateways",
+      "default": "",
+      "secret": true
+    },
+    {
+      "key": "variza_webhook_secret",
+      "kind": "str",
+      "group": "gateways",
+      "default": "",
+      "secret": true
+    },
+    {
+      "key": "bbc_enabled",
+      "kind": "bool",
+      "group": "gateways",
+      "default": false,
+      "secret": false
+    },
+    {
+      "key": "bbc_api_key",
+      "kind": "str",
+      "group": "gateways",
+      "default": "",
+      "secret": true
+    },
+    {
+      "key": "cardpay_enabled",
+      "kind": "bool",
+      "group": "gateways",
+      "default": false,
+      "secret": false
+    },
+    {
+      "key": "cardpay_api_key",
+      "kind": "str",
+      "group": "gateways",
+      "default": "",
+      "secret": true
+    },
+    {
+      "key": "cardpay_url",
+      "kind": "str",
+      "group": "gateways",
+      "default": "",
+      "secret": false
+    },
+    {
+      "key": "cardpay_secret",
+      "kind": "str",
+      "group": "gateways",
+      "default": "",
+      "secret": true
+    },
+    {
+      "key": "cardpay_bank_card_id",
+      "kind": "str",
+      "group": "gateways",
+      "default": "",
+      "secret": false
+    },
+    {
+      "key": "abangateway_enabled",
+      "kind": "bool",
+      "group": "gateways",
+      "default": false,
+      "secret": false
+    },
+    {
+      "key": "abangateway_url",
+      "kind": "str",
+      "group": "gateways",
+      "default": "",
+      "secret": false
+    },
+    {
+      "key": "abangateway_api_key",
+      "kind": "str",
+      "group": "gateways",
+      "default": "",
+      "secret": true
+    },
+    {
+      "key": "abangateway_rial",
+      "kind": "bool",
+      "group": "gateways",
+      "default": true,
+      "secret": false
+    },
+    {
+      "key": "blupal_enabled",
+      "kind": "bool",
+      "group": "gateways",
+      "default": false,
+      "secret": false
+    },
+    {
+      "key": "blupal_api_key",
+      "kind": "str",
+      "group": "gateways",
+      "default": "",
+      "secret": true
+    },
+    {
+      "key": "tronado_enabled",
+      "kind": "bool",
+      "group": "gateways",
+      "default": false,
+      "secret": false
+    },
+    {
+      "key": "tronado_api_key",
+      "kind": "str",
+      "group": "gateways",
+      "default": "",
+      "secret": true
+    },
+    {
+      "key": "tronado_ipn_key",
+      "kind": "str",
+      "group": "gateways",
+      "default": "",
+      "secret": true
+    },
+    {
+      "key": "tronado_wallet",
+      "kind": "str",
+      "group": "gateways",
+      "default": "",
+      "secret": false
+    },
+    {
+      "key": "tronado_wage_percent",
+      "kind": "int",
+      "group": "gateways",
+      "default": 0,
+      "secret": false
+    },
+    {
+      "key": "cubepay_enabled",
+      "kind": "bool",
+      "group": "gateways",
+      "default": false,
+      "secret": false
+    },
+    {
+      "key": "cubepay_api_key",
+      "kind": "str",
+      "group": "gateways",
+      "default": "",
+      "secret": true
+    },
+    {
+      "key": "cubepay_fee_percent",
+      "kind": "int",
+      "group": "gateways",
+      "default": 0,
+      "secret": false
+    },
+    {
+      "key": "tonpay_enabled",
+      "kind": "bool",
+      "group": "gateways",
+      "default": false,
+      "secret": false
+    },
+    {
+      "key": "tonpay_api_key",
+      "kind": "str",
+      "group": "gateways",
+      "default": "",
+      "secret": true
+    },
+    {
+      "key": "tonpay_custom_enabled",
+      "kind": "bool",
+      "group": "gateways",
+      "default": false,
+      "secret": false
+    },
+    {
+      "key": "tonpay_custom_api_key",
+      "kind": "str",
+      "group": "gateways",
+      "default": "",
+      "secret": true
+    },
+    {
+      "key": "tonpay_custom_credential_epoch",
+      "kind": "str",
+      "group": "gateways",
+      "default": "",
+      "secret": false
+    },
+    {
+      "key": "tonpay_custom_policy_approved",
+      "kind": "bool",
+      "group": "gateways",
+      "default": false,
+      "secret": false
+    },
+    {
+      "key": "tonpay_custom_confirm_enabled",
+      "kind": "bool",
+      "group": "gateways",
+      "default": false,
+      "secret": false
+    },
+    {
+      "key": "tonpay_custom_receipt_wait",
+      "kind": "int",
+      "group": "gateways",
+      "default": 0,
+      "secret": false
+    },
+    {
+      "key": "tonpay_custom_card_cooldown",
+      "kind": "int",
+      "group": "gateways",
+      "default": 0,
+      "secret": false
+    },
+    {
+      "key": "tonpay_custom_review_window",
+      "kind": "int",
+      "group": "gateways",
+      "default": 0,
+      "secret": false
+    },
+    {
+      "key": "atlaspay_enabled",
+      "kind": "bool",
+      "group": "gateways",
+      "default": false,
+      "secret": false
+    },
+    {
+      "key": "atlaspay_api_key",
+      "kind": "str",
+      "group": "gateways",
+      "default": "",
+      "secret": true
+    },
+    {
+      "key": "crypto_enabled",
+      "kind": "bool",
+      "group": "crypto",
+      "default": false,
+      "secret": false
+    },
+    {
+      "key": "crypto_networks",
+      "kind": "list",
+      "group": "crypto",
+      "default": [
+        "usdt_trc20"
+      ],
+      "secret": false
+    },
+    {
+      "key": "tron_address",
+      "kind": "str",
+      "group": "crypto",
+      "default": "",
+      "secret": false
+    },
+    {
+      "key": "ton_address",
+      "kind": "str",
+      "group": "crypto",
+      "default": "",
+      "secret": false
+    },
+    {
+      "key": "trongrid_api_key",
+      "kind": "str",
+      "group": "crypto",
+      "default": "",
+      "secret": true
+    },
+    {
+      "key": "toncenter_api_key",
+      "kind": "str",
+      "group": "crypto",
+      "default": "",
+      "secret": true
+    },
+    {
+      "key": "fx_source",
+      "kind": "str",
+      "group": "crypto",
+      "default": "nobitex",
+      "secret": false
+    },
+    {
+      "key": "fx_api_url",
+      "kind": "str",
+      "group": "crypto",
+      "default": "",
+      "secret": false
+    },
+    {
+      "key": "fx_api_path",
+      "kind": "str",
+      "group": "crypto",
+      "default": "",
+      "secret": false
+    },
+    {
+      "key": "fx_api_divisor",
+      "kind": "int",
+      "group": "crypto",
+      "default": 1,
+      "secret": false
+    },
+    {
+      "key": "usdt_rate",
+      "kind": "int",
+      "group": "crypto",
+      "default": 0,
+      "secret": false
+    },
+    {
+      "key": "trx_rate",
+      "kind": "int",
+      "group": "crypto",
+      "default": 0,
+      "secret": false
+    },
+    {
+      "key": "ton_rate",
+      "kind": "int",
+      "group": "crypto",
+      "default": 0,
+      "secret": false
+    },
+    {
+      "key": "fx_markup_percent",
+      "kind": "int",
+      "group": "crypto",
+      "default": 0,
+      "secret": false
+    },
+    {
+      "key": "fx_ticker_enabled",
+      "kind": "bool",
+      "group": "crypto",
+      "default": false,
+      "secret": false
+    },
+    {
+      "key": "worker_update_concurrency",
+      "kind": "int",
+      "group": "general",
+      "default": 0,
+      "secret": false
+    },
+    {
+      "key": "auto_renew_lead_hours",
+      "kind": "int",
+      "group": "services",
+      "default": 1,
+      "secret": false
+    },
+    {
+      "key": "renew_resets_usage",
+      "kind": "bool",
+      "group": "services",
+      "default": true,
+      "secret": false
+    },
+    {
+      "key": "renew_mode",
+      "kind": "str",
+      "group": "services",
+      "default": "",
+      "secret": false
+    },
+    {
+      "key": "warn_remaining_percent",
+      "kind": "int",
+      "group": "services",
+      "default": 10,
+      "secret": false
+    },
+    {
+      "key": "warn_remaining_gb",
+      "kind": "int",
+      "group": "services",
+      "default": 0,
+      "secret": false
+    },
+    {
+      "key": "on_hold_remind_hours",
+      "kind": "int",
+      "group": "services",
+      "default": 24,
+      "secret": false
+    },
+    {
+      "key": "capacity_warn_percent",
+      "kind": "int",
+      "group": "services",
+      "default": 0,
+      "secret": false
+    },
+    {
+      "key": "alerts_quiet_start",
+      "kind": "int",
+      "group": "services",
+      "default": null,
+      "secret": false
+    },
+    {
+      "key": "first_use_nudge_hours",
+      "kind": "int",
+      "group": "services",
+      "default": 0,
+      "secret": false
+    },
+    {
+      "key": "alerts_quiet_end",
+      "kind": "int",
+      "group": "services",
+      "default": null,
+      "secret": false
+    },
+    {
+      "key": "warn_days",
+      "kind": "int",
+      "group": "services",
+      "default": 2,
+      "secret": false
+    },
+    {
+      "key": "warn_time_percent",
+      "kind": "int",
+      "group": "services",
+      "default": 0,
+      "secret": false
+    },
+    {
+      "key": "delete_expired_after_days",
+      "kind": "int",
+      "group": "services",
+      "default": 7,
+      "secret": false
+    },
+    {
+      "key": "test_cleanup_days",
+      "kind": "int",
+      "group": "services",
+      "default": 0,
+      "secret": false
+    },
+    {
+      "key": "usage_coefficient",
+      "kind": "float",
+      "group": "services",
+      "default": 1.0,
+      "secret": false
+    },
+    {
+      "key": "delete_warn_days",
+      "kind": "int",
+      "group": "services",
+      "default": 2,
+      "secret": false
+    },
+    {
+      "key": "usage_sync_minutes",
+      "kind": "int",
+      "group": "services",
+      "default": 10,
+      "secret": false
+    },
+    {
+      "key": "extras_enabled",
+      "kind": "bool",
+      "group": "services",
+      "default": true,
+      "secret": false
+    },
+    {
+      "key": "extra_packages",
+      "kind": "list",
+      "group": "services",
+      "default": [],
+      "secret": false
+    },
+    {
+      "key": "extra_gb_price",
+      "kind": "int",
+      "group": "services",
+      "default": 3000,
+      "secret": false
+    },
+    {
+      "key": "extra_day_price",
+      "kind": "int",
+      "group": "services",
+      "default": 2000,
+      "secret": false
+    },
+    {
+      "key": "extra_gb_min",
+      "kind": "int",
+      "group": "services",
+      "default": 0,
+      "secret": false
+    },
+    {
+      "key": "extra_gb_max",
+      "kind": "int",
+      "group": "services",
+      "default": 0,
+      "secret": false
+    },
+    {
+      "key": "extra_day_min",
+      "kind": "int",
+      "group": "services",
+      "default": 0,
+      "secret": false
+    },
+    {
+      "key": "extra_day_max",
+      "kind": "int",
+      "group": "services",
+      "default": 0,
+      "secret": false
+    },
+    {
+      "key": "upgrade_enabled",
+      "kind": "bool",
+      "group": "services",
+      "default": true,
+      "secret": false
+    },
+    {
+      "key": "short_first_hours",
+      "kind": "int",
+      "group": "services",
+      "default": 0,
+      "secret": false
+    },
+    {
+      "key": "short_last_hours",
+      "kind": "int",
+      "group": "services",
+      "default": 0,
+      "secret": false
+    },
+    {
+      "key": "pause_enabled",
+      "kind": "bool",
+      "group": "services",
+      "default": false,
+      "secret": false
+    },
+    {
+      "key": "pause_days",
+      "kind": "int",
+      "group": "services",
+      "default": 1,
+      "secret": false
+    },
+    {
+      "key": "pause_count",
+      "kind": "int",
+      "group": "services",
+      "default": 1,
+      "secret": false
+    },
+    {
+      "key": "pause_min_days",
+      "kind": "int",
+      "group": "services",
+      "default": 0,
+      "secret": false
+    },
+    {
+      "key": "pause_plans",
+      "kind": "list",
+      "group": "services",
+      "default": [],
+      "secret": false
+    },
+    {
+      "key": "emergency_enabled",
+      "kind": "bool",
+      "group": "services",
+      "default": false,
+      "secret": false
+    },
+    {
+      "key": "emergency_gb",
+      "kind": "int",
+      "group": "services",
+      "default": 1,
+      "secret": false
+    },
+    {
+      "key": "emergency_hours",
+      "kind": "int",
+      "group": "services",
+      "default": 24,
+      "secret": false
+    },
+    {
+      "key": "emergency_cooldown",
+      "kind": "int",
+      "group": "services",
+      "default": 30,
+      "secret": false
+    },
+    {
+      "key": "emergency_minimum",
+      "kind": "int",
+      "group": "services",
+      "default": 0,
+      "secret": false
+    },
+    {
+      "key": "emergency_daily",
+      "kind": "int",
+      "group": "services",
+      "default": 0,
+      "secret": false
+    },
+    {
+      "key": "emergency_plans",
+      "kind": "list",
+      "group": "services",
+      "default": [],
+      "secret": false
+    },
+    {
+      "key": "emergency_price",
+      "kind": "int",
+      "group": "services",
+      "default": 0,
+      "secret": false
+    },
+    {
+      "key": "emergency_auto",
+      "kind": "bool",
+      "group": "services",
+      "default": false,
+      "secret": false
+    },
+    {
+      "key": "emergency_review",
+      "kind": "bool",
+      "group": "services",
+      "default": false,
+      "secret": false
+    },
+    {
+      "key": "emergency_ttl",
+      "kind": "int",
+      "group": "services",
+      "default": 24,
+      "secret": false
+    },
+    {
+      "key": "emergency_on_limit",
+      "kind": "bool",
+      "group": "services",
+      "default": true,
+      "secret": false
+    },
+    {
+      "key": "emergency_on_expiry",
+      "kind": "bool",
+      "group": "services",
+      "default": true,
+      "secret": false
+    },
+    {
+      "key": "renew_queue_when_active",
+      "kind": "bool",
+      "group": "services",
+      "default": false,
+      "secret": false
+    },
+    {
+      "key": "ban_disables_services",
+      "kind": "bool",
+      "group": "services",
+      "default": true,
+      "secret": false
+    },
+    {
+      "key": "branded_sub_links",
+      "kind": "bool",
+      "group": "services",
+      "default": true,
+      "secret": false
+    },
+    {
+      "key": "app_links",
+      "kind": "list",
+      "group": "services",
+      "default": [],
+      "secret": false
+    },
+    {
+      "key": "move_enabled",
+      "kind": "bool",
+      "group": "services",
+      "default": true,
+      "secret": false
+    },
+    {
+      "key": "location_prefixes",
+      "kind": "str",
+      "group": "services",
+      "default": "",
+      "secret": false
+    },
+    {
+      "key": "location_show_prefix",
+      "kind": "bool",
+      "group": "services",
+      "default": true,
+      "secret": false
+    },
+    {
+      "key": "move_price",
+      "kind": "int",
+      "group": "services",
+      "default": 0,
+      "secret": false
+    },
+    {
+      "key": "self_delete_enabled",
+      "kind": "bool",
+      "group": "services",
+      "default": false,
+      "secret": false
+    },
+    {
+      "key": "self_delete_refund_percent",
+      "kind": "int",
+      "group": "services",
+      "default": 80,
+      "secret": false
+    },
+    {
+      "key": "self_delete_require_approval",
+      "kind": "bool",
+      "group": "services",
+      "default": false,
+      "secret": false
+    },
+    {
+      "key": "ip_notice_enabled",
+      "kind": "bool",
+      "group": "services",
+      "default": true,
+      "secret": false
+    },
+    {
+      "key": "max_active_services",
+      "kind": "int",
+      "group": "services",
+      "default": 0,
+      "secret": false
+    },
+    {
+      "key": "service_import_paths",
+      "kind": "str",
+      "group": "services",
+      "default": "",
+      "secret": false
+    },
+    {
+      "key": "service_import_owners",
+      "kind": "str",
+      "group": "services",
+      "default": "",
+      "secret": false
+    },
+    {
+      "key": "service_import_limit",
+      "kind": "int",
+      "group": "services",
+      "default": 0,
+      "secret": false
+    },
+    {
+      "key": "service_import_first",
+      "kind": "bool",
+      "group": "services",
+      "default": false,
+      "secret": false
+    },
+    {
+      "key": "service_import_enabled",
+      "kind": "bool",
+      "group": "services",
+      "default": false,
+      "secret": false
+    },
+    {
+      "key": "service_import_auto",
+      "kind": "bool",
+      "group": "services",
+      "default": true,
+      "secret": false
+    },
+    {
+      "key": "service_import_panel_ids",
+      "kind": "list",
+      "group": "services",
+      "default": [],
+      "secret": false
+    },
+    {
+      "key": "max_daily_purchases",
+      "kind": "int",
+      "group": "services",
+      "default": 0,
+      "secret": false
+    },
+    {
+      "key": "info_card_enabled",
+      "kind": "bool",
+      "group": "services",
+      "default": true,
+      "secret": false
+    },
+    {
+      "key": "info_card_theme",
+      "kind": "str",
+      "group": "services",
+      "default": "midnight",
+      "secret": false
+    },
+    {
+      "key": "info_card_qr",
+      "kind": "bool",
+      "group": "services",
+      "default": true,
+      "secret": false
+    },
+    {
+      "key": "qr_send_enabled",
+      "kind": "bool",
+      "group": "services",
+      "default": true,
+      "secret": false
+    },
+    {
+      "key": "qr_show_link",
+      "kind": "bool",
+      "group": "services",
+      "default": false,
+      "secret": false
+    },
+    {
+      "key": "qr_caption",
+      "kind": "str",
+      "group": "services",
+      "default": "",
+      "secret": false
+    },
+    {
+      "key": "qr_background_url",
+      "kind": "str",
+      "group": "services",
+      "default": "",
+      "secret": false
+    },
+    {
+      "key": "custom_buy_enabled",
+      "kind": "bool",
+      "group": "custom",
+      "default": false,
+      "secret": false
+    },
+    {
+      "key": "custom_panel_id",
+      "kind": "int",
+      "group": "custom",
+      "default": null,
+      "secret": false
+    },
+    {
+      "key": "custom_location_id",
+      "kind": "int",
+      "group": "custom",
+      "default": null,
+      "secret": false
+    },
+    {
+      "key": "custom_gb_price",
+      "kind": "int",
+      "group": "custom",
+      "default": 2500,
+      "secret": false
+    },
+    {
+      "key": "custom_day_price",
+      "kind": "int",
+      "group": "custom",
+      "default": 1500,
+      "secret": false
+    },
+    {
+      "key": "custom_base_price",
+      "kind": "int",
+      "group": "custom",
+      "default": 0,
+      "secret": false
+    },
+    {
+      "key": "custom_min_gb",
+      "kind": "int",
+      "group": "custom",
+      "default": 10,
+      "secret": false
+    },
+    {
+      "key": "custom_max_gb",
+      "kind": "int",
+      "group": "custom",
+      "default": 500,
+      "secret": false
+    },
+    {
+      "key": "custom_min_days",
+      "kind": "int",
+      "group": "custom",
+      "default": 7,
+      "secret": false
+    },
+    {
+      "key": "custom_max_days",
+      "kind": "int",
+      "group": "custom",
+      "default": 180,
+      "secret": false
+    },
+    {
+      "key": "menu_layout",
+      "kind": "list",
+      "group": "appearance",
+      "default": [],
+      "secret": false
+    },
+    {
+      "key": "button_styles",
+      "kind": "dict",
+      "group": "appearance",
+      "default": {},
+      "secret": false
+    },
+    {
+      "key": "button_looks",
+      "kind": "dict",
+      "group": "appearance",
+      "default": {},
+      "secret": false
+    },
+    {
+      "key": "premium_emoji_enabled",
+      "kind": "bool",
+      "group": "appearance",
+      "default": false,
+      "secret": false
+    },
+    {
+      "key": "premium_emojis",
+      "kind": "dict",
+      "group": "appearance",
+      "default": {},
+      "secret": false
+    },
+    {
+      "key": "start_media",
+      "kind": "dict",
+      "group": "appearance",
+      "default": {},
+      "secret": false
+    },
+    {
+      "key": "buy_banner_file_id",
+      "kind": "str",
+      "group": "appearance",
+      "default": "",
+      "secret": false
+    },
+    {
+      "key": "menu_persistent",
+      "kind": "bool",
+      "group": "appearance",
+      "default": false,
+      "secret": false
+    },
+    {
+      "key": "menu_restart_row",
+      "kind": "bool",
+      "group": "appearance",
+      "default": false,
+      "secret": false
+    },
+    {
+      "key": "menu_mode",
+      "kind": "str",
+      "group": "appearance",
+      "default": "reply",
+      "secret": false
+    },
+    {
+      "key": "start_reaction",
+      "kind": "str",
+      "group": "appearance",
+      "default": "",
+      "secret": false
+    },
+    {
+      "key": "start_decorations",
+      "kind": "bool",
+      "group": "appearance",
+      "default": true,
+      "secret": false
+    },
+    {
+      "key": "start_big_reaction",
+      "kind": "bool",
+      "group": "appearance",
+      "default": true,
+      "secret": false
+    },
+    {
+      "key": "start_media_enabled",
+      "kind": "bool",
+      "group": "appearance",
+      "default": true,
+      "secret": false
+    },
+    {
+      "key": "start_effect",
+      "kind": "str",
+      "group": "appearance",
+      "default": "",
+      "secret": false
+    },
+    {
+      "key": "keyboard_restart",
+      "kind": "bool",
+      "group": "appearance",
+      "default": false,
+      "secret": false
+    },
+    {
+      "key": "keyboard_persistent",
+      "kind": "bool",
+      "group": "appearance",
+      "default": false,
+      "secret": false
+    },
+    {
+      "key": "menu_cleanup",
+      "kind": "bool",
+      "group": "appearance",
+      "default": true,
+      "secret": false
+    },
+    {
+      "key": "connection_guides",
+      "kind": "list",
+      "group": "appearance",
+      "default": [],
+      "secret": false
+    },
+    {
+      "key": "help_items",
+      "kind": "list",
+      "group": "appearance",
+      "default": [],
+      "secret": false
+    },
+    {
+      "key": "download_apps",
+      "kind": "list",
+      "group": "appearance",
+      "default": [],
+      "secret": false
+    },
+    {
+      "key": "app_cache_chat_id",
+      "kind": "int",
+      "group": "appearance",
+      "default": null,
+      "secret": false
+    },
+    {
+      "key": "username_method",
+      "kind": "str",
+      "group": "services",
+      "default": "telegram_id",
+      "secret": false
+    },
+    {
+      "key": "username_prefix",
+      "kind": "str",
+      "group": "services",
+      "default": "",
+      "secret": false
+    },
+    {
+      "key": "username_suffix",
+      "kind": "str",
+      "group": "services",
+      "default": "",
+      "secret": false
+    },
+    {
+      "key": "custom_username_enabled",
+      "kind": "bool",
+      "group": "services",
+      "default": false,
+      "secret": false
+    },
+    {
+      "key": "buy_by_duration",
+      "kind": "bool",
+      "group": "services",
+      "default": false,
+      "secret": false
+    },
+    {
+      "key": "remnawave_loyalty_tags",
+      "kind": "bool",
+      "group": "services",
+      "default": false,
+      "secret": false
+    },
+    {
+      "key": "reseller_applications_enabled",
+      "kind": "bool",
+      "group": "resellers",
+      "default": true,
+      "secret": false
+    },
+    {
+      "key": "partner_program_enabled",
+      "kind": "bool",
+      "group": "resellers",
+      "default": true,
+      "secret": false
+    },
+    {
+      "key": "bulk_buy_enabled",
+      "kind": "bool",
+      "group": "resellers",
+      "default": true,
+      "secret": false
+    },
+    {
+      "key": "bulk_buy_max",
+      "kind": "int",
+      "group": "resellers",
+      "default": 20,
+      "secret": false
+    },
+    {
+      "key": "bulk_buy_resellers_only",
+      "kind": "bool",
+      "group": "resellers",
+      "default": true,
+      "secret": false
+    },
+    {
+      "key": "bulk_buy_tiers",
+      "kind": "list",
+      "group": "resellers",
+      "default": [],
+      "secret": false
+    },
+    {
+      "key": "credit_monthly",
+      "kind": "bool",
+      "group": "resellers",
+      "default": false,
+      "secret": false
+    },
+    {
+      "key": "credit_due_days",
+      "kind": "int",
+      "group": "resellers",
+      "default": 7,
+      "secret": false
+    },
+    {
+      "key": "reseller_web_access",
+      "kind": "bool",
+      "group": "resellers",
+      "default": true,
+      "secret": false
+    },
+    {
+      "key": "reseller_membership_price",
+      "kind": "int",
+      "group": "resellers",
+      "default": 0,
+      "secret": false
+    },
+    {
+      "key": "reseller_membership_group_id",
+      "kind": "int",
+      "group": "resellers",
+      "default": null,
+      "secret": false
+    },
+    {
+      "key": "reseller_membership_days",
+      "kind": "int",
+      "group": "resellers",
+      "default": 30,
+      "secret": false
+    },
+    {
+      "key": "reseller_bot_open",
+      "kind": "bool",
+      "group": "resellers",
+      "default": false,
+      "secret": false
+    },
+    {
+      "key": "reseller_terms_required",
+      "kind": "bool",
+      "group": "resellers",
+      "default": false,
+      "secret": false
+    },
+    {
+      "key": "reseller_terms_version",
+      "kind": "int",
+      "group": "resellers",
+      "default": 1,
+      "secret": false
+    },
+    {
+      "key": "panel_accounts_enabled",
+      "kind": "bool",
+      "group": "resellers",
+      "default": false,
+      "secret": false
+    },
+    {
+      "key": "panel_accounts_resellers_only",
+      "kind": "bool",
+      "group": "resellers",
+      "default": false,
+      "secret": false
+    },
+    {
+      "key": "panel_accounts_gb_min",
+      "kind": "int",
+      "group": "resellers",
+      "default": 1,
+      "secret": false
+    },
+    {
+      "key": "panel_accounts_gb_max",
+      "kind": "int",
+      "group": "resellers",
+      "default": 1000,
+      "secret": false
+    },
+    {
+      "key": "panel_accounts_days_min",
+      "kind": "int",
+      "group": "resellers",
+      "default": 1,
+      "secret": false
+    },
+    {
+      "key": "panel_accounts_days_max",
+      "kind": "int",
+      "group": "resellers",
+      "default": 365,
+      "secret": false
+    },
+    {
+      "key": "alerts_muted",
+      "kind": "list",
+      "group": "reports",
+      "default": [],
+      "secret": false
+    },
+    {
+      "key": "auto_replies",
+      "kind": "list",
+      "group": "general",
+      "default": [],
+      "secret": false
+    },
+    {
+      "key": "daily_report_hour",
+      "kind": "int",
+      "group": "reports",
+      "default": 23,
+      "secret": false
+    },
+    {
+      "key": "daily_report_enabled",
+      "kind": "bool",
+      "group": "reports",
+      "default": true,
+      "secret": false
+    },
+    {
+      "key": "reseller_daily_report",
+      "kind": "bool",
+      "group": "reports",
+      "default": false,
+      "secret": false
+    },
+    {
+      "key": "daily_report_sections",
+      "kind": "list",
+      "group": "reports",
+      "default": [
+        "summary",
+        "money",
+        "panels"
+      ],
+      "secret": false
+    },
+    {
+      "key": "log_retention_days",
+      "kind": "int",
+      "group": "reports",
+      "default": 30,
+      "secret": false
+    },
+    {
+      "key": "backup_auto_enabled",
+      "kind": "bool",
+      "group": "backups",
+      "default": true,
+      "secret": false
+    },
+    {
+      "key": "backup_every_hours",
+      "kind": "int",
+      "group": "backups",
+      "default": 24,
+      "secret": false
+    },
+    {
+      "key": "backup_hour",
+      "kind": "int",
+      "group": "backups",
+      "default": null,
+      "secret": false
+    },
+    {
+      "key": "backup_keep",
+      "kind": "int",
+      "group": "backups",
+      "default": null,
+      "secret": false
+    },
+    {
+      "key": "backup_send_telegram",
+      "kind": "bool",
+      "group": "backups",
+      "default": null,
+      "secret": false
+    },
+    {
+      "key": "backup_bot_token",
+      "kind": "str",
+      "group": "backups",
+      "default": "",
+      "secret": true
+    },
+    {
+      "key": "backup_chat_ids",
+      "kind": "list",
+      "group": "backups",
+      "default": [],
+      "secret": false
+    },
+    {
+      "key": "subscription_link_button",
+      "kind": "bool",
+      "group": "delivery",
+      "default": false,
+      "secret": false
+    },
+    {
+      "key": "auto_file_delivery_enabled",
+      "kind": "bool",
+      "group": "delivery",
+      "default": false,
+      "secret": false
+    },
+    {
+      "key": "config_file_custom_status",
+      "kind": "bool",
+      "group": "delivery",
+      "default": false,
+      "secret": false
+    },
+    {
+      "key": "limit_change_location_max",
+      "kind": "int",
+      "group": "delivery",
+      "default": 0,
+      "secret": false
+    },
+    {
+      "key": "debt_settlement_enabled",
+      "kind": "bool",
+      "group": "wallet",
+      "default": false,
+      "secret": false
+    },
+    {
+      "key": "symbolic_limit_enabled",
+      "kind": "bool",
+      "group": "delivery",
+      "default": false,
+      "secret": false
+    },
+    {
+      "key": "panel_test_policies",
+      "kind": "dict",
+      "group": "trial",
+      "default": {},
+      "secret": false
+    },
+    {
+      "key": "panel_fx_pricing",
+      "kind": "dict",
+      "group": "custom",
+      "default": {},
+      "secret": false
+    },
+    {
+      "key": "panel_custom_durations",
+      "kind": "dict",
+      "group": "custom",
+      "default": {},
+      "secret": false
+    },
+    {
+      "key": "rialit_enabled",
+      "kind": "bool",
+      "group": "gateways",
+      "default": false,
+      "secret": false
+    },
+    {
+      "key": "rialit_api_key",
+      "kind": "str",
+      "group": "gateways",
+      "default": "",
+      "secret": true
+    },
+    {
+      "key": "rialit_trusted_ips",
+      "kind": "list",
+      "group": "gateways",
+      "default": [],
+      "secret": false
+    },
+    {
+      "key": "rialit_trusted_proxies",
+      "kind": "list",
+      "group": "gateways",
+      "default": [],
+      "secret": false
+    },
+    {
+      "key": "tetraminator_enabled",
+      "kind": "bool",
+      "group": "gateways",
+      "default": false,
+      "secret": false
+    },
+    {
+      "key": "tetraminator_api_key",
+      "kind": "str",
+      "group": "gateways",
+      "default": "",
+      "secret": true
+    },
+    {
+      "key": "atlaspay_payment_mode",
+      "kind": "str",
+      "group": "gateways",
+      "default": "gateway",
+      "secret": false
+    },
+    {
+      "key": "atlaspay_webhook_secret",
+      "kind": "str",
+      "group": "gateways",
+      "default": "",
+      "secret": true
+    },
+    {
+      "key": "crypto_manual_hash_enabled",
+      "kind": "bool",
+      "group": "crypto",
+      "default": false,
+      "secret": false
+    },
+    {
+      "key": "crypto_amount_tolerance_pct",
+      "kind": "float",
+      "group": "crypto",
+      "default": 1.0,
+      "secret": false
+    },
+    {
+      "key": "crypto_overpay_tolerance_pct",
+      "kind": "float",
+      "group": "crypto",
+      "default": 5.0,
+      "secret": false
+    },
+    {
+      "key": "crypto_iranian_tolerance_pct",
+      "kind": "float",
+      "group": "crypto",
+      "default": 2.5,
+      "secret": false
+    },
+    {
+      "key": "crypto_iranian_threshold",
+      "kind": "int",
+      "group": "crypto",
+      "default": 0,
+      "secret": false
+    },
+    {
+      "key": "crypto_iranian_ttl_seconds",
+      "kind": "int",
+      "group": "crypto",
+      "default": 3600,
+      "secret": false
+    },
+    {
+      "key": "crypto_cashback_by_coin",
+      "kind": "dict",
+      "group": "crypto",
+      "default": {},
+      "secret": false
+    },
+    {
+      "key": "cashback_targets",
+      "kind": "list",
+      "group": "crypto",
+      "default": [],
+      "secret": false
+    },
+    {
+      "key": "card_verify_scope",
+      "kind": "str",
+      "group": "card",
+      "default": "all",
+      "secret": false
+    },
+    {
+      "key": "card_direct_username",
+      "kind": "str",
+      "group": "card",
+      "default": "",
+      "secret": false
+    },
+    {
+      "key": "card_pv_enabled",
+      "kind": "bool",
+      "group": "card",
+      "default": false,
+      "secret": false
+    },
+    {
+      "key": "card_unverified_expire_minutes",
+      "kind": "int",
+      "group": "card",
+      "default": 0,
+      "secret": false
+    },
+    {
+      "key": "card_sbv_enabled",
+      "kind": "bool",
+      "group": "card",
+      "default": false,
+      "secret": false
+    },
+    {
+      "key": "card_sbv_lifetime_minutes",
+      "kind": "int",
+      "group": "card",
+      "default": 15,
+      "secret": false
+    },
+    {
+      "key": "receipt_topic_reporting",
+      "kind": "bool",
+      "group": "reports",
+      "default": false,
+      "secret": false
+    },
+    {
+      "key": "rich_tables_enabled",
+      "kind": "bool",
+      "group": "reports",
+      "default": false,
+      "secret": false
+    },
+    {
+      "key": "rich_sections",
+      "kind": "list",
+      "group": "reports",
+      "default": [],
+      "secret": false
+    },
+    {
+      "key": "rich_buttons_enabled",
+      "kind": "bool",
+      "group": "reports",
+      "default": false,
+      "secret": false
+    },
+    {
+      "key": "forced_miniapp_mode",
+      "kind": "bool",
+      "group": "general",
+      "default": false,
+      "secret": false
+    },
+    {
+      "key": "auto_remove_reply_keyboard",
+      "kind": "bool",
+      "group": "general",
+      "default": false,
+      "secret": false
+    },
+    {
+      "key": "account_keyboard_layout",
+      "kind": "list",
+      "group": "general",
+      "default": [],
+      "secret": false
+    },
+    {
+      "key": "service_keyboard_colors",
+      "kind": "dict",
+      "group": "general",
+      "default": {},
+      "secret": false
+    },
+    {
+      "key": "miniapp_content_overrides",
+      "kind": "dict",
+      "group": "general",
+      "default": {},
+      "secret": false
+    },
+    {
+      "key": "miniapp_theme_icons",
+      "kind": "dict",
+      "group": "general",
+      "default": {},
+      "secret": false
+    },
+    {
+      "key": "antispam_enabled",
+      "kind": "bool",
+      "group": "general",
+      "default": false,
+      "secret": false
+    },
+    {
+      "key": "antispam_max_messages",
+      "kind": "int",
+      "group": "general",
+      "default": 8,
+      "secret": false
+    },
+    {
+      "key": "antispam_window_seconds",
+      "kind": "int",
+      "group": "general",
+      "default": 10,
+      "secret": false
+    },
+    {
+      "key": "antispam_mute_seconds",
+      "kind": "int",
+      "group": "general",
+      "default": 30,
+      "secret": false
+    },
+    {
+      "key": "proxy_telegram_enabled",
+      "kind": "bool",
+      "group": "general",
+      "default": false,
+      "secret": false
+    },
+    {
+      "key": "proxy_telegram_url",
+      "kind": "str",
+      "group": "general",
+      "default": "",
+      "secret": false
+    },
+    {
+      "key": "proxy_panel_enabled",
+      "kind": "bool",
+      "group": "sync",
+      "default": false,
+      "secret": false
+    },
+    {
+      "key": "proxy_panel_url",
+      "kind": "str",
+      "group": "sync",
+      "default": "",
+      "secret": false
+    },
+    {
+      "key": "auth_scope",
+      "kind": "str",
+      "group": "signup",
+      "default": "purchase",
+      "secret": false
+    },
+    {
+      "key": "verify_by_user_code",
+      "kind": "bool",
+      "group": "signup",
+      "default": false,
+      "secret": false
+    },
+    {
+      "key": "trust_channel_events",
+      "kind": "dict",
+      "group": "reports",
+      "default": {},
+      "secret": false
+    },
+    {
+      "key": "trust_channel_cta_label",
+      "kind": "str",
+      "group": "reports",
+      "default": "",
+      "secret": false
+    },
+    {
+      "key": "wheel_resellers_enabled",
+      "kind": "bool",
+      "group": "games",
+      "default": false,
+      "secret": false
+    },
+    {
+      "key": "lottery_resellers_enabled",
+      "kind": "bool",
+      "group": "games",
+      "default": false,
+      "secret": false
+    },
+    {
+      "key": "first_wheel_free",
+      "kind": "bool",
+      "group": "games",
+      "default": false,
+      "secret": false
+    },
+    {
+      "key": "score_system_enabled",
+      "kind": "bool",
+      "group": "loyalty",
+      "default": false,
+      "secret": false
+    },
+    {
+      "key": "referral_banner_text",
+      "kind": "str",
+      "group": "referral",
+      "default": "",
+      "secret": false
+    },
+    {
+      "key": "referral_menu_keyboard_mode",
+      "kind": "str",
+      "group": "referral",
+      "default": "inline",
+      "secret": false
+    },
+    {
+      "key": "show_reseller_badge",
+      "kind": "bool",
+      "group": "resellers",
+      "default": false,
+      "secret": false
+    },
+    {
+      "key": "manual_note_notify",
+      "kind": "bool",
+      "group": "notify",
+      "default": false,
+      "secret": false
+    }
+  ],
+  "alerts": [
+    "dm:cancellation_request",
+    "dm:card_verify",
+    "dm:lottery",
+    "dm:order_failed",
+    "dm:own_bot",
+    "dm:panel",
+    "dm:receipt",
+    "dm:reseller_application",
+    "dm:service_claim",
+    "group:backups",
+    "group:crons",
+    "group:errors",
+    "group:orders",
+    "group:other",
+    "group:panels",
+    "group:payments",
+    "group:receipts",
+    "group:referrals",
+    "group:reports",
+    "group:resellers",
+    "group:services",
+    "group:tickets",
+    "group:trials",
+    "group:users"
+  ],
+  "sections": [
+    "summary",
+    "money",
+    "panels"
+  ],
+  "providers": [
+    "abangateway",
+    "aqayepardakht",
+    "atlaspay",
+    "bbc",
+    "blupal",
+    "card",
+    "cardpay",
+    "cubepay",
+    "nowpayments",
+    "plisio",
+    "rialit",
+    "stars",
+    "tetra98",
+    "tetraminator",
+    "ton",
+    "tonpay",
+    "tronado",
+    "trx",
+    "usdt_ton",
+    "usdt_trc20",
+    "variza",
+    "zarinpal",
+    "zibal"
+  ],
+  "foxima": [
+    "subscription_link_button",
+    "auto_file_delivery_enabled",
+    "config_file_custom_status",
+    "limit_change_location_max",
+    "debt_settlement_enabled",
+    "symbolic_limit_enabled",
+    "panel_test_policies",
+    "panel_fx_pricing",
+    "panel_custom_durations",
+    "panel_extra_options",
+    "rialit_enabled",
+    "rialit_api_key",
+    "rialit_trusted_ips",
+    "rialit_trusted_proxies",
+    "tetraminator_enabled",
+    "tetraminator_api_key",
+    "atlaspay_payment_mode",
+    "atlaspay_webhook_secret",
+    "crypto_manual_hash_enabled",
+    "crypto_amount_tolerance_pct",
+    "crypto_overpay_tolerance_pct",
+    "crypto_iranian_tolerance_pct",
+    "crypto_iranian_threshold",
+    "crypto_iranian_ttl_seconds",
+    "crypto_cashback_by_coin",
+    "cashback_targets",
+    "card_verify_scope",
+    "card_direct_username",
+    "card_pv_enabled",
+    "card_unverified_expire_minutes",
+    "card_sbv_enabled",
+    "card_sbv_lifetime_minutes",
+    "receipt_topic_reporting",
+    "rich_tables_enabled",
+    "rich_sections",
+    "rich_buttons_enabled",
+    "forced_miniapp_mode",
+    "auto_remove_reply_keyboard",
+    "account_keyboard_layout",
+    "service_keyboard_colors",
+    "miniapp_content_overrides",
+    "miniapp_theme_icons",
+    "antispam_enabled",
+    "antispam_max_messages",
+    "antispam_window_seconds",
+    "antispam_mute_seconds",
+    "proxy_telegram_enabled",
+    "proxy_telegram_url",
+    "proxy_panel_enabled",
+    "proxy_panel_url",
+    "auth_scope",
+    "verify_by_user_code",
+    "trust_channel_events",
+    "trust_channel_cta_label",
+    "wheel_resellers_enabled",
+    "lottery_resellers_enabled",
+    "first_wheel_free",
+    "score_system_enabled",
+    "referral_banner_text",
+    "referral_menu_keyboard_mode",
+    "show_reseller_badge",
+    "manual_note_notify"
+  ],
+  "layout": [
+    [
+      {
+        "id": "pending_payments",
+        "style": "none"
+      },
+      {
+        "id": "crypto_review",
+        "style": "none"
+      }
+    ],
+    [
+      {
+        "id": "topup",
+        "style": "none"
+      },
+      {
+        "id": "transactions",
+        "style": "none"
+      }
+    ],
+    [
+      {
+        "id": "gift_code",
+        "style": "none"
+      },
+      {
+        "id": "wallet_transfer",
+        "style": "none"
+      }
+    ],
+    [
+      {
+        "id": "codes",
+        "style": "none"
+      },
+      {
+        "id": "orders",
+        "style": "none"
+      }
+    ],
+    [
+      {
+        "id": "tickets",
+        "style": "none"
+      }
+    ],
+    [
+      {
+        "id": "back",
+        "style": "none"
+      }
+    ]
+  ],
+  "metadata": {
+    "media_sections": [
+      "start",
+      "buy",
+      "renew",
+      "trial",
+      "services",
+      "wallet",
+      "support",
+      "tariffs",
+      "help",
+      "card"
+    ],
+    "trust_events": [
+      "new_sub",
+      "renewal",
+      "extra_gb",
+      "extra_days",
+      "wallet_topup"
+    ],
+    "account_buttons": {
+      "crypto_review": {
+        "label": "acct_crypto_review",
+        "condition": "crypto_enabled"
+      },
+      "tickets": {
+        "label": "btn_tickets",
+        "condition": "always"
+      },
+      "orders": {
+        "label": "btn_my_orders",
+        "condition": "always"
+      },
+      "codes": {
+        "label": "btn_my_codes",
+        "condition": "always"
+      },
+      "back": {
+        "label": "btn_back",
+        "condition": "always"
+      },
+      "pending_payments": {
+        "label": "fx_acct_pending_payments",
+        "condition": "has_pending_payments"
+      },
+      "topup": {
+        "label": "fx_acct_topup",
+        "condition": "always"
+      },
+      "wallet_transfer": {
+        "label": "fx_acct_wallet_transfer",
+        "condition": "wallet_transfer_enabled"
+      },
+      "gift_code": {
+        "label": "fx_acct_gift_code",
+        "condition": "always"
+      },
+      "transactions": {
+        "label": "fx_acct_transactions",
+        "condition": "always"
+      },
+      "referrals": {
+        "label": "fx_acct_referrals",
+        "condition": "referral_enabled"
+      },
+      "wheel": {
+        "label": "fx_acct_wheel",
+        "condition": "wheel_enabled"
+      },
+      "phone_verify": {
+        "label": "fx_acct_phone_verify",
+        "condition": "needs_phone"
+      }
+    },
+    "service_keyboard_screens": {
+      "common": [
+        "back",
+        "home",
+        "cancel",
+        "confirm"
+      ],
+      "service_detail": [
+        "sub_link",
+        "qr",
+        "renew",
+        "extra_gb",
+        "extra_days",
+        "move",
+        "revoke",
+        "note",
+        "dispute",
+        "delete"
+      ],
+      "gateways": [
+        "card",
+        "zarinpal",
+        "zibal",
+        "aqayepardakht",
+        "tetra98",
+        "variza",
+        "bbc",
+        "cardpay",
+        "abangateway",
+        "blupal",
+        "tronado",
+        "cubepay",
+        "atlaspay",
+        "tonpay",
+        "rialit",
+        "tetraminator",
+        "nowpayments",
+        "plisio",
+        "stars",
+        "crypto_manual"
+      ]
+    }
+  }
+}

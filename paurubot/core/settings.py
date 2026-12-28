@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from paurubot.core.shop_cache import ShopCache
 from paurubot.db.models import ShopSetting
+from paurubot.native import core as native
 from paurubot.security import secretbox
 
 
@@ -690,6 +691,19 @@ def _check(key: str, value: Any) -> None:
     """Values a type alone cannot rule out."""
     if value is None:
         return
+    # Calendars, theme and button registries retain their existing specialized validators.
+    if native is not None and key not in {
+        "catalog_discount_until",
+        "miniapp_notice_expires_at",
+        "miniapp_themes",
+        "button_looks",
+        "usage_coefficient",
+    }:
+        try:
+            native.setting_check(key, value)
+        except ValueError as exc:
+            raise SettingError(str(exc)) from exc
+        return
     if key.startswith("rebate_") and key.endswith("_percent") and not 0 <= value <= 100:
         raise SettingError(f"{key}_invalid")
     if key == "miniapp_themes":
@@ -1058,6 +1072,11 @@ async def get(session: AsyncSession, shop_id: int, key: str) -> Any:
 
 
 def coerce(key: str, value: Any) -> Any:
+    if native is not None:
+        try:
+            return native.setting_coerce(key, value)
+        except ValueError as exc:
+            raise SettingError(str(exc)) from exc
     spec = SPECS.get(key)
     if spec is None:
         raise SettingError(f"unknown setting {key}")

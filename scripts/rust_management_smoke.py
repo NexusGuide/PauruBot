@@ -72,7 +72,33 @@ async def seed(db):
         ]
     )
     await db.flush()
+    db.add(m.Shop(title="Child", parent_id=1, own_mode="partner_panels"))
+    await db.flush()
+    db.add_all(
+        [
+            m.ShopSetting(shop_id=1, key="languages", value=["en"]),
+            m.ShopSetting(shop_id=3, key="languages", value=["fa"]),
+            m.ShopSetting(shop_id=3, key="trial_enabled", value=True),
+            m.ShopSetting(shop_id=1, key="child_bot_default_features", value={"trials": False}),
+        ]
+    )
     db.add(m.CancellationRequest(shop_id=1, customer_id=1, service_id=1))
+    from paurubot.db.models import foxima as fx
+
+    db.add_all(
+        [
+            m.ShopSetting(shop_id=1, key="rialit_api_key", value={"enc": "secret_fixture"}),
+            m.ShopSetting(shop_id=1, key="ticket_body_max", value=5100),
+            m.ShopSetting(shop_id=1, key="account_keyboard_layout", value=[["back", "back", "invalid"]]),
+            fx.CardSmsDeposit(shop_id=1, fingerprint="test"),
+            fx.CardSmsDeposit(shop_id=2, fingerprint="other"),
+            fx.ServiceDispute(shop_id=1, service_id=1, customer_id=1, message="help"),
+            fx.ServiceDispute(shop_id=1, service_id=1, customer_id=1, message="old", status="closed"),
+            fx.TronadoDisputeEvent(shop_id=1, event_id="local", dispute_id="demo"),
+            fx.ClientTelemetryEvent(shop_id=1, action="hello"),
+            fx.PublicTrustQueue(shop_id=1, event_kind="new_sub", text="آ" * 300),
+        ]
+    )
     await db.commit()
 
 
@@ -88,14 +114,14 @@ def exercise(c):
     }
     expected.add(("GET", "search"))
     passed = set()
-    assert len(expected) >= 52
+    assert len(expected) >= 76
 
     def call(method, path, body=None, status=200):
         r = c.request(method, "/api/admin/" + path, json=body)
         assert r.status_code == status, (method, path, r.status_code, r.text[:200])
         if status == 200:
             route = re.sub(r"/(\d+|[a-f0-9]{24})(?=/|$)", "/{}", path.split("?")[0])
-            passed.add((method, route))
+            passed.add((method, route.replace("section-media/start", "section-media/{}")))
         return r.json()
 
     def create(path, **values):
@@ -207,8 +233,58 @@ def exercise(c):
     delete("broadcasts/1")
     assert call("POST", "broadcasts/clear") == {"deleted": 1}
     assert get("broadcasts")["total"] == 0
+    from paurubot.core.settings import SPECS
+
+    settings = get("settings")["groups"]
+    assert not ({"own", "backups"} & settings.keys())
+    visible = {v["key"]: v for group in settings.values() for v in group}
+    assert set(visible) == {k for k, s in SPECS.items() if s.group not in ("own", "backups")}
+    assert visible["rialit_api_key"]["value"] == {"set": True}
+    assert visible["ticket_body_max"]["value"] == 3500
+    assert "secret_fixture" not in json.dumps(settings)
+    fx = get("foxima/settings")
+    assert fx["values"]["rialit_api_key"] == "••••••••"
+    assert "secret_fixture" not in json.dumps(fx)
+    assert fx["values"]["account_keyboard_layout"] == [[dict(id="back", style="none")]]
+    assert get("foxima/trust-queue")["items"][0]["text"] == "آ" * 240
+    assert get("foxima/telemetry")["items"][0]["action"] == "hello"
+    assert get("foxima/tronado-disputes")["items"][0]["event_id"] == "local"
+    assert get("foxima/disputes")["items"][0]["operators"] == []
+    assert len(get("foxima/disputes?status=all")["items"]) == 2
+    assert len(get("foxima/card-deposits")["items"]) == 1
+    call("POST", "foxima/card-deposits/2/ignore", status=404)
+    assert call("POST", "foxima/card-deposits/1/ignore") == {"ok": True}
+    call("POST", "foxima/card-deposits/1/ignore", status=404)
+    assert get("foxima/card-deposits")["items"] == []
+    call("POST", "foxima/file-rules", {"panel_id": 999}, 404)
+    fid = create("foxima/file-rules", panel_id=1, extension=".txt")
+    assert get("foxima/file-rules")["items"][0]["extension"] == "txt"
+    assert delete(f"foxima/file-rules/{fid}") == {"deleted": fid}
+    shelf = create("foxima/shelves", name="A", source_panel_id=1)
+    call("POST", "foxima/shelves", {"name": "A"}, 409)
+    call("POST", "foxima/shelves/maps", {"shelf_id": shelf, "category_id": 1}, 404)
+    create("foxima/shelves/maps", shelf_id=shelf, category_name="A")
+    assert call(
+        "POST", f"foxima/shelves/{shelf}/items", {"payloads": ["sensitive_payload", " ", "test"]}
+    ) == {"added": 2}
+    stock = get("foxima/shelves")
+    assert stock["shelves"][0]["available"] == 2 and stock["maps"][0]["shelf_id"] == shelf
+    assert "sensitive_payload" not in json.dumps(stock)
+    for panel in [None, 1]:
+        oid = create("foxima/test-overrides", customer_id=1, panel_id=panel)
+        assert create("foxima/test-overrides", customer_id=1, panel_id=panel, blocked=True) == oid
+        assert get("foxima/test-overrides")["items"][0]["blocked"]
+        delete(f"foxima/test-overrides/{oid}")
+    call("PUT", "foxima/section-media/invalid", {"file_id": "x"}, 422)
+    put("foxima/section-media/start", file_id="abc")
+    put("foxima/section-media/start", file_id="xyz")
+    assert get("foxima/section-media")["items"]["start"]["file_id"] == "xyz"
+    delete("foxima/section-media/start")
+    card = create("foxima/card-rules", card_number="1234-5678", customer_id=1, rule_kind="block")
+    assert get("foxima/card-rules")["items"][0]["card_number"] == "12345678"
+    delete(f"foxima/card-rules/{card}")
     assert expected <= passed, expected - passed
-    print(f"{len(expected)} new native admin operations exercised successfully")
+    print(f"{len(expected)} native admin operations exercised successfully")
 
 
 def probe(env, cache, key, token):
@@ -220,12 +296,13 @@ def probe(env, cache, key, token):
             base_url="http://" + line.split()[-1], cookies={"pb_session": token}, trust_env=False
         ) as c:
 
-            def login(staff):
+            def login(staff, acting=None):
                 cache.set(
                     key,
                     json.dumps(
                         dict(
                             staff_id=staff,
+                            acting_shop_id=acting,
                             shop_id=1,
                             session_version=1,
                             ip="127.0.0.1",
@@ -238,6 +315,14 @@ def probe(env, cache, key, token):
 
             login(2)
             assert c.get("/api/admin/discounts").status_code == 403
+            assert c.get("/api/admin/foxima/settings").status_code == 403
+            login(1, 2)
+            assert c.get("/api/admin/settings").status_code == 403
+            login(1, 3)
+            groups = c.get("/api/admin/settings").json()["groups"]
+            child = {v["key"]: v["value"] for group in groups.values() for v in group}
+            assert child["languages"] == ["en"] and not child["trial_enabled"]
+            assert child["rialit_api_key"] == {"set": False}
             login(1)
             exercise(c)
     finally:

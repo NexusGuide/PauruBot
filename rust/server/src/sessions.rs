@@ -274,6 +274,8 @@ struct Feature {
     key: String,
     default: bool,
     stripped_permissions: Vec<String>,
+    #[serde(default)]
+    setting_off: serde_json::Map<String, Value>,
 }
 impl From<sqlx::Error> for Failure {
     fn from(_: sqlx::Error) -> Self {
@@ -337,6 +339,7 @@ async fn identity(app: &App, data: Session, action: Action<'_>) -> Result<Value,
     let mut result = json!({"id":data.staff_id,"shop_id":shop,"home_shop_id":data.shop_id,"acting_shop":acting,
  "username":staff.try_get::<Option<String>,_>("username")?,"display_name":staff.try_get::<Option<String>,_>("display_name")?,
  "role":role,"timezone":std::env::var("TIMEZONE").unwrap_or_else(|_|"Asia/Tehran".to_string()),"csrf_token":data.csrf});
+    let mut off = serde_json::Map::new();
     if let Some(parent_id) = parent {
         let settings=sqlx::query_as::<_,(String,Value)>("SELECT key,value FROM shop_settings WHERE (shop_id=$1 AND key='child_bot_default_features') OR (shop_id=$2 AND key='child_bot_features')")
  .bind(parent_id).bind(shop).fetch_all(&mut *tx).await?;
@@ -363,6 +366,9 @@ async fn identity(app: &App, data: Session, action: Action<'_>) -> Result<Value,
                         .or_else(|| get("child_bot_default_features"))
                         .unwrap_or(spec.default)
                 };
+            if !enabled && matches!(action, Action::ManageShop(_)) {
+                off.extend(spec.setting_off.clone());
+            }
             if !enabled && shop == data.shop_id {
                 grants.retain(|permission| {
                     !spec.stripped_permissions.iter().any(|p| p == permission)
@@ -405,6 +411,7 @@ async fn identity(app: &App, data: Session, action: Action<'_>) -> Result<Value,
                 data.staff_id,
                 forced_locked,
                 grants.contains(&"orders.read"),
+                &off,
             )
             .await?;
         tx.commit().await?;

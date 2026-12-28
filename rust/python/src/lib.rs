@@ -208,6 +208,8 @@ fn payment_review(
 }
 #[pymodule]
 fn _pauru(m: &Bound<'_, PyModule>) -> PyResult<()> {
+    m.add_function(wrap_pyfunction!(setting_check, m)?)?;
+    m.add_function(wrap_pyfunction!(setting_coerce, m)?)?;
     m.add_function(wrap_pyfunction!(amount_due, m)?)?;
     m.add_function(wrap_pyfunction!(stars_for, m)?)?;
     m.add_function(wrap_pyfunction!(bonus_for, m)?)?;
@@ -315,4 +317,76 @@ fn valid_staff(
     expected_version: i64,
 ) -> bool {
     pauru_core::access::valid_staff(active, shop, version, expected_shop, expected_version)
+}
+
+use pauru_core::settings;
+use pyo3::types::{PyBool, PyDict, PyInt, PyList, PyString};
+
+#[pyfunction]
+fn setting_coerce(key: &str, v: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
+    let spec = settings::spec(key)
+        .ok_or_else(|| PyValueError::new_err(format!("unknown setting {key}")))?;
+    let py = v.py();
+    if v.is_none() {
+        return Ok(py.None());
+    }
+    let error = |msg: &str| PyValueError::new_err(format!("{key} expects {msg}"));
+    match spec.kind.as_str() {
+        "bool" => settings::boolean(&v.str()?.to_string())
+            .map(|b| PyBool::new(py, b).to_owned().into_any().unbind())
+            .ok_or_else(|| error("true/false")),
+        "int" => {
+            if v.is_instance_of::<PyBool>() {
+                return Err(error("a number"));
+            }
+            if v.is_instance_of::<PyString>()
+                && matches!(
+                    v.str()?.to_string().trim().to_ascii_lowercase().as_str(),
+                    "" | "none" | "null"
+                )
+            {
+                return Ok(py.None());
+            }
+            py.get_type::<PyInt>()
+                .call1((v,))
+                .map(Bound::unbind)
+                .map_err(|_| error("a number"))
+        }
+        "list" if !v.is_instance_of::<PyList>() => Err(error("a list")),
+        "dict" if !v.is_instance_of::<PyDict>() => Err(error("an object")),
+        "list" | "dict" => Ok(v.clone().unbind()),
+        _ => Ok(v.str()?.into_any().unbind()),
+    }
+}
+
+#[pyfunction]
+fn setting_check(key: &str, v: &Bound<'_, PyAny>) -> PyResult<()> {
+    if v.is_none() {
+        return Ok(());
+    }
+    let check = if v.is_instance_of::<PyBool>() {
+        Ok(())
+    } else if v.is_instance_of::<PyInt>() {
+        let n = v.extract::<i128>().unwrap_or_else(|_| {
+            if v.lt(0).unwrap_or(false) {
+                i128::MIN
+            } else {
+                i128::MAX
+            }
+        });
+        settings::validate_number(key, n)
+    } else if v.is_instance_of::<PyString>() {
+        settings::validate_text(key, &v.str()?.to_string())
+    } else if v.is_instance_of::<PyList>() || v.is_instance_of::<PyDict>() {
+        let raw = v
+            .py()
+            .import("json")?
+            .getattr("dumps")?
+            .call1((v,))?
+            .extract::<String>()?;
+        settings::validate_collection(key, &raw)
+    } else {
+        Ok(())
+    };
+    check.map_err(PyValueError::new_err)
 }

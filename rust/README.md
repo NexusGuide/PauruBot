@@ -125,3 +125,11 @@ Set PAURU_RUST_MANAGEMENT_WRITES=1 with ENVIRONMENT=test or development in an is
 - Save and remove broadcast button sets. Pause, resume, cancel or remove broadcasts and clear finished history. Resume increments the run counter and queues work without moving a future schedule forward. Delivery remains in the Python worker.
 
 The standard Rust checks run scripts/rust_management_smoke.py with a dedicated PostgreSQL schema built from the Python ORM, a short-lived Redis session and no running worker. The script checks route coverage against the registration list, queue effects, audit entries, access restrictions, invalid inputs and foreign-shop isolation. The existing migration suite is still required for schema upgrades.
+
+## Shop settings and inventory
+
+The development extension uses a generated catalog for type coercion and native validation of shop settings. Run `PYTHONPATH=. python scripts/rust_settings.py --write` after changing the Python specs, provider registry, alert keys or Foxima UI metadata. The standard Rust checks compare the catalog and run the Python and Rust implementations against identical inputs. Date parsing, theme and button registries, usage coefficient validation, cross-field payment checks, credential encryption and settings persistence remain in Python.
+
+The development listener provides grouped settings and the Foxima settings view. Both mask credentials and respect child feature restrictions. It also reads file rules, inventory summaries and mappings, trial overrides, section media, card rules, telemetry, pending deposits, service disputes, Tronado events and the trust queue. Inventory reads omit individual connection payloads.
+
+With the same management write flag, authorized staff can manage file and card rules, register shelves, add stock and mappings, manage trial overrides and section media, and ignore pending deposits. Every successful write and its audit entry commit together. Send JSON integers and booleans. Empty media identifiers, blank shelf names, card numbers with fewer than four digits and foreign shop references are rejected. The request size limit is 64 KiB even for bulk stock. Ignoring an already processed deposit returns 404. These routes never approve payments or contact a panel.
