@@ -102,3 +102,9 @@ Run `PYTHONPATH=. python scripts/rust_routes.py --list` in the project test envi
 ## Service and account reports
 
 The dev listener supports the read-only admin lists for services, trial users, account plans and sold panel accounts. Service search accepts literal text, subscription links and long tokens. It selects a healthy shop link domain or falls back to PUBLIC_URL. Resellers with services.read see their own and direct child services only. Trial conversion totals use all trial customers even when the displayed rows are filtered. The account reports require resellers.manage and return the auto-renew flag without the stored rule or credentials. Panel refresh, renewal, account changes and provisioning still use Python.
+
+## Service details and optional edits
+
+The service detail route returns stored state and the Telegram renewal link when the service and panel permit renewal. Live panel refresh remains in Python. A native request with refresh=true returns HTTP 409 with panel_refresh_requires_python after checking visibility.
+
+For isolated development only, set ENVIRONMENT to development or test and PAURU_RUST_SERVICE_WRITES=1 to register PUT routes for service notes, service cleanup holds and sold account notes. Writes require an authorized session and CSRF header. The update, audit trail and response readback use the same PostgreSQL transaction. Changing a hold resets the prior cleanup warning. Extending an expired or permanent hold returns HTTP 409.

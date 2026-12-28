@@ -1,4 +1,5 @@
-//! Read-only service directory and free trial conversions.
+//! Service directory, optional staff edits and free trial conversions.
+mod edits;
 use super::{
     App,
     sessions::{self, Action, Failure},
@@ -7,7 +8,7 @@ use super::{
 };
 use axum::{
     Router,
-    extract::{Query, State, rejection::QueryRejection},
+    extract::{Path, Query, State, rejection::QueryRejection},
     http::HeaderMap,
     response::Response,
     routing::get,
@@ -15,9 +16,19 @@ use axum::{
 use serde_json::{Value, json};
 use sqlx::PgConnection;
 pub fn routes() -> Router<App> {
-    Router::new()
+    let router = Router::new()
         .route("/api/admin/services", get(list))
         .route("/api/admin/trial-users", get(trials))
+        .route("/api/admin/services/{service_id}", get(detail));
+    if matches!(
+        std::env::var("ENVIRONMENT").as_deref(),
+        Ok("test" | "development")
+    ) && std::env::var("PAURU_RUST_SERVICE_WRITES").as_deref() == Ok("1")
+    {
+        router.merge(edits::routes())
+    } else {
+        router
+    }
 }
 #[derive(serde::Deserialize)]
 pub struct Filters {
@@ -39,6 +50,8 @@ pub struct Trials {
 #[derive(Clone, Copy)]
 pub enum Request<'a> {
     List(&'a Filters),
+    Detail(i64, bool),
+    Edit(edits::Edit<'a>),
     Trials(&'a Trials),
 }
 async fn list(
@@ -62,9 +75,13 @@ async fn trials(
     sessions::response(&app, &headers, Action::Services(Request::Trials(&f))).await
 }
 impl Request<'_> {
+    pub fn writes(self) -> bool {
+        matches!(self, Self::Edit(_))
+    }
     pub fn permission(self) -> &'static str {
         match self {
-            Self::List(_) => "services.read",
+            Self::List(_) | Self::Detail(..) => "services.read",
+            Self::Edit(e) => e.permission(),
             Self::Trials(_) => "customers.read",
         }
     }
@@ -73,8 +90,17 @@ impl Request<'_> {
         db: &mut PgConnection,
         shop: i64,
         profile: Option<i64>,
+        staff: i64,
     ) -> Result<Value, Failure> {
         match self {
+            Self::Detail(id, refresh) => {
+                let data = load(db, shop, profile, id).await?;
+                if refresh {
+                    return Err(Failure::Conflict("panel_refresh_requires_python"));
+                }
+                Ok(data)
+            }
+            Self::Edit(e) => e.apply(db, shop, profile, staff).await,
             Self::List(f) => f.fetch(db, shop, profile).await,
             Self::Trials(_) if profile.is_some() => Err(Failure::Forbidden),
             Self::Trials(f) => {
@@ -184,9 +210,8 @@ impl Filters {
             return Err(Failure::BadSort);
         }
         let dir = if sort.starts_with('-') { "DESC" } else { "ASC" };
-        let sql = include_str!("services.sql")
-            .replace("{sort}", &format!("s.{col} {dir} NULLS LAST,s.id DESC"))
-            .replace("{customer}", LABEL);
+        let sql = projection(include_str!("services.sql"))
+            .replace("{sort}", &format!("s.{col} {dir} NULLS LAST,s.id DESC"));
         let q = raw.trim();
         let key = token(q);
         let pattern = if key.is_none() {
@@ -225,4 +250,55 @@ fn link_tokens() {
     assert_eq!(token("https://shop.example/?u=/abc_12345678"), None);
     assert!(token(&"a".repeat(33)).is_some());
     assert!(token(&"a".repeat(201)).is_none());
+}
+
+fn projection(query: &str) -> String {
+    query
+        .replace("{scope}", include_str!("service_scope.sql"))
+        .replace("{fields}", include_str!("service_fields.sql"))
+        .replace("{customer}", LABEL)
+}
+#[derive(serde::Deserialize)]
+struct Refresh {
+    refresh: Option<String>,
+}
+async fn detail(
+    State(app): State<App>,
+    headers: HeaderMap,
+    Path(id): Path<i64>,
+    query: Result<Query<Refresh>, QueryRejection>,
+) -> Response {
+    let Ok(Query(f)) = query else {
+        return sessions::invalid(&headers, &["refresh"]);
+    };
+    let refresh = match f.refresh.as_deref().map(str::to_ascii_lowercase).as_deref() {
+        None | Some("false" | "0" | "off" | "no" | "n" | "f") => false,
+        Some("true" | "1" | "on" | "yes" | "y" | "t") => true,
+        _ => return sessions::invalid(&headers, &["refresh"]),
+    };
+    sessions::response(
+        &app,
+        &headers,
+        Action::Services(Request::Detail(id, refresh)),
+    )
+    .await
+}
+async fn load(
+    db: &mut PgConnection,
+    shop: i64,
+    profile: Option<i64>,
+    id: i64,
+) -> Result<Value, Failure> {
+    let sql = projection(include_str!("service_detail.sql"));
+    let base = std::env::var("PUBLIC_URL").unwrap_or_default();
+    let (mut service, link) = sqlx::query_as::<_, (Value, Option<String>)>(&sql)
+        .bind(shop)
+        .bind(profile)
+        .bind(id)
+        .bind(base.trim_end_matches('/'))
+        .fetch_optional(db)
+        .await?
+        .ok_or(Failure::NotFound)?;
+    timestamps::row(&mut service);
+    Ok(json!({"service":service,"renew_link":link}))
 }

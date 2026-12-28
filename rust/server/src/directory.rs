@@ -230,6 +230,7 @@ impl Accounts {
             .bind(super::search::number(q))
             .bind(limit)
             .bind(offset)
+            .bind(None::<i64>)
             .fetch_one(db)
             .await?;
         Ok(super::timestamps::normalize(json!({"items":items})))

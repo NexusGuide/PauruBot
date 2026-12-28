@@ -1,10 +1,4 @@
-WITH profile AS (
-    SELECT id,customer_id FROM reseller_profiles WHERE shop_id=$1 AND id=$2::bigint
-      AND is_active AND (expires_at IS NULL OR expires_at>now())
-), scope AS (
-    SELECT customer_id FROM profile
-    UNION ALL SELECT r.customer_id FROM reseller_profiles r JOIN profile p ON p.id=r.parent_id WHERE r.shop_id=$1
-), filtered AS NOT MATERIALIZED (
+{scope}, filtered AS NOT MATERIALIZED (
     SELECT * FROM services s WHERE s.shop_id=$1
       AND ($2 IS NULL OR s.customer_id IN (SELECT customer_id FROM scope))
       AND CASE WHEN $3::text IS NULL THEN s.status<>'deleted' ELSE s.status=$3 END
@@ -23,9 +17,7 @@ WITH profile AS (
            OR subscription_url LIKE '%/'||replace($9,'_','!_')||'/' ESCAPE '!'
            OR subscription_url LIKE '%/'||replace($9,'_','!_')||'?%' ESCAPE '!')
 ), page AS (
-    SELECT s.id,s.customer_id,s.panel_id,s.plan_id,s.panel_username,s.label,s.status,s.is_trial,
-           s.data_limit,s.used_bytes,s.expire_at,s.subscription_url,s.disabled_reason,s.staff_note,
-           s.synced_at,s.created_at,s.keep_until,s.cleanup_exempt,s.cleanup_warned_at,s.sub_token
+    SELECT {fields}
     FROM filtered s ORDER BY {sort} LIMIT $10 OFFSET $11
 ), base AS (
     SELECT coalesce((SELECT 'https://'||host FROM shop_domains

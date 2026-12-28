@@ -47,7 +47,9 @@ pub(crate) enum Action<'a> {
 }
 impl Action<'_> {
     fn writes(self) -> bool {
-        matches!(self, Self::Change(_)) || matches!(self,Self::Inbox(request) if request.writes())
+        matches!(self, Self::Services(request) if request.writes())
+            || matches!(self, Self::Change(_))
+            || matches!(self,Self::Inbox(request) if request.writes())
     }
 }
 pub(crate) enum Failure {
@@ -200,7 +202,7 @@ pub async fn sessions(State(app): State<App>, headers: HeaderMap) -> Response {
 pub async fn me(State(app): State<App>, headers: HeaderMap) -> Response {
     response(&app, &headers, Action::Profile).await
 }
-fn request_id(headers: &HeaderMap) -> Option<&str> {
+pub(super) fn request_id(headers: &HeaderMap) -> Option<&str> {
     headers.get("x-request-id")?.to_str().ok()
 }
 pub(crate) fn invalid(headers: &HeaderMap, fields: &[&str]) -> Response {
@@ -397,7 +399,7 @@ async fn identity(app: &App, data: Session, action: Action<'_>) -> Result<Value,
         } else {
             None
         };
-        let payload = request.fetch(&mut tx, shop, profile).await?;
+        let payload = request.fetch(&mut tx, shop, profile, data.staff_id).await?;
         tx.commit().await?;
         return Ok(payload);
     }

@@ -131,6 +131,14 @@ def sessions(client: httpx.Client, url: str, staff: int, writes: bool) -> None:
         assert service["panel"] == "local" and service["customer"] == "علی · #12"
         assert service["branded_url"] == "https://example.org/s/test_token_1234"
         assert "sub_token" not in service
+        assert admin("services/1").json() == {"service": service, "renew_link": None}
+        assert admin("services/2?refresh=0").json()["renew_link"] == "https://t.me/demo?start=renew_2"
+        assert admin("services/1?refresh=true").json()["error"] == "panel_refresh_requires_python"
+        assert admin("services/1?refresh=invalid").status_code == 422
+        assert admin("services/3").status_code == 404
+        assert admin("services/4", 10).json()["renew_link"] is None
+        assert admin("services/5", 10).status_code == 404
+        assert admin("services/6", 10).status_code == 404
         one_service = {"items": [service], "total": 1}
         assert admin("services?q=https://example.org/s/test_token_1234").json() == one_service
         assert admin("services?q=https://panel.example/s/panel_token_123").json() == one_service
@@ -206,7 +214,10 @@ def sessions(client: httpx.Client, url: str, staff: int, writes: bool) -> None:
             secured = {**headers, "x-csrf-token": "private"}
             item = {"type": "ticket", "id": 2}
             assert client.post(dismiss_url, headers=headers, json=item).status_code == 403
-            assert client.post(dismiss_url, headers=secured, json={"type": "unknown", "id": 2}).status_code == 422
+            assert (
+                client.post(dismiss_url, headers=secured, json={"type": "unknown", "id": 2}).status_code
+                == 422
+            )
             for _ in range(2):
                 assert client.post(dismiss_url, headers=secured, json=item).json() == {"ok": True}
             assert set(inbox()) == set(pending) - {"ticket"}
@@ -338,6 +349,46 @@ def sessions(client: httpx.Client, url: str, staff: int, writes: bool) -> None:
             assert admin("jobs?status=running", 1).json()["total"] == 1
         else:
             assert change("1/cancel").status_code == 404
+        note = "/api/admin/services/1/note"
+        keep = "/api/admin/services/1/keep"
+        account_note = "/api/admin/panel-accounts/1/note"
+        if writes:
+            assert client.put(note, headers=headers, json={}).status_code == 403
+            assert (
+                client.put(note, headers={**secured, "origin": "https://other.invalid"}, json={}).status_code
+                == 403
+            )
+            assert client.put(note, headers=secured, json={"note": "آ" * 256}).status_code == 422
+            assert (
+                client.put(note, headers=secured, json={"note": "  تست  "}).json()["service"]["staff_note"]
+                == "تست"
+            )
+            assert client.put(note, headers=secured, json={"note": "rollback"}).status_code == 503
+            assert admin("services/1").json()["service"]["staff_note"] == "تست"
+            assert (
+                client.put(note, headers=secured, json={"note": " "}).json()["service"]["staff_note"] is None
+            )
+            assert client.put(note.replace("/1/", "/3/"), headers=secured, json={}).status_code == 404
+            denied = {**secured, "cookie": "pb_session=" + tokens[10]}
+            assert client.put(note, headers=denied, json={}).status_code == 403
+            assert client.put(keep, headers=secured, json={"days": 1, "forever": True}).status_code == 422
+            assert client.put(keep, headers=secured, json={"extend": True}).status_code == 422
+            extended = client.put(keep, headers=secured, json={"days": 2, "extend": True}).json()["service"]
+            assert extended["keep_until"] > service["keep_until"] and not extended["cleanup_exempt"]
+            held = client.put(keep, headers=secured, json={"forever": True}).json()["service"]
+            assert held["cleanup_exempt"] and held["keep_until"] is None
+            conflict = client.put(keep, headers=secured, json={"days": 2, "extend": True})
+            assert conflict.status_code == 409 and conflict.json()["error"] == "keep_not_temporary"
+            assert not client.put(keep, headers=secured, json={}).json()["service"]["cleanup_exempt"]
+            assert admin("audit?entity=service").json()["total"] == 5
+            assert client.put(account_note, headers=denied, json={}).status_code == 403
+            assert client.put(account_note.replace("/1/", "/2/"), headers=secured, json={}).status_code == 404
+            item = client.put(account_note, headers=secured, json={"note": " a "}).json()["item"]
+            assert item == {**accounts[0], "note": "a"}
+            assert admin("audit?entity=panel_account").json()["total"] == 1
+        else:
+            for endpoint in (note, keep, account_note):
+                assert client.put(endpoint, headers=headers, json={}).status_code == 404
         logout = "/api/auth/logout"
         assert client.post(logout, headers=headers).status_code == 403
         assert client.post(logout, headers={**headers, "x-csrf-token": "invalid"}).status_code == 403
@@ -370,6 +421,7 @@ def probe(root: Path, db: str, redis: str, expected: int, staff: int = 0, writes
         LOGIN_LOCK_SECONDS="30",
         SESSION_TTL_SECONDS="120",
         PAURU_RUST_INBOX_WRITES="1" if writes else "0",
+        PAURU_RUST_SERVICE_WRITES="1" if writes else "0",
         PAURU_RUST_JOB_WRITES="1" if writes else "0",
         DATABASE_URL=db,
         REDIS_URL=redis,
@@ -410,10 +462,15 @@ def probe(root: Path, db: str, redis: str, expected: int, staff: int = 0, writes
                     assert client.post("/api/auth/exit-shop", headers=secured).json()["shop_id"] == 1
                     assert client.get("/api/admin/dashboard").json()["revenue_today"] == 100
                     assert client.delete("/api/auth/sessions/others").status_code == 403
-                    assert client.delete("/api/auth/sessions/others", headers=secured).json() == {"revoked": 0}
+                    assert client.delete("/api/auth/sessions/others", headers=secured).json() == {
+                        "revoked": 0
+                    }
                     assert client.post("/api/auth/logout", headers={"x-csrf-token": csrf}).status_code == 200
                     assert client.get("/api/auth/me").status_code == 401
-                    assert client.post(login, json={**credentials, "password": "wrong"}, timeout=25).status_code == 401
+                    assert (
+                        client.post(login, json={**credentials, "password": "wrong"}, timeout=25).status_code
+                        == 401
+                    )
                     locked = client.post(login, json=credentials)
                     assert locked.status_code == 429 and int(locked.headers["retry-after"]) > 0
                 assert client.get("/").headers["location"] == "/admin/"
@@ -574,6 +631,13 @@ async def main() -> None:
                 INSERT INTO shops VALUES (1,NULL,NULL,'Main',NULL),(2,1,'partner_panels','Child',NULL);
                 CREATE TABLE audit_log(id bigserial,shop_id bigint,actor_type text,actor_id bigint,action text,entity text,entity_id bigint,before json,after json CHECK ((after->>'queue') IS DISTINCT FROM 'rollback'),ip text,created_at timestamptz);
                 INSERT INTO audit_log VALUES (1,1,'staff',42,'shop.edit','shop',1,NULL,'{}',NULL,now()),(2,1,'system',42,'job.done','=cell',1,NULL,NULL,NULL,now()),(3,2,'staff',42,'shop.edit','shop',2,NULL,NULL,NULL,now());
+                ALTER TABLE audit_log ADD COLUMN correlation_id text,
+                    ADD CHECK ((after->>'staff_note') IS DISTINCT FROM 'rollback');
+                ALTER TABLE services ADD COLUMN updated_at timestamptz;
+                ALTER TABLE panel_accounts ADD COLUMN updated_at timestamptz;
+                ALTER TABLE panels ADD COLUMN national_mode bool DEFAULT false, ADD COLUMN options json;
+                UPDATE shops SET bot_username='@demo' WHERE id=1;
+                UPDATE services SET is_trial=false,panel_id=1 WHERE id=2;
                 ALTER SEQUENCE audit_log_id_seq RESTART WITH 10;
                 CREATE TABLE jobs(id bigint,shop_id bigint,queue text,kind text,status text,attempts int,max_attempts int,run_at timestamptz,last_error text,created_at timestamptz,finished_at timestamptz,payload json,claim_token text,lease_until timestamptz,updated_at timestamptz);
                 INSERT INTO jobs(id,shop_id,status,created_at) VALUES (1,1,'queued',now()),(2,1,'dead',now()),(3,2,'running',now());
