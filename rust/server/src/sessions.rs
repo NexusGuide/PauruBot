@@ -30,6 +30,7 @@ struct Session {
 pub(crate) enum Action<'a> {
     Readiness,
     Builds,
+    Customers(&'a super::customers::Filters),
     Commerce(super::commerce::Report<'a>),
     Inbox(super::inbox::Request),
     Dashboard(super::dashboard::Window, bool),
@@ -152,6 +153,7 @@ async fn read(app: &App, headers: &HeaderMap, action: Action<'_>) -> Result<Valu
         Action::Profile
             | Action::Readiness
             | Action::Builds
+            | Action::Customers(_)
             | Action::Commerce(_)
             | Action::Inbox(_)
             | Action::Dashboard(..)
@@ -377,6 +379,16 @@ async fn identity(app: &App, data: Session, action: Action<'_>) -> Result<Value,
         }
         tx.commit().await?;
         return Ok(Value::Null);
+    }
+    if let Action::Customers(filters) = action {
+        if data.acting_shop_id.is_some_and(|target| target != shop)
+            || !grants.contains(&"customers.read")
+        {
+            return Err(Failure::Forbidden);
+        }
+        let payload = filters.fetch(&mut tx, shop, role == "reseller").await?;
+        tx.commit().await?;
+        return Ok(payload);
     }
     if let Action::Commerce(report) = action {
         if data.acting_shop_id.is_some_and(|target| target != shop)

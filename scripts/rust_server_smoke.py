@@ -112,6 +112,21 @@ def sessions(client: httpx.Client, url: str, staff: int, writes: bool) -> None:
                 assert report["range_series"][0]["revenue"] == 100
                 assert report["previous_revenue"] == 25
         assert admin("dashboard", 1).json()["revenue_today"] == 999
+        customers = admin("customers?sort=id&limit=2").json()
+        assert customers["total"] == 3 and [c["id"] for c in customers["items"]] == [11, 12]
+        assert admin("customers?offset=9").json() == {"items": [], "total": 3}
+        assert admin("customers?q=other").json()["total"] == 0
+        assert admin("customers?q=%25").json()["total"] == 0
+        assert admin("customers?q=@OWNER").json()["total"] == 1
+        assert admin("customers?q=۱۲").json()["items"][0]["balance"] == 80
+        assert admin("customers?tag=vip&risk=high&banned=1").json()["items"][0]["active_services"] == 2
+        ending = admin("customers?segment=ending").json()
+        assert ending["total"] == 1 and ending["items"][0]["active_accounts"] == 1
+        assert ending["items"][0]["next_expiry"] is not None
+        assert admin("customers?segment=active").json()["total"] == 2
+        assert admin("customers?segment=invalid").status_code == 422
+        assert admin("customers?sort=phone").status_code == 422
+        assert admin("customers", 10).status_code == 403
         for path_name in ("orders", "payments"):
             assert admin(path_name + "?limit=0").status_code == 422
             assert admin(path_name + "?sort=wrong").json()["error"] == "bad_sort"
@@ -451,6 +466,14 @@ async def main() -> None:
                 CREATE TABLE panel_accounts(id bigint,shop_id bigint,customer_id bigint,username text,panel_id bigint,plan_id bigint);
                 INSERT INTO account_plans VALUES (1,1,'Account',1);
                 INSERT INTO panel_accounts VALUES (1,1,14,'demo',1,1),(2,2,13,'foreign',2,NULL);
+                ALTER TABLE services ADD COLUMN expire_at timestamptz;
+                ALTER TABLE panel_accounts ADD COLUMN expire_at timestamptz DEFAULT now(), ADD COLUMN status text DEFAULT 'active';
+                ALTER TABLE customers ADD COLUMN phone text, ADD COLUMN locale text, ADD COLUMN is_banned bool DEFAULT false,
+                    ADD COLUMN ban_reason text, ADD COLUMN tags json, ADD COLUMN note text, ADD COLUMN color text,
+                    ADD COLUMN risk text, ADD COLUMN card_trust text, ADD COLUMN hidden_panel_ids json,
+                    ADD COLUMN last_seen_at timestamptz, ADD COLUMN blocked_bot_at timestamptz,
+                    ADD COLUMN referrer_id bigint, ADD COLUMN is_test boolean;
+                UPDATE customers SET tags='["vip"]',risk='high',is_banned=true WHERE id=12;
                 ALTER TABLE orders ADD COLUMN kind text DEFAULT 'purchase',ADD COLUMN params json DEFAULT '{}',
                   ADD COLUMN service_id bigint,ADD COLUMN base_price bigint,ADD COLUMN reseller_discount bigint,
                   ADD COLUMN code_discount bigint,ADD COLUMN source text,ADD COLUMN created_at timestamptz DEFAULT now(),

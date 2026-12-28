@@ -15,6 +15,9 @@ pub(crate) fn row(record: &mut Value) {
         "last_customer_at",
         "last_staff_at",
         "last_login_at",
+        "last_seen_at",
+        "blocked_bot_at",
+        "next_expiry",
         "run_at",
         "finished_at",
     ] {

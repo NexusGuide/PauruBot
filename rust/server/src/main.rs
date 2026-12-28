@@ -5,6 +5,7 @@ mod builds;
 mod catalog;
 mod commerce;
 mod correlation;
+mod customers;
 mod dashboard;
 mod directory;
 mod domains;
@@ -191,6 +192,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .merge(mutations)
         .merge(inbox::routes())
         .merge(commerce::routes())
+        .merge(customers::routes())
         .merge(sessions::login::routes())
         .merge(tickets::routes())
         .merge(catalog::routes())
