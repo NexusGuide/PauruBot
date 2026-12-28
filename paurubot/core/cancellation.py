@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from contextlib import suppress
 from datetime import UTC, datetime
 from typing import Any
 
@@ -24,6 +25,7 @@ from paurubot.db.models import (
 )
 from paurubot.ledger.accounts import system_account, wallet_account
 from paurubot.ledger.posting import transfer
+from paurubot.native import core as native
 from paurubot.worker import queue
 
 
@@ -71,6 +73,22 @@ async def last_payment(session: AsyncSession, service: Service) -> Order | None:
 
 def unused_share(service: Service, days: int) -> float:
     """What's left of the period and of the data, whichever is smaller (0..1)."""
+    if native is not None:
+        with suppress(OverflowError):
+            timed = days > 0 and service.expire_at is not None
+            remaining = (
+                (service.expire_at - datetime.now(UTC)).total_seconds()
+                if timed and service.expire_at is not None
+                else 0.0
+            )
+            return float(
+                native.flow_unused(
+                    remaining,
+                    days if timed else 0,
+                    int(service.data_limit or 0),
+                    int(service.used_bytes) if service.data_limit else 0,
+                )
+            )
     shares: list[float] = []
     if days > 0 and service.expire_at is not None:
         seconds = (service.expire_at - datetime.now(UTC)).total_seconds()

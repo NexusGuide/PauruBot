@@ -16,6 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from paurubot.db.base import utcnow
 from paurubot.db.models import Order, Plan, Shop, StockItem
+from paurubot.native import core as native
 from paurubot.security import secretbox
 
 PURPOSE = "stock"
@@ -30,6 +31,8 @@ class StockError(Exception):
 
 def split(text: str) -> list[str]:
     """Blocks separated by a blank line; without blank lines, one item per line."""
+    if native is not None:
+        return list(native.flow_stock(text))
     clean = text.replace("\r\n", "\n").strip()
     if not clean:
         return []

@@ -25,6 +25,7 @@ from typing import Any
 
 from paurubot.db.base import utcnow
 from paurubot.db.models import Order, OrderKind
+from paurubot.native import core as native
 
 ATTEMPTED, ABSENT, CONFIRMED = "attempted", "absent", "confirmed"
 STATES = (ATTEMPTED, ABSENT, CONFIRMED)
@@ -43,11 +44,16 @@ def record(order: Order) -> dict[str, Any]:
 
 def state(order: Order) -> str | None:
     value = record(order).get("state")
+    if native is not None:
+        result: str | None = native.flow_create_state(value if isinstance(value, str) else "")
+        return result
     return str(value) if value in STATES else None
 
 
 def refundable(order: Order) -> bool:
     """Whether refunding cannot give away an account the panel may hold."""
+    if native is not None:
+        return bool(native.flow_create_refund(str(order.kind), state(order) or ""))
     return order.kind not in KINDS or state(order) != ATTEMPTED
 
 
@@ -73,6 +79,10 @@ def _save(order: Order, data: dict[str, Any], entry: str | None = None) -> None:
 def attempt(order: Order, panel_id: int, username: str) -> None:
     """Record, before the create call, that the panel may hold the account from now on."""
     data = record(order)
+    if native is not None:
+        native.flow_attempt(data, panel_id, username, utcnow().isoformat())
+        _save(order, data)
+        return
     data.update(
         state=ATTEMPTED,
         panel_id=panel_id,
@@ -86,6 +96,11 @@ def attempt(order: Order, panel_id: int, username: str) -> None:
 
 def confirm(order: Order) -> None:
     data = record(order)
+    if native is not None:
+        if data:
+            native.flow_confirm(data, utcnow().isoformat())
+            _save(order, data)
+        return
     if data:
         data.update(state=CONFIRMED, parked=False)
         _save(order, data, "account confirmed")
@@ -93,24 +108,40 @@ def confirm(order: Order) -> None:
 
 def absent(order: Order) -> None:
     data = record(order)
+    if native is not None:
+        native.flow_absent(data, utcnow().isoformat())
+        _save(order, data)
+        return
     data.update(state=ABSENT, parked=False)
     _save(order, data, "account not found on the panel")
 
 
 def park(order: Order, reason: str) -> None:
     data = record(order)
+    if native is not None:
+        native.flow_create_park(data, reason, utcnow().isoformat())
+        _save(order, data)
+        return
     data.update(parked=True, parked_reason=reason[:200], parked_at=utcnow().isoformat())
     _save(order, data, "parked")
 
 
 def unpark(order: Order) -> None:
     data = record(order)
+    if native is not None:
+        native.flow_unpark(data)
+        _save(order, data)
+        return
     data["parked"] = False
     _save(order, data)
 
 
 def note_check(order: Order, outcome: str) -> int:
     data = record(order)
+    if native is not None:
+        updated = native.flow_check(data, outcome, utcnow().isoformat())
+        _save(order, data)
+        return int(updated)
     checks = int(data.get("checks") or 0) + 1
     data.update(checks=checks, last_check=outcome[:200], last_check_at=utcnow().isoformat())
     _save(order, data)
@@ -119,6 +150,10 @@ def note_check(order: Order, outcome: str) -> int:
 
 def note_resume(order: Order) -> int:
     data = record(order)
+    if native is not None:
+        updated = native.flow_resume(data, utcnow().isoformat())
+        _save(order, data)
+        return int(updated)
     resumes = int(data.get("resumes") or 0) + 1
     data["resumes"] = resumes
     _save(order, data, "found on the panel; provisioning resumed")

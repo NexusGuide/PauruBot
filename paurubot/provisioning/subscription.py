@@ -15,6 +15,7 @@ from urllib.parse import quote
 
 from paurubot.config import get_settings
 from paurubot.db.models import Service
+from paurubot.native import core as native
 
 TOKEN_RE = re.compile(r"^[A-Za-z0-9_-]{16,48}$")
 
@@ -48,6 +49,18 @@ def client_app(user_agent: str | None) -> str | None:
 
 def client_seen(service: Service, app: str | None, at: datetime) -> bool:
     """Record a fetch by `app` at `at` on the service, when newer and worth a write. True if so."""
+    if native is not None:
+        if app is None:
+            return False
+        age = (
+            (at - service.sub_fetched_at) // timedelta(microseconds=1)
+            if service.sub_fetched_at is not None
+            else None
+        )
+        if not native.flow_seen(service.sub_client == app, age):
+            return False
+        service.sub_client, service.sub_fetched_at = app, at
+        return True
     if app is None or (service.sub_fetched_at is not None and at <= service.sub_fetched_at):
         return False
     if (

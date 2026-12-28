@@ -11,6 +11,7 @@ to the first panel that allows them and still has room, so a busy panel hands ov
 
 from __future__ import annotations
 
+from contextlib import suppress
 from datetime import timedelta
 from typing import Any
 
@@ -22,6 +23,7 @@ from sqlalchemy.orm import selectinload
 from paurubot.core import settings as shop_settings
 from paurubot.db.base import utcnow
 from paurubot.db.models import Customer, Order, OrderKind, OrderStatus, Panel, Shop, TrialGrant
+from paurubot.native import core as native
 from paurubot.worker import queue
 
 # Stable namespaced key; hashing to bigint also supports the full bigint Shop.id range.
@@ -162,6 +164,26 @@ def panel_trial_limits(rules: dict[str, Any], panel: Panel) -> dict[str, int]:
     the shop trial.
     """
     options = panel.options or {}
+    if native is not None:
+        with suppress(OverflowError):
+            panel_values = tuple(
+                _positive_int(options.get(k)) for k in ("trial_days", "trial_hours", "trial_gb", "trial_mb")
+            )
+            duration = any(panel_values[:2])
+            volume = any(panel_values[2:])
+            defaults = (
+                0 if duration else int(rules.get("trial_days") or 1),
+                0 if duration else int(rules.get("trial_hours") or 0),
+                0 if volume else int(rules.get("trial_gb") or 1),
+                0 if volume else int(rules.get("trial_mb") or 0),
+            )
+            return dict(
+                zip(
+                    ("days", "hours", "gb", "mb"),
+                    native.flow_trial_limits(panel_values, defaults),
+                    strict=True,
+                )
+            )
     days = _positive_int(options.get("trial_days"))
     hours = _positive_int(options.get("trial_hours"))
     if not days and not hours:
@@ -178,6 +200,9 @@ def panel_trial_limits(rules: dict[str, Any], panel: Panel) -> dict[str, int]:
 def panel_quota(panel: Panel) -> int:
     """Trials this panel may give in any 24 hours; 0 is no cap of its own (F-20)."""
     value = (panel.options or {}).get(PANEL_QUOTA)
+    if native is not None:
+        with suppress(OverflowError):
+            return int(native.flow_quota(value if type(value) is int else 0))
     return value if type(value) is int and value > 0 else 0
 
 

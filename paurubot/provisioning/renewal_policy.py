@@ -309,6 +309,15 @@ def reset_untracked(target: dict[str, Any], params: dict[str, Any]) -> bool:
     New targets store protocol=1 atomically with the target BEFORE any panel call. A legacy
     absence is not permission to reset, auto-complete or refund; staff must resolve it.
     """
+    if native is not None:
+        return bool(
+            native.flow_untracked(
+                bool(target.get("reset")),
+                bool(params.get("reset_done")),
+                bool(params.get("reset_attempted")),
+                params.get("reset_protocol") == 1,
+            )
+        )
     return bool(
         target.get("reset")
         and not params.get("reset_done")
@@ -319,6 +328,8 @@ def reset_untracked(target: dict[str, Any], params: dict[str, Any]) -> bool:
 
 def reset_pending(params: dict[str, Any]) -> bool:
     """A reset was reserved durably, but its response was never recorded."""
+    if native is not None:
+        return bool(native.flow_pending(bool(params.get("reset_attempted")), bool(params.get("reset_done"))))
     return bool(params.get("reset_attempted") and not params.get("reset_done"))
 
 
@@ -354,6 +365,13 @@ def untouched(target: dict[str, Any]) -> dict[str, Any] | None:
 
 def should_verify(panel_options: dict[str, Any] | None, driver: object) -> bool:
     """Verification is on unless the panel (option) or its driver opts out."""
+    if native is not None:
+        disabled = (panel_options or {}).get("verify_renewals") is False
+        return bool(
+            native.flow_verify_enabled(
+                disabled, not disabled and bool(getattr(driver, "verify_changes", True))
+            )
+        )
     if (panel_options or {}).get("verify_renewals") is False:
         return False
     return bool(getattr(driver, "verify_changes", True))

@@ -157,3 +157,9 @@ The development extension also handles pricing floors, commission and markup ari
 With a matching extension and `PAURU_RUST_CORE=1`, Python calls the Rust operations module for renewal and top-up decisions, reseller usage charges, bulk tiers, referral rewards, ticket rules, broadcast scheduling, membership checks and input formatting. Python still loads database objects, performs side effects and runs the workers. Leave the flag unset to use the original implementation. Rebuild the extension before enabling it after an update.
 
 Run `PYTHONPATH=. python scripts/rust_operations.py` after building the extension. The script compares both paths at the Python call sites with a fixed clock, including real aiogram status enums, and checks that every exported `op_` function returned at least once. This test runs offline and does not measure throughput or end-to-end Telegram delivery.
+
+## Fulfillment on dev
+
+The development extension handles creation and renewal state changes on detached order records. Python still commits transactions and calls providers. Record updates keep the latest 20 history entries. The attempt time and event time use a single clock reading in the Rust path. An unanswered create request remains in the attempted state and does not authorize a refund.
+
+Run `PYTHONPATH=. python scripts/rust_fulfillment.py` against the matching extension to compare state transitions, refusal paths, repeated reconciliation, access rules, payment amounts, prices, trial limits and delivery decisions. The test uses a fixed clock and synthetic records. Live gateways and Telegram are outside its scope.

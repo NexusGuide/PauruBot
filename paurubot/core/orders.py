@@ -155,7 +155,12 @@ def upgradable(plan: Plan, service: Service, floor: int, price: int | None = Non
 def extra_prices(cfg: dict[str, Any], plan: Plan | None) -> tuple[int, int] | None:
     """Price of one extra GB and one extra day for services of `plan`, or None when not sold (CAT-02)."""
     addons = (plan.addons if plan is not None else None) or {}
-    if not cfg["extras_enabled"] or addons.get("extras") is False:
+    enabled = (
+        bool(native.flow_extras_enabled(bool(cfg["extras_enabled"]), addons.get("extras") is False))
+        if native is not None
+        else cfg["extras_enabled"] and addons.get("extras") is not False
+    )
+    if not enabled:
         return None
     gb = addons.get("extra_gb_price")
     day = addons.get("extra_day_price")
@@ -227,6 +232,10 @@ def can_change(service: Service, change: str) -> bool:
     """Whether the service's panel can apply `change` (renew, upgrade, extra_volume...) at all."""
     from paurubot.panels.registry import changes_of
 
+    if native is not None:
+        national = service.panel is not None and service.panel.national_mode
+        caps = [] if national else list(changes_of(service.panel.kind if service.panel is not None else None))
+        return bool(native.flow_change(bool(national), change, caps))
     if service.panel is not None and service.panel.national_mode:
         return change == "renew"
     return change in changes_of(service.panel.kind if service.panel is not None else None)
@@ -244,6 +253,14 @@ def service_extras(cfg: dict[str, Any], service: Service) -> tuple[int | None, i
     if prices is None:
         return None, None
     options = (service.panel.options if service.panel is not None else None) or {}
+    if native is not None:
+        with suppress(OverflowError):
+            volume, extra_days = native.flow_extras(
+                prices,
+                options.get("sell_extra_volume") is not False and can_change(service, "extra_volume"),
+                options.get("sell_extra_days") is not False and can_change(service, "extra_days"),
+            )
+            return volume, extra_days
     gb = (
         None
         if options.get("sell_extra_volume") is False or not can_change(service, "extra_volume")
@@ -278,6 +295,18 @@ def custom_price(cfg: dict[str, Any], gb: int, days: int) -> int:
     from paurubot.core.panel_pricing import custom_duration_price
 
     tariff = custom_duration_price(cfg, days=days, gb=gb)
+    if native is not None:
+        with suppress(OverflowError):
+            total = native.flow_custom_cost(
+                int(cfg["custom_base_price"]),
+                gb,
+                days,
+                int(cfg["custom_gb_price"]) if tariff is None else 0,
+                int(cfg["custom_day_price"]) if tariff is None else 0,
+                tariff,
+            )
+            if total is not None:
+                return int(total)
     if tariff is not None:
         return pricing.round_price(int(cfg["custom_base_price"]) + tariff)
     return pricing.round_price(

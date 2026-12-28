@@ -14,6 +14,7 @@ that account's own credentials, so the panel itself keeps every sale inside the 
 from __future__ import annotations
 
 import re
+from contextlib import suppress
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -32,6 +33,7 @@ from paurubot.db.models import (
     StaffRole,
     UsernameMethod,
 )
+from paurubot.native import core as native
 
 # Purchases and the card are on from the start; the reseller turns the rest on for its own buyers.
 STARTING_SETTINGS = {
@@ -56,6 +58,8 @@ class OwnPanelError(Exception):
 
 
 def is_own(shop: Shop | None) -> bool:
+    if native is not None and shop is not None:
+        return bool(native.flow_own(shop.own_account_id is not None, str(getattr(shop, "own_mode", None))))
     return shop is not None and (
         shop.own_account_id is not None or getattr(shop, "own_mode", None) == "partner_panels"
     )
@@ -87,6 +91,9 @@ async def eligible_accounts(session: AsyncSession, customer: Customer) -> list[P
 
 def usable(account: PanelAccount) -> bool:
     """An account that may be linked now (selling is gated separately, by its live limits)."""
+    if native is not None:
+        kind = str(account.panel.kind) if account.status == "active" and account.panel is not None else ""
+        return bool(native.flow_usable(str(account.status), kind))
     return account.status == "active" and account.panel is not None and account.panel.kind in KINDS
 
 
@@ -318,6 +325,20 @@ def blocking_reason(account: PanelAccount | None) -> str:
 
     if account is None or account.status == "deleted":
         return "inactive"
+    if native is not None:
+        with suppress(OverflowError):
+            expired = account.status == "expired" or (
+                account.expire_at is not None and account.expire_at <= utcnow()
+            )
+            active = account.status == "active" and not expired
+            limit = (account.data_limit or 0) if active else 0
+            used = account.used_bytes if limit else 0
+            users = (account.max_users or 0) if active and (not limit or used < limit) else 0
+            return str(
+                native.flow_blocking(
+                    str(account.status), expired, limit, used, users, account.users_count if users else 0
+                )
+            )
     if account.status == "expired" or (account.expire_at is not None and account.expire_at <= utcnow()):
         return "expired"
     if account.status != "active":

@@ -36,8 +36,13 @@ def to_latin_digits(text: str) -> str:
 def parse_int(text: str | None) -> int | None:
     if not text:
         return None
+    if native is not None and not any(
+        c.isdigit() and c not in "0123456789۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩" for c in text
+    ):
+        parsed: int | None = native.flow_integer(text)
+        return parsed
     cleaned = to_latin_digits(text).strip().replace(",", "").replace("\u066c", "").replace(" ", "")
-    if cleaned.lstrip("-").isdigit() and len(cleaned) <= 15:
+    if cleaned.removeprefix("-").isdecimal() and len(cleaned) <= 15:
         return int(cleaned)
     return None
 
@@ -107,6 +112,9 @@ def days_left(expire_at: datetime | None, now: datetime | None = None) -> int | 
     if expire_at is None:
         return None
     now = now or datetime.now(UTC)
+    if native is not None:
+        delta = expire_at - now
+        return int(native.flow_days_left((delta.days * 86400 + delta.seconds) * 1000000 + delta.microseconds))
     seconds = (expire_at - now).total_seconds()
     if seconds <= 0:
         return 0
@@ -115,6 +123,19 @@ def days_left(expire_at: datetime | None, now: datetime | None = None) -> int | 
 
 def processing_key(params: dict[str, object] | None) -> tuple[str, dict[str, str]]:
     """Locale key (and its values) telling the customer what happens to a paid order next."""
+    if native is not None:
+        settings = params or {}
+        key = str(
+            native.flow_processing(
+                bool(settings.get("queued")),
+                bool(settings.get("volume_only")),
+                bool(settings.get("queued_until")),
+                bool(settings.get("fixed_start")),
+            )
+        )
+        if key in {"renew_fixed", "renew_queued"}:
+            return key, {"date": jdate(datetime.fromisoformat(str(settings["queued_until"])), with_time=True)}
+        return key, {}
     if params and params.get("volume_only") and params.get("queued"):
         return "renew_volume_wait", {}
     until = (params or {}).get("queued_until")

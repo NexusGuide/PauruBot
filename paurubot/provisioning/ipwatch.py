@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import ipaddress
 import logging
+from contextlib import suppress
 from datetime import datetime, timedelta
 
 from sqlalchemy import func, select
@@ -18,6 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from paurubot.core import settings as shop_settings
 from paurubot.db.base import utcnow
 from paurubot.db.models import Panel, Plan, Service, ServiceStatus
+from paurubot.native import core as native
 from paurubot.panels import PanelError, registry
 from paurubot.provisioning.lifecycle import ref
 from paurubot.worker import queue
@@ -29,6 +31,8 @@ NOTICE_EVERY = timedelta(hours=1)
 
 def mask(address: str) -> str:
     """Enough to recognise your own network, not enough to publish someone else's address."""
+    if native is not None:
+        return str(native.flow_mask_ip(address))
     try:
         ip = ipaddress.ip_address(address)
     except ValueError:
@@ -45,6 +49,10 @@ def replaced(previous: list[str], current: list[str], limit: int) -> tuple[list[
     A device is only pushed out when every slot was taken before and after; below the limit a
     changed address is just a phone moving between networks.
     """
+    if native is not None:
+        with suppress(OverflowError):
+            dropped_ips, added_ips = native.flow_replaced(previous, current, limit)
+            return dropped_ips, added_ips
     if not previous or len(previous) < limit or len(current) < limit:
         return [], []
     dropped = [ip for ip in previous if ip not in current]

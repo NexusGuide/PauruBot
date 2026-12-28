@@ -110,6 +110,8 @@ def is_partner_shop(shop: Shop | None) -> bool:
 
 def sanitize_allowed_gateways(gateways: list[str] | tuple[str, ...] | None) -> list[str]:
     """Filter out forbidden/duplicate gateway names."""
+    if native is not None:
+        return list(native.flow_gateways([str(v) for v in gateways or []]))
     out: list[str] = []
     seen: set[str] = set()
     for raw in gateways or []:
@@ -246,6 +248,11 @@ def filter_allowed_groups(
     allowed_group_ids: list[str] | None,
 ) -> list[dict[str, str]]:
     """Restrict panel options/groups strictly to parent-approved group IDs (when specified)."""
+    if native is not None:
+        indices = native.flow_groups(
+            [str(g.get("id") or "") for g in all_groups], [str(v) for v in allowed_group_ids or []]
+        )
+        return [all_groups[i] for i in indices]
     allowed = {str(g).strip() for g in (allowed_group_ids or []) if str(g).strip()}
     if not allowed:
         return list(all_groups)

@@ -21,5 +21,6 @@ python scripts/rust_settings.py
 python scripts/rust_messages.py
 python scripts/rust_partners.py
 python scripts/rust_operations.py
+python scripts/rust_fulfillment.py
 python scripts/rust_server_smoke.py "$CARGO_TARGET_DIR/debug/pauru-server"
 python scripts/rust_management_smoke.py "$CARGO_TARGET_DIR/debug/pauru-server"

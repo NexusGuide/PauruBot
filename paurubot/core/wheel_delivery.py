@@ -1,9 +1,12 @@
+from contextlib import suppress
+
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from paurubot.core import orders
 from paurubot.db.base import utcnow
 from paurubot.db.models import Customer, Order, OrderKind, OrderStatus, Service, ServiceStatus, WheelSpin
+from paurubot.native import core as native
 from paurubot.worker import queue
 
 KINDS = {"days": OrderKind.EXTRA_DAYS, "volume": OrderKind.EXTRA_VOLUME}
@@ -128,6 +131,9 @@ async def history(db: AsyncSession, c: Customer, before: int = 0) -> list[WheelS
 
 def expired(win: WheelSpin) -> bool:
     deadline = (win.delivery or {}).get("deadline")
+    if native is not None and isinstance(deadline, int):
+        with suppress(OverflowError):
+            return bool(native.flow_wheel_expired(deadline, int(utcnow().timestamp())))
     return bool(deadline and deadline <= int(utcnow().timestamp()))
 
 

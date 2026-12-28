@@ -10,6 +10,8 @@ from __future__ import annotations
 import re
 from typing import Any
 
+from paurubot.native import core as native
+
 # "" keeps the default blue; the palettes live in frontend/src/app/app.css ([data-accent=...]).
 ACCENTS = ("", "green", "purple", "orange", "rose", "teal")
 HEX = re.compile(r"^#[0-9a-fA-F]{6}$")
@@ -20,6 +22,8 @@ LOGO_TTL = 6 * 3600
 
 def clean_notice(value: Any) -> str:
     """One paragraph of plain text: whitespace folded, at most NOTICE_MAX characters."""
+    if native is not None:
+        return str(native.flow_notice(str(value or "")))
     text = " ".join(str(value or "").split())
     return text[:NOTICE_MAX]
 
@@ -27,11 +31,15 @@ def clean_notice(value: Any) -> str:
 def valid_accent(value: Any) -> bool:
     """A preset name, a `#rrggbb` colour, or "" for the default."""
     text = str(value or "").strip()
+    if native is not None:
+        return bool(native.flow_accent_valid(text))
     return text in ACCENTS or bool(HEX.match(text))
 
 
 def clean_accent(value: Any) -> str:
     text = str(value or "").strip()
+    if native is not None:
+        return str(native.flow_accent(text))
     if text in ACCENTS:
         return text
     if HEX.match(text):

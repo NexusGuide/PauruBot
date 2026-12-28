@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import logging
 import uuid
+from contextlib import suppress
 from dataclasses import dataclass
 from datetime import timedelta
 from typing import Any
@@ -395,6 +396,13 @@ async def approve_card(session: AsyncSession, payment_id: int, staff_id: int | N
 def disputed_credit(payment: Payment) -> int | None:
     """What a gateway said really arrived for a payment parked over its amount, if anything."""
     meta = payment.meta or {}
+    if native is not None:
+        with suppress(OverflowError):
+            disputed = payment.status == PaymentStatus.DISPUTED and bool(meta.get("disputed_tx"))
+            credit: int | None = native.flow_dispute(
+                str(payment.status), disputed, int(meta.get("disputed_amount") or 0) if disputed else 0
+            )
+            return credit
     if payment.status != PaymentStatus.DISPUTED or not meta.get("disputed_tx"):
         return None
     amount = int(meta.get("disputed_amount") or 0)
@@ -404,6 +412,15 @@ def disputed_credit(payment: Payment) -> int | None:
 def manually_reviewable(payment: Payment) -> bool:
     """Card receipts, crypto transfers that arrived after the payment expired, and gateway
     payments where a different amount arrived."""
+    if native is not None:
+        late = payment.provider != "card" and bool((payment.meta or {}).get("late_tx"))
+        return bool(
+            native.flow_review(
+                str(payment.provider),
+                late,
+                payment.provider != "card" and not late and disputed_credit(payment) is not None,
+            )
+        )
     return (
         payment.provider == "card"
         or bool((payment.meta or {}).get("late_tx"))
@@ -782,6 +799,12 @@ async def poll_gateways(session: AsyncSession) -> int:
 
 
 def exact_rial(payment: Payment) -> int | None:
+    if native is not None:
+        return (
+            payment.provider_amount
+            if native.flow_rial(str(payment.provider), str(payment.provider_currency))
+            else None
+        )
     if payment.provider in {"bbc", "cardpay"} and payment.provider_currency == "IRR":
         return payment.provider_amount
     return None
@@ -789,6 +812,14 @@ def exact_rial(payment: Payment) -> int | None:
 
 def amount_to_pay(payment: Payment) -> int:
     """What the customer pays at the gateway in Toman, including any gateway fee or markup."""
+    if native is not None:
+        with suppress(OverflowError):
+            quoted = payment.provider_amount if payment.provider_currency in {"IRT", "IRR"} else None
+            return int(
+                native.flow_payable(
+                    str(payment.provider_currency), int(quoted or 0), 0 if quoted else int(payment.amount)
+                )
+            )
     if payment.provider_currency == "IRT" and payment.provider_amount:
         return int(payment.provider_amount)
     if payment.provider_currency == "IRR" and payment.provider_amount:

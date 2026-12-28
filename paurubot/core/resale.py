@@ -15,6 +15,7 @@ the reseller's own price comes out of its wallet before anything is delivered.
 
 from __future__ import annotations
 
+from contextlib import suppress
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -26,6 +27,7 @@ from paurubot.core import settings as shop_settings
 from paurubot.db.models import Customer, Order, Plan, ResellerProfile, Shop, ShopStatus
 from paurubot.ledger.accounts import wallet_account
 from paurubot.ledger.posting import InsufficientFunds, transfer
+from paurubot.native import core as native
 
 MAX_MARKUP = 500
 
@@ -95,6 +97,11 @@ async def wholesale(session: AsyncSession, resale: Resale, plan_id: int | None, 
 
 def retail(resale: Resale, plan_id: int | None, cost: int) -> int:
     fixed = resale.prices.get(str(plan_id)) if plan_id is not None else None
+    if native is not None:
+        with suppress(OverflowError):
+            price = native.flow_retail(cost, 0 if fixed else resale.markup, int(fixed) if fixed else None)
+            if price is not None:
+                return int(price)
     if fixed:
         return max(int(fixed), cost)
     return max(cost, pricing.round_price(cost * (100 + resale.markup) / 100))
@@ -113,6 +120,8 @@ FEATURE_RIGHT = "resale."
 
 
 def allowed_features(profile: ResellerProfile) -> set[str]:
+    if native is not None:
+        return set(native.flow_features(list(profile.permissions or []), list(FEATURES)))
     rights = set(profile.permissions or [])
     return {name for name in FEATURES if FEATURE_RIGHT + name in rights}
 
@@ -120,6 +129,9 @@ def allowed_features(profile: ResellerProfile) -> set[str]:
 def set_feature_right(profile: ResellerProfile, feature: str, on: bool) -> None:
     if feature not in FEATURES:
         raise ResaleError("resale_feature_unknown")
+    if native is not None:
+        profile.permissions = native.flow_feature_right(list(profile.permissions or []), feature, on)
+        return
     right = FEATURE_RIGHT + feature
     rights = set(profile.permissions or [])
     profile.permissions = sorted(rights | {right} if on else rights - {right})
@@ -564,12 +576,22 @@ MAX_CARDS = 20
 
 def may_have_bot(profile: ResellerProfile, cfg: dict[str, Any]) -> bool:
     """Granted one by one, or to every prepaid reseller with `reseller_bot_open`."""
+    if native is not None:
+        explicit = BOT_RIGHT in (profile.permissions or [])
+        return bool(
+            native.flow_bot_access(
+                explicit, not explicit and profile.parent_id is not None, bool(cfg.get("reseller_bot_open"))
+            )
+        )
     if BOT_RIGHT in (profile.permissions or []):
         return True
     return profile.parent_id is None and bool(cfg.get("reseller_bot_open"))
 
 
 def set_bot_right(profile: ResellerProfile, on: bool) -> None:
+    if native is not None:
+        profile.permissions = native.flow_bot_right(list(profile.permissions or []), on)
+        return
     rights = set(profile.permissions or [])
     rights = rights | {BOT_RIGHT} if on else rights - {BOT_RIGHT}
     profile.permissions = sorted(rights)

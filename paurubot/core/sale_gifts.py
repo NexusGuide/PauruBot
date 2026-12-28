@@ -17,6 +17,7 @@ from paurubot.db.models import (
     Service,
     ServiceStatus,
 )
+from paurubot.native import core as native
 from paurubot.panels import GB
 from paurubot.worker import queue
 
@@ -83,6 +84,12 @@ async def issue(db: AsyncSession, o: Order, c: Customer, cfg: dict[str, Any]) ->
 
 def available(o: Order) -> bool:
     g = (o.params or {}).get("sale_gift")
+    if native is not None and g and o.status == OrderStatus.COMPLETED:
+        return bool(
+            native.flow_gift_available(
+                True, bool(g.get("target")), 0 if g.get("target") else g["until"] or 0, utcnow().timestamp()
+            )
+        )
     return bool(
         o.status == OrderStatus.COMPLETED
         and g
