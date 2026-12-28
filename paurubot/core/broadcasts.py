@@ -7,6 +7,7 @@ resumes it never send to the same people.
 
 from __future__ import annotations
 
+from contextlib import suppress
 from datetime import datetime, timedelta
 from typing import Any
 
@@ -15,6 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from paurubot.db.base import affected, utcnow
 from paurubot.db.models import Broadcast, JobStatus
+from paurubot.native import core as native
 from paurubot.worker import queue
 
 # Buttons that open a section of the bot instead of a link (Foxima parity): the main-menu item
@@ -98,6 +100,8 @@ def schedule_ok(when: datetime | None, now: datetime | None = None) -> bool:
     now = now or utcnow()
     if when.tzinfo is None:
         return False
+    if native is not None:
+        return bool(native.op_broadcast_schedule((when - now) // timedelta(microseconds=1)))
     return now < when <= now + MAX_SCHEDULE_AHEAD
 
 
@@ -162,15 +166,31 @@ async def cancel(session: AsyncSession, row: Broadcast) -> bool:
 
 def should_stop(row: Broadcast, run: int) -> bool:
     """Checked by the runner before each batch."""
+    if native is not None:
+        with suppress(OverflowError):
+            return bool(native.op_broadcast_stop(str(row.status), int(row.run or 0), int(run)))
     return row.status in (*FINISHED, JobStatus.PAUSED) or int(row.run or 0) != int(run)
 
 
 def undeliverable_reason(error: Exception | str) -> str:
     """`blocked` when the customer blocked the bot; `deleted` for a gone account or chat."""
+    if native is not None:
+        return str(native.op_delivery_error(str(error)))
     return "blocked" if "blocked" in str(error).lower() else "deleted"
 
 
 def progress(row: Broadcast) -> dict[str, Any]:
+    skipped = getattr(row, "skipped", 0) or 0
+    if native is not None:
+        left = native.op_broadcast_left(
+            str(row.status), row.total or 0, row.sent or 0, row.failed or 0, skipped
+        )
+    else:
+        left = (
+            0
+            if row.status in FINISHED
+            else max(0, (row.total or 0) - (row.sent or 0) - (row.failed or 0) - skipped)
+        )
     return {
         "status": str(row.status),
         "total": row.total or 0,
@@ -178,10 +198,6 @@ def progress(row: Broadcast) -> dict[str, Any]:
         "failed": row.failed or 0,
         "blocked": row.blocked or 0,
         "deleted": row.deleted or 0,
-        "skipped": getattr(row, "skipped", 0) or 0,
-        "left": 0
-        if row.status in FINISHED
-        else max(
-            0, (row.total or 0) - (row.sent or 0) - (row.failed or 0) - (getattr(row, "skipped", 0) or 0)
-        ),
+        "skipped": skipped,
+        "left": left,
     }

@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import secrets
 import string
+from contextlib import suppress
 from datetime import datetime, timedelta
 from typing import Any
 
@@ -30,6 +31,7 @@ from paurubot.db.models import (
     PanelKind,
     PlanAudience,
 )
+from paurubot.native import core as native
 from paurubot.panels import GB, PanelError, driver_for
 from paurubot.provisioning import renewal_policy
 from paurubot.security import secretbox
@@ -70,6 +72,8 @@ def login_url(account: PanelAccount) -> str:
     """Where the buyer signs in: the panel's dashboard."""
     panel = account.panel
     base = str((panel.options or {}).get("dashboard_url") or "") if panel else ""
+    if native is not None and panel is not None:
+        return str(native.op_account_url(base, "" if base else panel.base_url))
     if not base and panel is not None:
         base = panel.base_url.rstrip("/") + "/dashboard/"
     return base
@@ -95,6 +99,8 @@ def offered_to(plan: AccountPlan, customer: Customer | None) -> bool:
     audience = plan.audience or PlanAudience.ALL
     if audience == PlanAudience.ALL or customer is None:
         return True
+    if native is not None:
+        return bool(native.op_account_audience(str(audience), bool(customer.is_reseller)))
     return (audience == PlanAudience.RESELLERS) == bool(customer.is_reseller)
 
 
@@ -225,6 +231,12 @@ def renew_packages(plan: AccountPlan) -> list[dict[str, int]]:
 
 def custom_renewal(plan: AccountPlan) -> bool:
     """A renewal the buyer sizes: switched on and priced (per day, and per GB with a quota)."""
+    if native is not None:
+        with suppress(OverflowError):
+            enabled = bool(plan.renew_custom_enabled)
+            day = plan.day_price if enabled else 0
+            gb = plan.data_gb if day > 0 else 0
+            return bool(native.op_account_custom(enabled, day, gb, plan.gb_price if gb > 0 else 0))
     return bool(plan.renew_custom_enabled) and plan.day_price > 0 and (plan.data_gb <= 0 or plan.gb_price > 0)
 
 
@@ -246,6 +258,11 @@ def plain_renewal(plan: AccountPlan) -> bool:
 
 def can_buy_days(account: PanelAccount, plan: AccountPlan | None) -> bool:
     """Extra days are sold when the plan prices them and the account has an end date."""
+    if native is not None and plan is not None:
+        with suppress(OverflowError):
+            return bool(
+                native.op_account_days(plan.day_price, plan.day_price > 0 and account.expire_at is not None)
+            )
     return plan is not None and plan.day_price > 0 and account.expire_at is not None
 
 

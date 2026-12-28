@@ -16,6 +16,7 @@ from aiogram.exceptions import TelegramAPIError
 
 from paurubot import kv
 from paurubot.db.models import ForcedChannel
+from paurubot.native import core as native
 
 log = logging.getLogger(__name__)
 
@@ -34,6 +35,12 @@ def is_member(member: Any) -> bool:
     """Whether a getChatMember result counts as joined."""
     # ChatMemberStatus is a str enum: compare it directly, and let equality (not str()) decide.
     status = getattr(member, "status", "")
+    if native is not None:
+        return bool(
+            native.op_member(
+                status if isinstance(status, str) else "", bool(getattr(member, "is_member", True))
+            )
+        )
     if status not in MEMBER_STATUSES:
         return False
     return not (status == "restricted" and not getattr(member, "is_member", True))
@@ -41,6 +48,9 @@ def is_member(member: Any) -> bool:
 
 def is_admin(member: Any) -> bool:
     """Whether the bot itself may post in and check memberships of a channel."""
+    if native is not None:
+        status = getattr(member, "status", "")
+        return bool(native.op_admin(status if isinstance(status, str) else ""))
     return getattr(member, "status", "") in ADMIN_STATUSES
 
 

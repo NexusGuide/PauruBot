@@ -8,9 +8,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from paurubot.audit.log import Actor, record
 from paurubot.db.models import Customer, Service, ServiceStatus
+from paurubot.native import core as native
 
 
 def masked_phone(phone: str | None) -> str | None:
+    if native is not None:
+        result: str | None = native.op_phone_mask(phone or "")
+        return result
     if not phone:
         return None
     digits = "".join(c for c in phone if c in "0123456789")

@@ -7,6 +7,7 @@ pending ──pay──▶ paid ──worker──▶ provisioning ──▶ com
 
 from __future__ import annotations
 
+from contextlib import suppress
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -37,6 +38,7 @@ from paurubot.db.models import (
 from paurubot.ledger import wallet
 from paurubot.ledger.accounts import system_account, wallet_account, wallet_balance
 from paurubot.ledger.posting import InsufficientFunds
+from paurubot.native import core as native
 from paurubot.worker import queue
 
 PROVISION_QUEUE = "provision"
@@ -139,6 +141,14 @@ async def upgrade_floor(session: AsyncSession, service: Service, cfg: dict[str, 
 
 
 def upgradable(plan: Plan, service: Service, floor: int, price: int | None = None) -> bool:
+    if native is not None:
+        with suppress(OverflowError):
+            same = plan.id == service.plan_id
+            return bool(
+                native.op_upgrade_allowed(
+                    same, 0 if same else int(price if price is not None else plan.price), floor
+                )
+            )
     return plan.id != service.plan_id and int(price if price is not None else plan.price) > floor
 
 
@@ -161,6 +171,14 @@ EXTRA_CAP = {"gb": 10_000, "day": 3650}
 
 def extra_bounds(cfg: dict[str, Any], unit: str) -> tuple[int, int]:
     """The least and most extra GB (`unit` "gb") or days ("day") one order may buy."""
+    if native is not None:
+        with suppress(OverflowError):
+            lo, hi = native.op_extra_bounds(
+                int(cfg.get(f"extra_{unit}_min") or 0),
+                int(cfg.get(f"extra_{unit}_max") or 0),
+                EXTRA_CAP[unit],
+            )
+            return lo, hi
     cap = EXTRA_CAP[unit]
     low = min(max(1, int(cfg.get(f"extra_{unit}_min") or 0)), cap)
     high = min(int(cfg.get(f"extra_{unit}_max") or 0) or cap, cap)
@@ -170,6 +188,16 @@ def extra_bounds(cfg: dict[str, Any], unit: str) -> tuple[int, int]:
 def extra_choices(cfg: dict[str, Any], unit: str) -> list[int]:
     """The amounts a customer is offered: the usual steps inside the shop's bounds, plus the
     bounds the shop set itself, so a range between two steps still has something to pick."""
+    if native is not None:
+        with suppress(OverflowError):
+            return list(
+                native.op_extra_choices(
+                    int(cfg.get(f"extra_{unit}_min") or 0),
+                    int(cfg.get(f"extra_{unit}_max") or 0),
+                    EXTRA_CAP[unit],
+                    list(EXTRA_CHOICES[unit]),
+                )
+            )
     low, high = extra_bounds(cfg, unit)
     picks = {value for value in EXTRA_CHOICES[unit] if low <= value <= high}
     if int(cfg.get(f"extra_{unit}_min") or 0) > 0:
@@ -883,6 +911,10 @@ def normalize_renew_start_at(start_at: datetime, *, now: datetime | None = None)
         raise OrderError("renew_start_at_invalid")
     target = start_at.astimezone(UTC)
     ref = now or utcnow()
+    if native is not None:
+        if not native.op_renewal_window((target - ref) // timedelta(microseconds=1)):
+            raise OrderError("renew_start_at_invalid")
+        return target
     if target <= ref + timedelta(minutes=5) or target > ref + timedelta(days=365):
         raise OrderError("renew_start_at_invalid")
     return target
@@ -1143,6 +1175,16 @@ async def refresh_expiry_jobs(session: AsyncSession, service: Service) -> None:
 
 
 def combined_due(service: Service, start: datetime) -> datetime:
+    if native is not None:
+        with suppress(OverflowError):
+            quota = (
+                0
+                if service.status in {ServiceStatus.LIMITED, ServiceStatus.EXPIRED}
+                else service.data_limit or 0
+            )
+            if native.op_due_now(str(service.status), quota, service.used_bytes if quota else 0):
+                return utcnow()
+            return min(start, service.expire_at) if service.expire_at else start
     if service.status in {ServiceStatus.LIMITED, ServiceStatus.EXPIRED} or (
         service.data_limit and service.used_bytes >= service.data_limit
     ):

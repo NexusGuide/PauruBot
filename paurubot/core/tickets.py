@@ -18,6 +18,7 @@ from paurubot.db.models import (
     TicketMessage,
     TicketStatus,
 )
+from paurubot.native import core as native
 
 MAX_OPEN_PER_CUSTOMER = 3
 PRIORITIES = ("low", "normal", "high", "urgent")
@@ -164,6 +165,15 @@ async def add_message(
 
 def awaiting_staff(ticket: Ticket) -> bool:
     """The customer wrote last and nobody has answered yet."""
+    if native is not None:
+        last = ticket.last_customer_at if ticket.status != TicketStatus.CLOSED else None
+        return bool(
+            native.op_ticket_waiting(
+                str(ticket.status),
+                last is not None,
+                last is not None and (ticket.last_staff_at is None or ticket.last_staff_at < last),
+            )
+        )
     if ticket.status == TicketStatus.CLOSED or ticket.last_customer_at is None:
         return False
     return ticket.last_staff_at is None or ticket.last_staff_at < ticket.last_customer_at
@@ -216,6 +226,8 @@ async def update(
 
 def next_priority(current: str) -> str:
     """The next priority in the cycle low → normal → high → urgent → low (the bot's button)."""
+    if native is not None:
+        return str(native.op_ticket_priority(current))
     index = PRIORITIES.index(current) if current in PRIORITIES else 0
     return PRIORITIES[(index + 1) % len(PRIORITIES)]
 
@@ -246,6 +258,14 @@ async def reopen(session: AsyncSession, ticket: Ticket) -> bool:
 
 def can_reopen(ticket: Ticket, cfg: dict[str, Any]) -> bool:
     days = int(cfg.get("ticket_reopen_days", 0))
+    if native is not None:
+        if ticket.status != TicketStatus.CLOSED or not 0 < days <= 90 or ticket.closed_at is None:
+            return False
+        return bool(
+            native.op_ticket_reopen(
+                str(ticket.status), days, (utcnow() - ticket.closed_at) // timedelta(microseconds=1)
+            )
+        )
     return (
         ticket.status == TicketStatus.CLOSED
         and 0 < days <= 90
@@ -338,6 +358,8 @@ async def canned_replies(
 
 def render_canned(text: str, *, customer: Customer | None, ticket: Ticket) -> str:
     """Fill {name} and {ticket}; anything else is left as written."""
+    if native is not None:
+        return str(native.op_canned(text, customer.display_name if customer else "", str(ticket.id)))
     values = {"name": customer.display_name if customer else "", "ticket": str(ticket.id)}
     out = text
     for key, value in values.items():

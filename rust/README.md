@@ -151,3 +151,9 @@ Enable `PAURU_RUST_MANAGEMENT_WRITES=1` only with a disposable test or developme
 The Rust listener rejects payouts exceeding matured unpaid earnings and serializes withdrawals on each partner's configuration row. Approval checks that the current partner owner matches the request. Wallet credit uses the existing double-entry adapter in the same transaction as the payout and audit record. Competing approvals may return a conflict. Manual settlements are records of external payments and do not initiate bank transfers. They have no client idempotency key. Read the history before retrying a manual entry.
 
 The development extension also handles pricing floors, commission and markup arithmetic, starter prices, trial limits and trial pause decisions. Python retains arbitrary precision for inputs outside the native integer range. After changing the Python partner request models or gateway registry, regenerate the embedded allowlists with `PYTHONPATH=. python scripts/rust_partners.py --write`. The regular Rust checks compare the generated schema and exercise the arithmetic against the Python implementation.
+
+## Bot and checkout decisions on dev
+
+With a matching extension and `PAURU_RUST_CORE=1`, Python calls the Rust operations module for renewal and top-up decisions, reseller usage charges, bulk tiers, referral rewards, ticket rules, broadcast scheduling, membership checks and input formatting. Python still loads database objects, performs side effects and runs the workers. Leave the flag unset to use the original implementation. Rebuild the extension before enabling it after an update.
+
+Run `PYTHONPATH=. python scripts/rust_operations.py` after building the extension. The script compares both paths at the Python call sites with a fixed clock, including real aiogram status enums, and checks that every exported `op_` function returned at least once. This test runs offline and does not measure throughput or end-to-end Telegram delivery.

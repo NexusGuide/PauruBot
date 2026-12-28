@@ -16,6 +16,7 @@ is gone, extras switched off...) stops the rule and tells the customer.
 from __future__ import annotations
 
 import logging
+from contextlib import suppress
 from datetime import datetime, timedelta
 from typing import Any, Protocol
 
@@ -35,6 +36,7 @@ from paurubot.db.models import (
     ServiceStatus,
     ShopSetting,
 )
+from paurubot.native import core as native
 from paurubot.worker import queue
 
 log = logging.getLogger(__name__)
@@ -67,6 +69,13 @@ def rule(service: _Usage) -> dict[str, Any] | None:
     if not isinstance(raw, dict):
         return None
     mode = raw.get("mode")
+    if native is not None:
+        with suppress(OverflowError):
+            if native.op_renewal_rule(
+                str(mode), _int(raw.get("plan_id")), _int(raw.get("gb")), _int(raw.get("days"))
+            ):
+                return raw
+            return None
     if mode == "renew" and _int(raw.get("plan_id")) > 0:
         return raw
     if mode == "extra" and (_int(raw.get("gb")) > 0 or _int(raw.get("days")) > 0):
@@ -76,6 +85,8 @@ def rule(service: _Usage) -> dict[str, Any] | None:
 
 def is_on(service: _Usage) -> bool:
     found = rule(service)
+    if native is not None:
+        return bool(native.op_renewal_enabled(found is not None, bool(found and found.get("stopped"))))
     return found is not None and not found.get("stopped")
 
 
@@ -89,11 +100,18 @@ def _int(value: Any) -> int:
 def low_data(service: _Usage) -> bool:
     if not service.data_limit:
         return False
+    if native is not None:
+        with suppress(OverflowError):
+            return bool(native.op_renewal_low(service.data_limit, service.used_bytes or 0))
     left = max(0, service.data_limit - (service.used_bytes or 0))
     return left <= max(LOW_FLOOR, int(service.data_limit * LOW_SHARE))
 
 
 def ending(service: _Usage, now: datetime, lead: timedelta = LEAD) -> bool:
+    if native is not None and service.expire_at is not None:
+        tick = timedelta(microseconds=1)
+        with suppress(OverflowError):
+            return bool(native.op_renewal_ending((service.expire_at - now) // tick, lead // tick))
     return service.expire_at is not None and service.expire_at <= now + lead
 
 
@@ -107,6 +125,19 @@ def wanted(
     now = now or utcnow()
     low = service.status == ServiceStatus.LIMITED or low_data(service)
     late = service.status == ServiceStatus.EXPIRED or ending(service, now, lead)
+    if native is not None:
+        with suppress(OverflowError):
+            actions = native.op_renewal_actions(
+                str(service.status),
+                service.is_trial,
+                found["mode"],
+                low,
+                late,
+                _int(found.get("gb")),
+                _int(found.get("days")),
+            )
+            keys = {OrderKind.EXTRA_VOLUME: "extra_gb", OrderKind.EXTRA_DAYS: "extra_days"}
+            return [(OrderKind(k), {keys[OrderKind(k)]: amount} if amount else {}) for k, amount in actions]
     if found["mode"] == "renew":
         return [(OrderKind.RENEW, {})] if low or late else []
     out: list[tuple[OrderKind, dict[str, int]]] = []

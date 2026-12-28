@@ -7,6 +7,7 @@ pub mod display;
 pub mod ledger;
 pub mod menu;
 pub mod messages;
+pub mod operations;
 pub mod partners;
 pub mod pause;
 pub mod payments;

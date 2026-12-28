@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import secrets
+from contextlib import suppress
 from dataclasses import dataclass
 from datetime import timedelta
 from typing import Any
@@ -25,6 +26,7 @@ from paurubot.db.models import (
 )
 from paurubot.i18n import catalog
 from paurubot.ledger import wallet
+from paurubot.native import core as native
 
 _random = secrets.SystemRandom()
 PAID_KINDS = (
@@ -66,6 +68,10 @@ def validate_tiers(value: Any) -> list[dict[str, Any]]:
 
 
 def tier_for(tiers: list[dict[str, Any]], spent: int) -> dict[str, Any] | None:
+    if native is not None:
+        with suppress(OverflowError):
+            index = native.op_current_tier([int(t.get("min_spent") or 0) for t in tiers], spent)
+            return tiers[index] if index is not None else None
     best = None
     for tier in sorted(tiers, key=lambda t: int(t.get("min_spent") or 0)):
         if spent >= int(tier.get("min_spent") or 0):
@@ -74,6 +80,10 @@ def tier_for(tiers: list[dict[str, Any]], spent: int) -> dict[str, Any] | None:
 
 
 def next_tier(tiers: list[dict[str, Any]], spent: int) -> dict[str, Any] | None:
+    if native is not None:
+        with suppress(OverflowError):
+            index = native.op_next_tier([int(t.get("min_spent") or 0) for t in tiers], spent)
+            return tiers[index] if index is not None else None
     for tier in sorted(tiers, key=lambda t: int(t.get("min_spent") or 0)):
         if int(tier.get("min_spent") or 0) > spent:
             return tier
@@ -180,6 +190,9 @@ SLOT_JACKPOTS = frozenset({1, 22, 43, 64})
 
 
 def dice_wins(style: str, value: int) -> bool:
+    if native is not None:
+        with suppress(OverflowError):
+            return bool(native.op_dice_wins(style, value))
     if style in {"dice", "darts", "bowling"}:
         return value == 6
     if style == "basketball":
@@ -193,6 +206,12 @@ def dice_wins(style: str, value: int) -> bool:
 
 def hand_result(player: int, bot: int) -> int:
     """Rock, paper, scissors are 0, 1, 2. Result is draw, win, loss respectively."""
+    if native is not None:
+        with suppress(OverflowError):
+            result = native.op_hand_result(player, bot)
+            if result is None:
+                raise GrowthError("wheel_off")
+            return int(result)
     if player not in range(3) or bot not in range(3):
         raise GrowthError("wheel_off")
     return (player - bot) % 3
@@ -676,6 +695,8 @@ async def due_lotteries(session: AsyncSession) -> list[int]:
 
 def masked(name: str | None) -> str:
     """Hide most of a name: 'Sara' -> 'S***a'. Never shows a username or ID."""
+    if native is not None:
+        return str(native.op_mask_name(name or ""))
     text = (name or "").strip()
     if len(text) <= 2:
         return "***"
@@ -684,5 +705,8 @@ def masked(name: str | None) -> str:
 
 def masked_id(telegram_id: int | None) -> str:
     """Hide the tail of a Telegram id: 5694312345 -> '56943******'."""
+    if native is not None:
+        with suppress(OverflowError):
+            return str(native.op_mask_id(int(telegram_id or 0)))
     text = str(abs(int(telegram_id))) if telegram_id is not None else ""
     return f"{text[:5]}******" if len(text) > 5 else "******"

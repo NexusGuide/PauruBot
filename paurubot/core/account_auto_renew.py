@@ -11,6 +11,7 @@ gone or no longer offering that choice) stops it and tells the owner.
 from __future__ import annotations
 
 import logging
+from contextlib import suppress
 from datetime import datetime, timedelta
 from typing import Any
 
@@ -20,6 +21,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from paurubot.core import orders, panel_accounts
 from paurubot.db.base import utcnow
 from paurubot.db.models import Customer, Order, OrderKind, OrderStatus, Panel, PanelAccount
+from paurubot.native import core as native
 from paurubot.worker import queue
 
 log = logging.getLogger(__name__)
@@ -45,6 +47,11 @@ def choices(account: PanelAccount) -> list[dict[str, int]]:
     plan = account.plan
     if plan is None or not plan.renewable:  # an archived plan only stops new sales
         return []
+    if native is not None:
+        indices = native.op_account_choices(
+            panel_accounts.plain_renewal(plan), len(panel_accounts.renew_packages(plan))
+        )
+        return [{} if i < 0 else {"package": i} for i in indices]
     out: list[dict[str, int]] = [{}] if panel_accounts.plain_renewal(plan) else []
     out += [{"package": i} for i in range(len(panel_accounts.renew_packages(plan)))]
     return out
@@ -52,6 +59,12 @@ def choices(account: PanelAccount) -> list[dict[str, int]]:
 
 def is_on(account: PanelAccount) -> bool:
     found = account.auto_renew
+    if native is not None:
+        return bool(
+            native.op_account_enabled(
+                isinstance(found, dict), bool(isinstance(found, dict) and found.get("stopped"))
+            )
+        )
     return isinstance(found, dict) and not found.get("stopped")
 
 
@@ -71,6 +84,15 @@ async def disable(session: AsyncSession, account: PanelAccount) -> None:
 def wants_renewal(account: PanelAccount, now: datetime) -> bool:
     if account.status not in {"active", "expired"}:
         return False  # a paused account is the owner's choice
+    if native is not None:
+        with suppress(OverflowError):
+            ending = account.expire_at is not None and account.expire_at - now <= LEAD
+            quota = 0 if ending else int(account.data_limit or 0)
+            return bool(
+                native.op_account_due(
+                    str(account.status), ending, quota, int(account.used_bytes or 0) if quota else 0
+                )
+            )
     if account.expire_at is not None and account.expire_at - now <= LEAD:
         return True
     limit = int(account.data_limit or 0)

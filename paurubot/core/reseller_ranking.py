@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from contextlib import suppress
 from dataclasses import dataclass
 from datetime import timedelta
 from typing import Any
@@ -11,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from paurubot.db.base import utcnow
 from paurubot.db.models import Customer, Order, OrderStatus, ResellerProfile, Shop, Ticket
+from paurubot.native import core as native
 
 REVENUE_UNIT = 100_000
 SALES_WEIGHT = 10
@@ -30,6 +32,9 @@ class ResellerRank:
 
 def score(sales: int, revenue: int, complaints: int) -> int:
     """A transparent score: ten points per sale, one per 100k revenue, minus complaints."""
+    if native is not None:
+        with suppress(OverflowError):
+            return int(native.op_reseller_score(sales, revenue, complaints))
     return max(0, sales * SALES_WEIGHT + revenue // REVENUE_UNIT - complaints * COMPLAINT_WEIGHT)
 
 

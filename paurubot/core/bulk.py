@@ -8,6 +8,7 @@ own), and the customer gets one message with every link when the whole batch has
 from __future__ import annotations
 
 import secrets
+from contextlib import suppress
 from typing import Any
 
 from sqlalchemy import func, select
@@ -17,6 +18,7 @@ from paurubot.core import orders, pricing, resellers
 from paurubot.core import settings as shop_settings
 from paurubot.db.models import Customer, Order, OrderKind, OrderStatus, Plan, Service
 from paurubot.ledger.accounts import wallet_balance
+from paurubot.native import core as native
 from paurubot.panels import GB
 
 FINISHED = {OrderStatus.COMPLETED, OrderStatus.FAILED, OrderStatus.REFUNDED, OrderStatus.CANCELED}
@@ -27,6 +29,11 @@ def allowed(cfg: dict[str, Any], customer: Customer) -> int:
     if not cfg.get("bulk_buy_enabled"):
         return 0
     limit = max(0, int(cfg.get("bulk_buy_max") or 0))
+    if native is not None:
+        with suppress(OverflowError):
+            restricted = bool(cfg.get("bulk_buy_resellers_only", True))
+            seller = customer.reseller_profile if restricted else None
+            return int(native.op_bulk_limit(limit, restricted, bool(seller and seller.is_current)))
     if cfg.get("bulk_buy_resellers_only", True):
         profile = customer.reseller_profile
         if profile is None or not profile.is_current:
@@ -37,6 +44,16 @@ def allowed(cfg: dict[str, Any], customer: Customer) -> int:
 def tier_percent(cfg: dict[str, Any], count: int) -> int:
     """The quantity discount for buying `count` at once: the best tier reached, 0 when none."""
     tiers = cfg.get("bulk_buy_tiers") or []
+    if native is not None:
+        try:
+            return int(
+                native.op_bulk_percent(
+                    count, [(int(t.get("min") or 0), int(t["percent"])) for t in tiers if isinstance(t, dict)]
+                )
+            )
+        except (KeyError, ValueError, TypeError, OverflowError):
+            # The fallback only reads percentages for tiers already reached.
+            pass
     reached = [int(t["percent"]) for t in tiers if isinstance(t, dict) and count >= int(t.get("min") or 0)]
     return max(reached, default=0)
 

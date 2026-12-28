@@ -14,6 +14,7 @@ from paurubot.core import settings as shop_settings
 from paurubot.core.formatting import to_latin_digits
 from paurubot.db.base import utcnow
 from paurubot.db.models import Customer, Payment, PaymentStatus, VerifiedCard
+from paurubot.native import core as native
 from paurubot.security.tokens import sha256_hex
 
 TRUST_LEVELS = ("normal", "trusted", "blocked")
@@ -28,10 +29,16 @@ class CardError(Exception):
 
 
 def digits(text: str) -> str:
+    if native is not None and not any(
+        c.isdigit() and c not in "0123456789۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩" for c in text or ""
+    ):
+        return str(native.op_card_digits(text or ""))
     return "".join(ch for ch in to_latin_digits(text or "") if ch.isdigit())
 
 
 def luhn_ok(number: str) -> bool:
+    if native is not None and number.isascii() and number.isdigit():
+        return bool(native.op_card_valid(number))
     total = 0
     for index, ch in enumerate(reversed(number)):
         value = int(ch)
@@ -44,6 +51,8 @@ def luhn_ok(number: str) -> bool:
 
 
 def masked(number: str) -> str:
+    if native is not None:
+        return str(native.op_card_mask(number))
     return f"{number[:4]}-{number[4:6]}**-****-{number[-4:]}"
 
 

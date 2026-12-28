@@ -14,6 +14,7 @@ never costs the customer their reward.
 
 from __future__ import annotations
 
+from contextlib import suppress
 from dataclasses import dataclass
 from datetime import timedelta
 from typing import Any
@@ -31,6 +32,7 @@ from paurubot.db.models import (
     Plan,
     ReferralClaim,
 )
+from paurubot.native import core as native
 from paurubot.worker import queue
 
 MODES = ("cash", "config", "both")
@@ -52,15 +54,24 @@ class RewardError(Exception):
 
 
 def config_on(cfg: dict[str, Any]) -> bool:
+    if native is not None:
+        return bool(
+            native.op_referral_config(bool(cfg.get("referral_enabled")), str(cfg.get("referral_reward_mode")))
+        )
     return bool(cfg.get("referral_enabled")) and cfg.get("referral_reward_mode") in ("config", "both")
 
 
 def cash_on(cfg: dict[str, Any]) -> bool:
+    if native is not None:
+        return bool(native.op_referral_cash(str(cfg.get("referral_reward_mode"))))
     return cfg.get("referral_reward_mode") not in ("config",)
 
 
 def every(cfg: dict[str, Any]) -> int:
     value = cfg.get("referral_config_every")
+    if native is not None:
+        with suppress(OverflowError):
+            return int(native.op_referral_interval(value if type(value) is int else 0))
     return value if type(value) is int and EVERY_RANGE[0] <= value <= EVERY_RANGE[1] else 5
 
 

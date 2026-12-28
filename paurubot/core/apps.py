@@ -19,6 +19,7 @@ from typing import Any
 import httpx
 
 from paurubot import kv
+from paurubot.native import core as native
 
 log = logging.getLogger(__name__)
 
@@ -184,6 +185,11 @@ async def refresh(
 
 def select_download(items: list[dict[str, str]], key: str) -> list[dict[str, str]]:
     """Only configured entries are eligible for a public start link."""
+    if native is not None:
+        indices = native.op_download_indices(
+            key, [(item.get("group") or "", item.get("target") or "") for item in items]
+        )
+        return [items[i] for i in indices]
     if not re.fullmatch(r"[a-z0-9-]{1,24}(?:_[a-z0-9-]{1,24})?", key):
         return []
     group, _, target = key.partition("_")

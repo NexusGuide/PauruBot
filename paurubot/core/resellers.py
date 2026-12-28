@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import logging
 import secrets
+from contextlib import suppress
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any
@@ -34,6 +35,7 @@ from paurubot.db.models import (
 )
 from paurubot.ledger import wallet
 from paurubot.ledger.accounts import wallet_balance
+from paurubot.native import core as native
 from paurubot.panels import GB
 
 log = logging.getLogger(__name__)
@@ -111,6 +113,11 @@ async def make_child(
 
 
 def check_child_discount(parent: ResellerProfile, discount: int) -> None:
+    if native is not None:
+        with suppress(OverflowError):
+            if not native.op_child_discount(discount, parent.discount_percent):
+                raise ResellerError("subreseller_discount_too_high", max=parent.discount_percent)
+            return
     if not 0 <= discount <= parent.discount_percent:
         raise ResellerError("subreseller_discount_too_high", max=parent.discount_percent)
 
@@ -239,6 +246,10 @@ async def check_purchase(
 
 def metered(customer: Customer) -> bool:
     profile = customer.reseller_profile
+    if native is not None and profile is not None:
+        return bool(
+            native.op_metered(bool(profile.is_current), bool(profile.is_current and profile.is_metered))
+        )
     return profile is not None and profile.is_current and profile.is_metered
 
 
@@ -254,6 +265,9 @@ class BillResult:
 
 def usage_amount(used_bytes: int, gb_price: int) -> int:
     """Price of `used_bytes` at `gb_price` per GB, rounded up to whole Toman."""
+    if native is not None:
+        with suppress(OverflowError):
+            return int(native.op_usage_cost(used_bytes, gb_price))
     return -(-used_bytes * gb_price // GB) if used_bytes > 0 and gb_price > 0 else 0
 
 
@@ -589,6 +603,10 @@ class Runway:
 
 def runway_from(balance: int, debt: int, spent: int, window_days: int = RUNWAY_WINDOW_DAYS) -> Runway:
     """How long `balance` (less any billing debt) lasts at the window's average daily spend."""
+    if native is not None:
+        with suppress(OverflowError):
+            rate, remaining = native.op_runway(balance, debt, spent, window_days)
+            return Runway(balance, debt, rate, remaining)
     daily = -(-spent // window_days) if spent > 0 and window_days > 0 else 0
     if daily <= 0:
         return Runway(balance, debt, 0, None)
