@@ -1,6 +1,7 @@
 //! Development listener, intentionally loopback-only until API parity.
 #![forbid(unsafe_code)]
 mod admin;
+mod builds;
 mod catalog;
 mod commerce;
 mod correlation;
@@ -10,6 +11,7 @@ mod domains;
 mod frontend;
 mod inbox;
 mod job_actions;
+mod readiness;
 mod sessions;
 mod tickets;
 mod timestamps;
@@ -165,10 +167,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .merge(mutations)
         .merge(inbox::routes())
         .merge(commerce::routes())
+        .merge(sessions::login::routes())
         .merge(tickets::routes())
         .merge(catalog::routes())
         .merge(directory::routes())
         .route("/api/admin/dashboard", get(dashboard::get))
+        .route("/api/admin/system/builds", get(builds::get))
+        .route("/api/admin/readiness", get(readiness::get))
         .route("/healthz", get(health))
         .route("/api/auth/sessions", get(sessions::sessions))
         .route("/api/auth/me", get(sessions::me))

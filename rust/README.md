@@ -1,6 +1,6 @@
 # PauruBot Rust migration on dev
 
-The compatibility baseline is stable v0.6.3. The Rust domain crate has no Python, database, network or Telegram dependencies. The PyO3 extension is a temporary adapter for existing callers. PostgreSQL migrations, authentication, payment settlement, service writes, panel I/O, queue leases, Telegram delivery and the React interface still use their existing implementations.
+The compatibility baseline is stable v0.6.4. The Rust domain crate has no Python, database, network or Telegram dependencies. The PyO3 extension is a temporary adapter for existing callers. PostgreSQL migrations, production authentication, payment settlement, service writes, panel I/O, live worker leases and Telegram delivery still use Python. The Rust listener serves the same compiled React client.
 
 ## Run on Linux
 
@@ -29,7 +29,7 @@ The comparison script checks both implementations with the same inputs and all r
 
 ## Standalone development server
 
-Build from the repository root. The server uses the project version at compile time. It binds only to loopback, defaults to port 8081 and uses read-only PostgreSQL sessions. Supply local DATABASE_URL and REDIS_URL values. Set FRONTEND_DIR to a built frontend directory or use frontend/dist.
+Build from the repository root. The server uses the project version at compile time. It binds only to loopback, defaults to port 8081 and uses read-only PostgreSQL sessions by default. Supply local DATABASE_URL and REDIS_URL values. Set FRONTEND_DIR to a built frontend directory or use frontend/dist.
 
 ```sh
 cargo build --manifest-path rust/Cargo.toml --locked -p pauru-server
@@ -78,3 +78,11 @@ The browser session listener also provides the catalog, department list, canned 
 The Rust dashboard supports the v0.6.4 rolling windows, previous revenue, category split, host metrics and lightweight badge requests. It uses UTC transaction time and a separate query for resellers and their direct children. The inbox filters each source by shop and permission. Set `PAURU_RUST_INBOX_WRITES=1` on an isolated development listener to enable CSRF-checked personal dismissals and reset. These operations only affect inbox visibility. They cannot change tickets, orders or payments.
 
 The same listener supports paginated GET requests for `/api/admin/orders` and `/api/admin/payments`. Orders support plan and panel enrichment, account versus service groups and reseller scope. Payments expose review and void eligibility only. The settlement and delivery workers remain in Python.
+
+## Local browser flow
+
+Use an isolated migrated development database with an existing owner, a test Redis instance and the frontend built with `npm ci && npm run build` in `frontend/`. Set `ENVIRONMENT=development` and `PAURU_RUST_LOGIN=1` before starting the listener, then open `http://127.0.0.1:8081/admin/`. This enables password login, switching into a direct child shop, returning to the home shop and revoking other sessions. Each writes to the development data stores. The listener deliberately treats all login traffic as loopback, including the shared address throttle. Do not expose it through a reverse proxy.
+
+Password login uses the existing Argon2id hashes, lock counters and hashed Redis session keys. The login flag is ignored outside development and test environments. Session changes also require the CSRF header. Shop switching preserves Redis expiry. The PostgreSQL audit log and Redis are separate systems, so a connection failure can leave a session change without an audit row.
+
+The setup status and dashboard checklist endpoints read existing configuration. The payment check recognizes local card accounts, Stars and sandbox Zibal. Other enabled gateways that need external verification are marked unverified rather than claiming readiness. The builds endpoint queries GitHub with a 15-second in-memory cache after checking staff access. It returns an error field when offline. This server does not yet support first-install setup, Telegram code login, payment mutations or all management pages.

@@ -724,12 +724,12 @@ function RangeCard({ data }: { data: Dashboard }) {
 }
 interface Readiness {
   ready: boolean;
-  checks: { key: string; ok: boolean; to: string }[];
+  checks: { key: string; ok: boolean; to: string; unverified?: boolean }[];
 }
 
 /** What still stops this shop from selling: bot, panels, plans, payments, support, terms. */
 function ReadinessCard() {
-  const { t } = useSession();
+  const { t, locale } = useSession();
   const { data } = useLoad<Readiness>("/api/admin/readiness");
   if (!data) return null;
   return (
@@ -743,6 +743,7 @@ function ReadinessCard() {
             <span aria-hidden="true">{check.ok ? "✅" : "⬜"}</span>
             <Link to={check.to} className="hover:underline">
               {t(`ready_${check.key}`)}
+              {check.unverified && (locale === "fa" ? " · نیازمند بررسی درگاه" : " · Verify gateway availability")}
             </Link>
           </li>
         ))}

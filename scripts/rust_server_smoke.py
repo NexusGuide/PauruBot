@@ -16,6 +16,7 @@ from uuid import uuid4
 import asyncpg
 import httpx
 from alembic.script import ScriptDirectory
+from argon2 import PasswordHasher
 from redis import Redis
 
 from paurubot import __version__
@@ -75,6 +76,13 @@ def sessions(client: httpx.Client, url: str, staff: int, writes: bool) -> None:
         def admin(route: str, n: int = 0):
             return client.get("/api/admin/" + route, headers={"cookie": "pb_session=" + tokens[n]})
 
+        assert admin("system/builds?branch=dev").json()["error"] == "github_unreachable"
+        assert admin("system/builds?branch=%20").status_code == 422
+        assert admin("system/builds", 10).status_code == 403
+        assert admin("readiness", 10).status_code == 403
+        checks = {item["key"]: item["ok"] for item in admin("readiness").json()["checks"]}
+        assert checks["payments"] and checks["panels"] and checks["terms"] and not checks["support"]
+        assert not admin("readiness", 1).json()["checks"][3]["ok"]
         assert client.get("/api/admin/dashboard").status_code == 401
         assert admin("dashboard?badges=invalid").status_code == 422
         assert admin("dashboard?badges=true").json() == {"open_tickets": 1, "pending_receipts": 1}
@@ -279,6 +287,13 @@ def sessions(client: httpx.Client, url: str, staff: int, writes: bool) -> None:
         assert signed_out.status_code == 200 and len(signed_out.headers.get_list("set-cookie")) == 2
         assert not cache.sismember(index, keys[0])
         assert request(1).status_code == 200
+        if writes:
+            kept = {"cookie": "pb_session=" + tokens[1], "x-csrf-token": "private"}
+            result = client.delete("/api/auth/sessions/others", headers=kept)
+            assert result.json() == {"revoked": 2}
+            assert request(1).status_code == 200
+            assert request(7).status_code == 200
+            assert not cache.exists(keys[2], keys[3])
         assert request(0).status_code == 401
     finally:
         cache.delete(index, *keys)
@@ -288,6 +303,13 @@ def sessions(client: httpx.Client, url: str, staff: int, writes: bool) -> None:
 def probe(root: Path, db: str, redis: str, expected: int, staff: int = 0, writes: bool = False) -> None:
     env = dict(
         os.environ,
+        ENVIRONMENT="test",
+        PAURUBOT_GITHUB_REPO="offline",
+        PAURU_RUST_LOGIN="1" if writes else "0",
+        PUBLIC_URL="http://127.0.0.1",
+        LOGIN_MAX_ATTEMPTS="1",
+        LOGIN_LOCK_SECONDS="30",
+        SESSION_TTL_SECONDS="120",
         PAURU_RUST_INBOX_WRITES="1" if writes else "0",
         PAURU_RUST_JOB_WRITES="1" if writes else "0",
         DATABASE_URL=db,
@@ -305,7 +327,36 @@ def probe(root: Path, db: str, redis: str, expected: int, staff: int = 0, writes
                 assert client.get("/readyz").status_code == expected
                 if expected != 200:
                     return
+                assert client.get("/api/setup/status").json() == {"setup_required": False}
                 sessions(client, redis, staff, writes)
+                login = "/api/auth/login"
+                credentials = {"username": f" User{staff} ", "password": f"test-only-{staff}"}
+                if not writes:
+                    assert client.post(login, json=credentials).status_code == 404
+                else:
+                    denied = client.post(login, json=credentials, headers={"origin": "https://other.invalid"})
+                    assert denied.status_code == 403 and denied.json()["error"] == "bad_origin"
+                    signed = client.post(login, json=credentials, timeout=25)
+                    assert signed.status_code == 200 and signed.json()["id"] == staff, signed.text
+                    assert "HttpOnly" in signed.headers.get_list("set-cookie")[0]
+                    assert client.get("/api/auth/me").json() == signed.json()
+                    assert client.get("/api/admin/dashboard").json()["customers"] == 1
+                    csrf = signed.json()["csrf_token"]
+                    secured = {"x-csrf-token": csrf}
+                    switch = "/api/auth/switch-shop"
+                    assert client.post(switch, json={"shop_id": 2}).status_code == 403
+                    assert client.post(switch, headers=secured, json={"shop_id": 99}).status_code == 404
+                    assert client.post(switch, headers=secured, json={"shop_id": 2}).json()["shop_id"] == 2
+                    assert client.get("/api/admin/dashboard").json()["revenue_today"] == 999
+                    assert client.post("/api/auth/exit-shop", headers=secured).json()["shop_id"] == 1
+                    assert client.get("/api/admin/dashboard").json()["revenue_today"] == 100
+                    assert client.delete("/api/auth/sessions/others").status_code == 403
+                    assert client.delete("/api/auth/sessions/others", headers=secured).json() == {"revoked": 0}
+                    assert client.post("/api/auth/logout", headers={"x-csrf-token": csrf}).status_code == 200
+                    assert client.get("/api/auth/me").status_code == 401
+                    assert client.post(login, json={**credentials, "password": "wrong"}, timeout=25).status_code == 401
+                    locked = client.post(login, json=credentials)
+                    assert locked.status_code == 429 and int(locked.headers["retry-after"]) > 0
                 assert client.get("/").headers["location"] == "/admin/"
                 assert client.get("/admin/users").text == "admin"
                 assert client.get("/app/").text == "app"
@@ -339,6 +390,7 @@ async def main() -> None:
                 CREATE TABLE shop_domains(host text);
                 INSERT INTO shop_domains VALUES ('example.org');
                 CREATE TABLE staff(id bigint PRIMARY KEY,shop_id bigint,is_active bool,session_version int,role text,username text,display_name text,reseller_profile_id bigint);
+                ALTER TABLE staff ADD COLUMN password_hash text;
                 CREATE TABLE reseller_profiles(id bigint,shop_id bigint,is_active bool,expires_at timestamptz,permissions json,parent_id bigint);
                 INSERT INTO reseller_profiles VALUES(1,1,true,NULL,'["services.read","staff.manage"]',NULL),(2,1,true,now()-interval '1 day','["services.read"]',NULL),(3,2,true,NULL,'["services.read"]',NULL);
                 ALTER TABLE reseller_profiles ADD COLUMN customer_id bigint;
@@ -434,7 +486,10 @@ async def main() -> None:
                 INSERT INTO jobs(id,shop_id,status,created_at) VALUES (1,1,'queued',now()),(2,1,'dead',now()),(3,2,'running',now());
                 INSERT INTO jobs(id,shop_id,queue,status) VALUES (4,2,'notify','dead'),(5,2,'notify','failed');
                 UPDATE jobs SET queue='rollback' WHERE id=2;
+                CREATE TABLE partner_bot_configs(shop_id bigint,parent_shop_id bigint,hold_sales bool,allowed_gateways json);
+                INSERT INTO partner_bot_configs VALUES(2,1,true,'["stars"]');
                 CREATE TABLE shop_settings(shop_id int,key text,value jsonb);
+                INSERT INTO shop_settings VALUES (1,'stars_enabled','true');
                 INSERT INTO shop_settings VALUES (1,'child_bot_default_features','{"broadcasts":false}'),(2,'child_bot_features','{"card_payments":true}'),(1,'install_app',
                     '{"name":"Shop","revision":"2","icons":{"icon-192.png":"bmV3"}}');
             """)
@@ -457,6 +512,12 @@ async def main() -> None:
                ($1::bigint,1,true,1,'owner',NULL),($1+1,1,false,1,'owner',NULL),
                ($1+2,1,true,1,'reseller',1),($1+3,2,true,1,'merchant',NULL),
                ($1+4,1,true,1,'reseller',2),($1+5,1,true,1,'reseller',3),($1+6,1,true,1,'reseller',4)""",
+                staff,
+            )
+            await conn.execute(
+                f"UPDATE {schema}.staff SET username=$1,password_hash=$2 WHERE id=$3",
+                f"user{staff}",
+                PasswordHasher(parallelism=1).hash(f"test-only-{staff}"),
                 staff,
             )
             probe(root, dsn, redis, 200, staff)

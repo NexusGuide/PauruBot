@@ -1,4 +1,6 @@
 //! Browser session validation, inventory and sign-out. Raw cookie values never leave this boundary.
+pub mod login;
+mod manage;
 use super::App;
 use axum::{
     Json,
@@ -14,7 +16,7 @@ use sha2::{Digest, Sha256};
 use std::time::Duration;
 use tokio::time::timeout;
 
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize, serde::Serialize)]
 struct Session {
     staff_id: i64,
     shop_id: i64,
@@ -26,6 +28,8 @@ struct Session {
 }
 #[derive(Clone, Copy)]
 pub(crate) enum Action<'a> {
+    Readiness,
+    Builds,
     Commerce(super::commerce::Report<'a>),
     Inbox(super::inbox::Request),
     Dashboard(super::dashboard::Window, bool),
@@ -36,6 +40,7 @@ pub(crate) enum Action<'a> {
     Change(super::job_actions::Change<'a>),
     List,
     Profile,
+    Manage(manage::Change),
     Logout,
 }
 impl Action<'_> {
@@ -44,6 +49,7 @@ impl Action<'_> {
     }
 }
 pub(crate) enum Failure {
+    ChildNotFound,
     BadSort,
     NotFound,
     Conflict(&'static str),
@@ -53,6 +59,10 @@ pub(crate) enum Failure {
     Missing,
     Revoked,
     Unavailable,
+}
+fn valid_key(k: &str) -> bool {
+    k.strip_prefix("session:")
+        .is_some_and(|hash| hash.len() == 64 && hash.bytes().all(|b| b.is_ascii_hexdigit()))
 }
 fn key(headers: &HeaderMap) -> Option<String> {
     if headers.contains_key(header::AUTHORIZATION) {
@@ -91,8 +101,8 @@ async fn read(app: &App, headers: &HeaderMap, action: Action<'_>) -> Result<Valu
         .get(&current)
         .await
         .map_err(|_| Failure::Unavailable)?;
-    let data: Session =
-        serde_json::from_str(&raw.ok_or(Failure::Missing)?).map_err(|_| Failure::Missing)?;
+    let raw = raw.ok_or(Failure::Missing)?;
+    let data: Session = serde_json::from_str(&raw).map_err(|_| Failure::Missing)?;
     let (active, shop, version) = sqlx::query_as::<_, (bool, i64, i32)>(
         "SELECT is_active,shop_id,session_version FROM staff WHERE id=$1",
     )
@@ -110,11 +120,14 @@ async fn read(app: &App, headers: &HeaderMap, action: Action<'_>) -> Result<Valu
     ) {
         return Err(Failure::Revoked);
     }
-    if matches!(action, Action::Logout) || action.writes() {
+    if matches!(action, Action::Logout | Action::Manage(_)) || action.writes() {
         use subtle::ConstantTimeEq;
         let supplied = headers.get("x-csrf-token").ok_or(Failure::Csrf)?;
         if data.csrf.is_empty() || !bool::from(data.csrf.as_bytes().ct_eq(supplied.as_bytes())) {
             return Err(Failure::Csrf);
+        }
+        if let Action::Manage(change) = action {
+            return manage::apply(app, &mut cache, &current, &raw, data, change).await;
         }
         if action.writes() {
             return identity(app, data, action).await;
@@ -137,6 +150,8 @@ async fn read(app: &App, headers: &HeaderMap, action: Action<'_>) -> Result<Valu
     if matches!(
         action,
         Action::Profile
+            | Action::Readiness
+            | Action::Builds
             | Action::Commerce(_)
             | Action::Inbox(_)
             | Action::Dashboard(..)
@@ -151,10 +166,7 @@ async fn read(app: &App, headers: &HeaderMap, action: Action<'_>) -> Result<Valu
         .smembers(format!("staff_sessions:{}", data.staff_id))
         .await
         .map_err(|_| Failure::Unavailable)?;
-    keys.retain(|k| {
-        k.strip_prefix("session:")
-            .is_some_and(|hash| hash.len() == 64 && hash.bytes().all(|b| b.is_ascii_hexdigit()))
-    });
+    keys.retain(|k| valid_key(k));
     keys.sort();
     let mut items = Vec::new();
     for chunk in keys.chunks(128) {
@@ -201,6 +213,10 @@ pub(crate) async fn response(app: &App, headers: &HeaderMap, action: Action<'_>)
             return super::admin::download(value);
         }
         Ok(Ok(value)) => (StatusCode::OK, value),
+        Ok(Err(Failure::ChildNotFound)) => (
+            StatusCode::NOT_FOUND,
+            json!({"error":"child_shop_not_found"}),
+        ),
         Ok(Err(Failure::BadSort)) => (
             StatusCode::UNPROCESSABLE_ENTITY,
             json!({"error":"bad_sort"}),
@@ -340,6 +356,27 @@ async fn identity(app: &App, data: Session, action: Action<'_>) -> Result<Value,
             features.insert(spec.key.clone(), json!(enabled));
         }
         result["child_features"] = Value::Object(features);
+    }
+    if matches!(action, Action::Readiness) {
+        if data.acting_shop_id.is_some_and(|target| target != shop)
+            || role == "reseller"
+            || !grants.contains(&"dashboard.view")
+        {
+            return Err(Failure::Forbidden);
+        }
+        let payload = super::readiness::fetch(&mut tx, shop, &result["child_features"]).await?;
+        tx.commit().await?;
+        return Ok(payload);
+    }
+    if matches!(action, Action::Builds) {
+        if data.acting_shop_id.is_some_and(|target| target != shop)
+            || role == "reseller"
+            || !grants.contains(&"settings.read")
+        {
+            return Err(Failure::Forbidden);
+        }
+        tx.commit().await?;
+        return Ok(Value::Null);
     }
     if let Action::Commerce(report) = action {
         if data.acting_shop_id.is_some_and(|target| target != shop)
