@@ -17,6 +17,7 @@ from paurubot.db.models.foxima import (
     TemporaryBotText,
     UiDecorMessage,
 )
+from paurubot.native import core as native
 
 MEDIA_SECTIONS: tuple[str, ...] = (
     "start",
@@ -96,6 +97,10 @@ SERVICE_KEYBOARD_SCREENS: dict[str, list[str]] = {
 }
 
 
+def _pairs(rows: list[dict[str, str]]) -> list[tuple[str, str]]:
+    return [(str(r.get("label") or ""), str(r.get("value") or "")) for r in rows]
+
+
 def render_table_html(
     rows: list[dict[str, str]],
     *,
@@ -104,6 +109,8 @@ def render_table_html(
     use_blockquote: bool = True,
 ) -> str:
     """Render structured key-value rows as a clean Telegram HTML table (no Premium needed)."""
+    if native is not None:
+        return str(native.message_table(_pairs(rows), title, footer, use_blockquote)[0])
     parts: list[str] = []
     if title.strip():
         parts.append(f"<b>{escape(title.strip())}</b>")
@@ -129,6 +136,8 @@ def render_table_html(
 
 def render_table_plain(rows: list[dict[str, str]], *, title: str = "", footer: str = "") -> str:
     """Plain-text fallback for the Telegram Table Builder."""
+    if native is not None:
+        return str(native.message_table(_pairs(rows), title, footer, False)[1])
     lines: list[str] = []
     if title.strip():
         lines.append(title.strip())

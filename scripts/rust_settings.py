@@ -6,6 +6,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from paurubot.api.routes.foxima import FOXIMA_SETTING_KEYS
+from paurubot.bot import button_looks, menu
 from paurubot.core import settings as s
 from paurubot.foxima import ux
 from paurubot.payments.engine import PROVIDERS
@@ -21,6 +22,9 @@ def catalog():
         "sections": list(s.DAILY_SECTIONS),
         "providers": sorted(PROVIDERS),
         "foxima": list(FOXIMA_SETTING_KEYS),
+        "labels": list(button_looks.label_keys()),
+        "buttons": list(menu.BUTTONS),
+        "menu": menu.DEFAULT_LAYOUT,
         "layout": ux.default_account_layout(),
         "metadata": dict(
             media_sections=list(ux.MEDIA_SECTIONS),

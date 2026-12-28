@@ -17,6 +17,9 @@ pub struct Spec {
 #[derive(Deserialize)]
 pub struct Catalog {
     pub specs: Vec<Spec>,
+    pub labels: Vec<String>,
+    pub buttons: Vec<String>,
+    pub menu: Value,
     pub foxima: Vec<String>,
     pub metadata: Value,
     layout: Value,

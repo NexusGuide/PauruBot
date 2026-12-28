@@ -1,9 +1,11 @@
 //! Shop administration. Each route is paired with an operation at registration time.
 //! Table names, projections and write columns are all static allowlists.
+mod announcements;
 mod codes;
 mod desk;
 mod foxima;
 mod growth;
+mod messages;
 mod records;
 mod reports;
 use super::{
@@ -27,6 +29,20 @@ use std::collections::HashMap;
 type Result<T> = std::result::Result<T, Failure>;
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Op {
+    Texts,
+    TempTexts,
+    Variables,
+    Looks,
+    Links,
+    Announcements,
+    ResetTexts,
+    SaveTemp,
+    RevertTemp,
+    PreviewTable,
+    Publish,
+    Revoke,
+    ResetText,
+    SaveText,
     Settings,
     FxSettings,
     Files,
@@ -86,6 +102,8 @@ pub struct Request<'a> {
     op: Op,
     id: Option<i64>,
     body: &'a Value,
+    locale: Option<&'a str>,
+    text_key: Option<&'a str>,
     set_id: Option<&'a str>,
     status: Option<&'a str>,
     cid: Option<&'a str>,
@@ -94,6 +112,27 @@ pub struct Request<'a> {
 }
 pub fn routes() -> Router<App> {
     let router = Router::new()
+        .route("/api/admin/texts", get(handle).layer(Extension(Texts)))
+        .route(
+            "/api/admin/foxima/temp-texts",
+            get(handle).layer(Extension(TempTexts)),
+        )
+        .route(
+            "/api/admin/message-variables",
+            get(handle).layer(Extension(Variables)),
+        )
+        .route(
+            "/api/admin/button-looks",
+            get(handle).layer(Extension(Looks)),
+        )
+        .route(
+            "/api/admin/quick-links",
+            get(handle).layer(Extension(Links)),
+        )
+        .route(
+            "/api/admin/announcements",
+            get(handle).layer(Extension(Announcements)),
+        )
         .route(
             "/api/admin/settings",
             get(handle).layer(Extension(Settings)),
@@ -192,6 +231,38 @@ pub fn routes() -> Router<App> {
         return router;
     }
     router
+        .route(
+            "/api/admin/texts/reset",
+            post(handle).layer(Extension(ResetTexts)),
+        )
+        .route(
+            "/api/admin/foxima/temp-texts",
+            post(handle).layer(Extension(SaveTemp)),
+        )
+        .route(
+            "/api/admin/foxima/temp-texts/{item_id}/revert",
+            post(handle).layer(Extension(RevertTemp)),
+        )
+        .route(
+            "/api/admin/foxima/rich-table/preview",
+            post(handle).layer(Extension(PreviewTable)),
+        )
+        .route(
+            "/api/admin/announcements",
+            post(handle).layer(Extension(Publish)),
+        )
+        .route(
+            "/api/admin/announcements/{row_id}/revoke",
+            post(handle).layer(Extension(Revoke)),
+        )
+        .route(
+            "/api/admin/texts/{locale}/{key}",
+            put(handle).layer(Extension(SaveText)),
+        )
+        .route(
+            "/api/admin/texts/{locale}/{key}",
+            delete(handle).layer(Extension(ResetText)),
+        )
         .route(
             "/api/admin/foxima/file-rules",
             post(handle).layer(Extension(AddFile)),
@@ -409,7 +480,12 @@ async fn handle(
     let id = match params
         .values()
         .next()
-        .filter(|_| !matches!(op, DeleteButtons | SetMedia | DeleteMedia))
+        .filter(|_| {
+            !matches!(
+                op,
+                DeleteButtons | SetMedia | DeleteMedia | SaveText | ResetText
+            )
+        })
         .map(|s| s.parse::<i64>())
         .transpose()
     {
@@ -432,10 +508,27 @@ async fn handle(
             return sessions::invalid(&headers, &["offset"]);
         }
     }
+    if op == Announcements {
+        limit = query.get("limit").map_or(20, |v| v.parse().unwrap_or(-1));
+        if !(1..=50).contains(&limit) {
+            return sessions::invalid(&headers, &["limit"]);
+        }
+        if let Some(v) = query.get("before") {
+            offset = v.parse().unwrap_or(-1);
+            if offset <= 0 {
+                return sessions::invalid(&headers, &["before"]);
+            }
+        }
+    }
     let mut body = Value::Null;
     if matches!(
         op,
-        AddFile
+        SaveText
+            | ResetTexts
+            | SaveTemp
+            | PreviewTable
+            | Publish
+            | AddFile
             | AddMap
             | AddShelf
             | SetOverride
@@ -470,6 +563,8 @@ async fn handle(
         op,
         id,
         body: &body,
+        locale: params.get("locale").map(String::as_str),
+        text_key: params.get("key").map(String::as_str),
         set_id: params
             .get("set_id")
             .or_else(|| params.get("section_id"))
@@ -485,7 +580,13 @@ impl Request<'_> {
     pub fn writes(self) -> bool {
         !matches!(
             self.op,
-            Settings
+            Texts
+                | TempTexts
+                | Variables
+                | Looks
+                | Links
+                | Announcements
+                | Settings
                 | FxSettings
                 | Files
                 | Shelves
@@ -513,6 +614,10 @@ impl Request<'_> {
     }
     pub fn allowed(self, permissions: &[&str]) -> bool {
         let key = match self.op {
+            Texts | SaveText | ResetTexts | ResetText => "texts.write",
+            TempTexts | Variables | Looks | Links | PreviewTable => "settings.read",
+            SaveTemp | RevertTemp => "settings.write",
+            Announcements | Publish | Revoke => "broadcast.send",
             Save(Location | Category) | Remove(Location | Category) => "catalog.write",
             Save(Group) | Price => "resellers.manage",
             Save(_) | Remove(_) => "settings.write",
@@ -548,6 +653,11 @@ impl Request<'_> {
             cid: self.cid,
         };
         match self.op {
+            Announcements | Publish | Revoke => announcements::execute(&mut ctx, self).await,
+            Texts | SaveText | ResetTexts | ResetText | TempTexts | SaveTemp | RevertTemp
+            | Variables | Looks | Links | PreviewTable => {
+                messages::execute(&mut ctx, self, off).await
+            }
             Settings | FxSettings => foxima::settings(&mut ctx, self.op, off).await,
             Files | Shelves | Overrides | Media | Cards | Telemetry | Deposits | Disputes
             | Tronado | TrustQueue => foxima::read(&mut ctx, self).await,

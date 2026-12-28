@@ -58,6 +58,7 @@ impl Action<'_> {
     }
 }
 pub(crate) enum Failure {
+    TextProblems(Vec<String>),
     Rule(&'static str),
     ChildNotFound,
     BadSort,
@@ -230,6 +231,10 @@ pub(crate) async fn response(app: &App, headers: &HeaderMap, action: Action<'_>)
         Ok(Err(Failure::ChildNotFound)) => (
             StatusCode::NOT_FOUND,
             json!({"error":"child_shop_not_found"}),
+        ),
+        Ok(Err(Failure::TextProblems(problems))) => (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            json!({"error":{"problems":problems}}),
         ),
         Ok(Err(Failure::Rule(key))) => (StatusCode::UNPROCESSABLE_ENTITY, json!({"error":key})),
         Ok(Err(Failure::BadSort)) => (

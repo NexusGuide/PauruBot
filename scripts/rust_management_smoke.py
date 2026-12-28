@@ -114,13 +114,14 @@ def exercise(c):
     }
     expected.add(("GET", "search"))
     passed = set()
-    assert len(expected) >= 76
+    assert len(expected) >= 90
 
     def call(method, path, body=None, status=200):
         r = c.request(method, "/api/admin/" + path, json=body)
         assert r.status_code == status, (method, path, r.status_code, r.text[:200])
         if status == 200:
             route = re.sub(r"/(\d+|[a-f0-9]{24})(?=/|$)", "/{}", path.split("?")[0])
+            route = re.sub(r"^texts/(fa|en)/[^/]+$", "texts/{}/{}", route)
             passed.add((method, route.replace("section-media/start", "section-media/{}")))
         return r.json()
 
@@ -283,6 +284,60 @@ def exercise(c):
     card = create("foxima/card-rules", card_number="1234-5678", customer_id=1, rule_kind="block")
     assert get("foxima/card-rules")["items"][0]["card_number"] == "12345678"
     delete(f"foxima/card-rules/{card}")
+    from paurubot import i18n
+    from paurubot.api.routes.admin.bot_links import message_variables
+    from paurubot.bot.button_looks import label_keys
+    from paurubot.foxima.ux import render_table_html, render_table_plain
+
+    assert get("message-variables") == asyncio.run(message_variables(None))
+    links = get("quick-links")
+    assert links["bot_username"] == "demo" and any(v["start"] == "go_buy" and v["on"] for v in links["items"])
+    for value in ["{name.__class__}", "{invalid}", "<b>open", "test\nline", "a" * 65]:
+        call("PUT", "texts/fa/btn_buy", {"value": value}, 422)
+    call("PUT", "texts/de/btn_buy", {"value": "no"}, 404)
+    put("texts/fa/btn_buy", value="خرید")
+    put("texts/en/btn_buy", value="Order")
+    full = get("texts")
+    assert [v["key"] for v in full["items"]] == i18n.keys()
+    for v in full["items"]:
+        k = v["key"]
+        assert v["defaults"] == {lang: i18n.catalog(lang).get(k, "") for lang in i18n.LOCALES}
+        assert v["variables"] == sorted(i18n.fields(v["defaults"]["fa"]))
+    labels = get("button-looks")["items"]
+    assert [v["key"] for v in labels] == list(label_keys())
+    assert dict(key="btn_buy", fa="خرید", en="Order") in labels
+    assert delete("texts/en/btn_buy")["value"] == i18n.catalog("en")["btn_buy"]
+    assert call("POST", "texts/reset", {"keys": ["btn_buy", "btn_buy"]}) == {"reset": 1}
+    tmp = dict(text_key="btn_buy", temporary_value="sale", original_value="test", ttl_minutes=15)
+    call("POST", "foxima/temp-texts", dict(tmp, ttl_minutes=0), 422)
+    tid = create("foxima/temp-texts", **tmp)
+    assert create("foxima/temp-texts", **dict(tmp, original_value="overwrite", temporary_value="next")) == tid
+    current = get("foxima/temp-texts")["items"][0]
+    assert current["original_value"] == "test" and current["temporary_value"] == "next"
+    assert call("POST", f"foxima/temp-texts/{tid}/revert") == {"reverted": tid}
+    assert not get("foxima/temp-texts")["items"]
+    rows = [dict(label="A & B", value="<demo>"), dict(value="سلام"), dict(label="نام"), {}]
+    body = dict(rows=rows, title="Test", footer=" <footer>")
+    assert call("POST", "foxima/rich-table/preview", body) == dict(
+        html=render_table_html(**body), plain=render_table_plain(**body)
+    )
+    notice = dict(
+        title="اطلاعیه",
+        text="sample",
+        kind="operational",
+        request_key="a6dc9f7a-7b5f-45de-b1d3-68eeaf30fafc",
+        starts_at="2025-01-01T04:30:00.120+03:30",
+    )
+    first = call("POST", "announcements", notice)["item"]
+    assert first["starts_at"] == "2025-01-01T01:00:00.120000+00:00"
+    assert call("POST", "announcements", dict(notice, starts_at=first["starts_at"]))["item"] == first
+    call("POST", "announcements", dict(notice, text="changed"), 409)
+    call("POST", "announcements", dict(notice, starts_at="2026-02-31T12:00:00Z"), 422)
+    call("POST", "announcements", dict(notice, request_key=str(uuid4()), starts_at=None))
+    before = get("announcements?limit=1")["next_before"]
+    assert get(f"announcements?before={before}")["items"] == [first]
+    revoked = call("POST", f"announcements/{first['id']}/revoke")["item"]
+    assert revoked["revoked_at"] and call("POST", f"announcements/{first['id']}/revoke")["item"] == revoked
     assert expected <= passed, expected - passed
     print(f"{len(expected)} native admin operations exercised successfully")
 
@@ -364,6 +419,27 @@ async def main():
                 PUBLIC_URL="http://127.0.0.1",
             )
             await asyncio.to_thread(probe, env, cache, key, token)
+            from paurubot.core.announcements import Publish, _fingerprint
+
+            fingerprint = _fingerprint(
+                Publish.model_validate(
+                    dict(
+                        title="اطلاعیه",
+                        text="sample",
+                        kind="operational",
+                        request_key="a6dc9f7a-7b5f-45de-b1d3-68eeaf30fafc",
+                        starts_at="2025-01-01T04:30:00.120+03:30",
+                    )
+                )
+            )
+            assert (
+                await conn.scalar(text("select fingerprint from announcements where revoked_at is not null"))
+                == fingerprint
+            )
+            assert (
+                await conn.scalar(text("select count(*) from audit_log where action='announcement.revoke'"))
+                == 1
+            )
             assert await conn.scalar(text("select count(*) from ticket_messages where is_internal")) == 1
             assert await conn.scalar(text("select count(*) from audit_log where action='ticket.reopen'")) == 1
             assert await conn.scalar(text("select count(*) from jobs where kind='private_code'")) == 1

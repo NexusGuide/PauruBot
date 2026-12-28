@@ -20,6 +20,7 @@ RUN pip wheel --require-hashes --wheel-dir /wheels -r requirements.lock
 FROM rust:1.90.0-slim-bookworm AS native
 WORKDIR /native
 COPY rust/ ./
+COPY paurubot/i18n/ /paurubot/i18n/
 ENV PYO3_NO_PYTHON=1
 RUN cargo test --locked -p pauru-core && cargo build --locked --release -p pauru-python
 

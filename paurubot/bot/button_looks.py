@@ -55,6 +55,13 @@ def clean(value: Any) -> dict[str, dict[str, str]]:
 
     if not isinstance(value, dict) or len(value) > 1000:
         raise SettingError("button_looks_invalid")
+    from paurubot.bot import menu
+
+    if menu.native is not None:
+        try:
+            return menu.native_styles(value, True)
+        except ValueError as exc:
+            raise SettingError(str(exc)) from exc
     known = set(label_keys())
     out: dict[str, dict[str, str]] = {}
     for key, look in value.items():

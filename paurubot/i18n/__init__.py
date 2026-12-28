@@ -20,6 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from paurubot.core.shop_cache import ShopCache
 from paurubot.db.models import BotText
+from paurubot.native import core as native
 
 LOCALE_DIR = Path(__file__).parent
 LOCALES = ("fa", "en")
@@ -72,6 +73,10 @@ def fields(template: str) -> set[str]:
 
 
 def render(template: str, params: dict[str, Any]) -> str:
+    if native is not None:
+        result = native.message_render(template, params)
+        if isinstance(result, str):
+            return result
     try:
         return _formatter.vformat(template, (), params)
     except (KeyError, ValueError, IndexError, AttributeError):
@@ -193,6 +198,8 @@ class Texts:
         return other
 
     def raw(self, key: str) -> str:
+        if native is not None:
+            return self._overrides.get(self.locale, {}).get(key) or str(native.message_text(self.locale, key))
         return (
             self._overrides.get(self.locale, {}).get(key)
             or catalog(self.locale).get(key)

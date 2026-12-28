@@ -208,6 +208,12 @@ fn payment_review(
 }
 #[pymodule]
 fn _pauru(m: &Bound<'_, PyModule>) -> PyResult<()> {
+    m.add_function(wrap_pyfunction!(menu_layout, m)?)?;
+    m.add_function(wrap_pyfunction!(menu_styles, m)?)?;
+    m.add_function(wrap_pyfunction!(menu_help, m)?)?;
+    m.add_function(wrap_pyfunction!(message_text, m)?)?;
+    m.add_function(wrap_pyfunction!(message_render, m)?)?;
+    m.add_function(wrap_pyfunction!(message_table, m)?)?;
     m.add_function(wrap_pyfunction!(setting_check, m)?)?;
     m.add_function(wrap_pyfunction!(setting_coerce, m)?)?;
     m.add_function(wrap_pyfunction!(amount_due, m)?)?;
@@ -389,4 +395,52 @@ fn setting_check(key: &str, v: &Bound<'_, PyAny>) -> PyResult<()> {
         Ok(())
     };
     check.map_err(PyValueError::new_err)
+}
+
+use pauru_core::messages;
+#[pyfunction]
+fn message_text(locale: &str, key: &str) -> String {
+    messages::lookup(locale, key).into()
+}
+#[pyfunction]
+fn message_render(template: &str, params: &Bound<'_, PyDict>) -> Option<String> {
+    messages::render(template, |name| {
+        let value = params.get_item(name).ok()??;
+        if value.is_exact_instance_of::<PyString>()
+            || value.is_exact_instance_of::<PyInt>()
+            || value.is_exact_instance_of::<PyBool>()
+            || value.is_none()
+        {
+            Some(value.str().ok()?.to_str().ok()?.into())
+        } else {
+            None
+        }
+    })
+}
+#[pyfunction]
+fn message_table(
+    rows: Vec<(String, String)>,
+    title: &str,
+    footer: &str,
+    quote: bool,
+) -> (String, String) {
+    messages::table(&rows, title, footer, quote)
+}
+
+#[pyfunction]
+fn menu_layout(rows: Vec<Vec<String>>) -> PyResult<Vec<Vec<String>>> {
+    pauru_core::menu::layout(rows).map_err(PyValueError::new_err)
+}
+#[pyfunction]
+fn menu_styles(
+    entries: Vec<(String, String, String)>,
+    labels: bool,
+) -> PyResult<pauru_core::menu::Looks> {
+    pauru_core::menu::styles(entries, labels).map_err(PyValueError::new_err)
+}
+#[pyfunction]
+fn menu_help(
+    entries: Vec<(String, String, String)>,
+) -> PyResult<Vec<std::collections::HashMap<String, String>>> {
+    pauru_core::menu::help(entries).map_err(PyValueError::new_err)
 }

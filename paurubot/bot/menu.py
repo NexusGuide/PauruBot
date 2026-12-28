@@ -60,6 +60,16 @@ def validate_layout(value: Any) -> list[list[str]]:
     """Rows of known button ids, each used once. `buy` and `services` can't be hidden."""
     if not isinstance(value, list) or len(value) > MAX_ROWS:
         raise LayoutError("menu_layout_invalid")
+    if native is not None:
+        if not all(isinstance(row, list) for row in value):
+            raise LayoutError("menu_layout_invalid")
+        try:
+            rows_native: list[list[str]] = native.menu_layout(value)
+            return rows_native
+        except TypeError as exc:
+            raise LayoutError("menu_layout_invalid") from exc
+        except ValueError as exc:
+            raise LayoutError(str(exc)) from exc
     seen: set[str] = set()
     rows: list[list[str]] = []
     for row in value:
@@ -78,9 +88,25 @@ def validate_layout(value: Any) -> list[list[str]]:
     return rows
 
 
+def native_styles(value: dict[str, Any], labels: bool) -> dict[str, dict[str, str]]:
+    assert native is not None
+    entries = []
+    for key, look in value.items():
+        if not isinstance(key, str) or not isinstance(look, dict):
+            raise ValueError("button_looks_invalid" if labels else "button_styles_invalid")
+        entries.append((key, str(look.get("style") or ""), str(look.get("emoji_id") or "")))
+    result: dict[str, dict[str, str]] = native.menu_styles(entries, labels)
+    return result
+
+
 def validate_styles(value: Any) -> dict[str, dict[str, str]]:
     if not isinstance(value, dict):
         raise LayoutError("button_styles_invalid")
+    if native is not None:
+        try:
+            return native_styles(value, False)
+        except ValueError as exc:
+            raise LayoutError(str(exc)) from exc
     clean: dict[str, dict[str, str]] = {}
     for button, style in value.items():
         if button not in BUTTONS and button != "admin":
@@ -298,6 +324,19 @@ def validate_help(value: Any) -> list[dict[str, str]]:
     """Help topics behind the guide button: a title and a text, or a title and a link (BOT-05)."""
     if not isinstance(value, list) or len(value) > 20:
         raise LayoutError("help_items_invalid")
+    if native is not None:
+        if not all(isinstance(item, dict) for item in value):
+            raise LayoutError("help_items_invalid")
+        try:
+            topics: list[dict[str, str]] = native.menu_help(
+                [
+                    (str(item.get("title") or ""), str(item.get("text") or ""), str(item.get("url") or ""))
+                    for item in value
+                ]
+            )
+            return topics
+        except ValueError as exc:
+            raise LayoutError(str(exc)) from exc
     clean = []
     for item in value:
         if not isinstance(item, dict):
