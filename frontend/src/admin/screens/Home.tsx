@@ -183,7 +183,7 @@ function RecentOrders() {
             <Money amount={order.amount} />
             <Status value={order.status} />
           </Link>
-        )) : <Empty title={t("dash_no_sales")} />}
+        )) : <Empty title={locale === "fa" ? "هنوز سفارشی ثبت نشده است." : "No orders yet."} />}
       </Async>
     </Section>
   );

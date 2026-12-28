@@ -88,7 +88,7 @@ function MotionControl() {
   );
 }
 
-function CountPill({ n, tone = "wait" }: { n: number; tone?: "wait" | "brand" }) {
+function CountPill({ n, tone = "wait", compact }: { n: number; compact?: boolean; tone?: "wait" | "brand" }) {
   const { locale } = useSession();
   if (n <= 0) return null;
   return (
@@ -97,7 +97,7 @@ function CountPill({ n, tone = "wait" }: { n: number; tone?: "wait" | "brand" })
         tone === "wait" ? "bg-saffron-500 text-[#1a1406]" : "bg-[var(--accent)] text-[var(--accent-ink)]"
       }`}
     >
-      {digits(n, locale)}
+      {compact && n > 99 ? <bdi dir="ltr">{digits(99, locale)}+</bdi> : digits(n, locale)}
     </span>
   );
 }
@@ -547,8 +547,8 @@ function BottomBar({ current }: { current: Hub | undefined }) {
                 <span className={pill(active)}>
                   <Icon name={tab.icon} size={18} />
                   {n > 0 && (
-                    <span className="absolute -top-0.5 end-2">
-                      <CountPill n={n} />
+                    <span className="ms-0.5 inline-flex">
+                      <CountPill n={n} compact />
                     </span>
                   )}
                 </span>
