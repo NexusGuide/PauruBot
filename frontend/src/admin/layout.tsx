@@ -1,7 +1,6 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { createContext, useContext, useSyncExternalStore, useEffect, useState, type ReactNode } from "react";
 import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
 import { digits } from "@shared/format";
-import type { Dashboard } from "./api";
 import { call } from "./api";
 import { useSession } from "./session";
 import { useTheme } from "./theme";
@@ -13,7 +12,7 @@ import {
   hubLabel,
   hubTarget,
   matches,
-  MOBILE_TABS,
+  phoneTabs,
   nextOpen,
   visibleFor,
   visibleGroups,
@@ -31,36 +30,65 @@ export function useGroups(): NavGroup[] {
 
 type Counts = Partial<Record<"pending_receipts" | "open_tickets", number>>;
 
-let lastCounts: { at: number; value: Counts } | null = null;
+const CountsContext = createContext<Counts>({});
 
-/** What waits in the receipts and tickets queues, for the badges beside their names (fresh each minute). */
 export function useCounts(): Counts {
-  const { can } = useSession();
-  const { pathname } = useLocation();
-  const [counts, setCounts] = useState<Counts>(lastCounts?.value ?? {});
-  const allowed = can("dashboard.view");
-  useEffect(() => {
-    if (!allowed) return;
-    if (lastCounts && Date.now() - lastCounts.at < 60_000) {
-      setCounts(lastCounts.value);
-      return;
-    }
-    let alive = true;
-    call<Dashboard>("/api/admin/dashboard")
-      .then((data) => {
-        const value = { pending_receipts: data.pending_receipts ?? 0, open_tickets: data.open_tickets ?? 0 };
-        lastCounts = { at: Date.now(), value };
-        if (alive) setCounts(value);
-      })
-      .catch(() => undefined);
-    return () => {
-      alive = false;
-    };
-  }, [allowed, pathname]);
-  return counts;
+  return useContext(CountsContext);
 }
 
-function CountPill({ n, tone = "wait" }: { n: number; tone?: "wait" | "brand" }) {
+function useNavigationCounts(): Counts {
+  const { can, me } = useSession();
+  const allowed = can("dashboard.view") && me?.role !== "reseller";
+  const key = [me?.id, me?.shop_id, me?.acting_shop?.id, can("tickets.read"), can("payments.read")].join("/");
+  const [snapshot, setSnapshot] = useState<{ key: string; counts: Counts }>();
+  useEffect(() => {
+    if (!allowed) return;
+    let active = true;
+    let timer: number | undefined;
+    async function update() {
+      if (!active) return;
+      if (!document.hidden) {
+        try {
+          const counts = await call<Counts>("/api/admin/dashboard?badges=true");
+          if (active) setSnapshot({ key, counts });
+        } catch {
+          if (active) setSnapshot(undefined);
+        }
+      }
+      if (active) timer = window.setTimeout(update, 60_000);
+    }
+    void update();
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+    };
+  }, [allowed, key]);
+  return allowed && snapshot?.key === key ? snapshot.counts : {};
+}
+
+function subscribeMotion(callback: () => void) {
+  window.addEventListener("pauru-motion", callback);
+  return () => window.removeEventListener("pauru-motion", callback);
+}
+
+function MotionControl() {
+  const { locale } = useSession();
+  const still = useSyncExternalStore(subscribeMotion, () => document.documentElement.dataset.motion === "off");
+  const label = locale === "fa" ? "کاهش حرکت‌ها" : "Reduce motion";
+  return (
+    <button className="pu-motion" type="button" aria-label={label} title={label} aria-pressed={still}
+      onClick={() => {
+        const value = still ? "on" : "off";
+        document.documentElement.dataset.motion = value;
+        window.dispatchEvent(new Event("pauru-motion"));
+        try { localStorage.setItem("admin.motion", value); } catch { /* session only */ }
+      }}>
+      <Icon name={still ? "play" : "pause"} size={16} />
+    </button>
+  );
+}
+
+function CountPill({ n, tone = "wait", compact }: { n: number; compact?: boolean; tone?: "wait" | "brand" }) {
   const { locale } = useSession();
   if (n <= 0) return null;
   return (
@@ -69,7 +97,7 @@ function CountPill({ n, tone = "wait" }: { n: number; tone?: "wait" | "brand" })
         tone === "wait" ? "bg-saffron-500 text-[#1a1406]" : "bg-[var(--accent)] text-[var(--accent-ink)]"
       }`}
     >
-      {digits(n, locale)}
+      {compact && n > 99 ? <bdi dir="ltr">{digits(99, locale)}+</bdi> : digits(n, locale)}
     </span>
   );
 }
@@ -226,7 +254,7 @@ function Sidebar() {
   return (
     <aside
       className={`sticky top-0 hidden h-dvh shrink-0 flex-col gap-4 overflow-y-auto border-e border-[var(--line)] bg-[var(--side)] py-4 transition-[width] md:flex ${
-        rail ? "w-[76px] px-2" : "w-[264px] px-3"
+        rail ? "w-[76px] px-2" : "w-[228px] px-3"
       }`}
     >
       <div className={`flex items-center gap-2.5 ${rail ? "flex-col" : "px-1.5"}`}>
@@ -348,6 +376,7 @@ export function AccountBlock({ rail, onNavigate }: { rail?: boolean; onNavigate?
         )}
       </NavLink>
       <div className={`flex gap-1 ${rail ? "flex-col" : "px-1"}`}>
+        <span className="hidden md:flex"><MotionControl /></span>
         <button
           type="button"
           className={quiet}
@@ -477,6 +506,7 @@ function MobileHeader({ title }: { title: string }) {
         {t("brand").slice(0, 1)}
       </span>
       <p className="min-w-0 flex-1 truncate text-[0.95rem] font-bold">{title}</p>
+      <MotionControl />
       <Link
         to="/account"
         aria-label={name}
@@ -493,11 +523,7 @@ function BottomBar({ current }: { current: Hub | undefined }) {
   const groups = useGroups();
   const counts = useCounts();
   const { pathname } = useLocation();
-  const hubs = groups.flatMap((group) => group.hubs);
-  const tabs = MOBILE_TABS.flatMap((tab) => {
-    const hub = hubs.find((h) => h.key === tab.hub || hubLabel(h) === tab.hub);
-    return hub ? [{ ...tab, target: hub }] : [];
-  });
+  const tabs = phoneTabs(groups);
   const onMore = pathname === "/more" || !tabs.some((tab) => tab.target.key === current?.key);
   const item = (active: boolean) =>
     `flex flex-col items-center gap-1 pb-1 pt-2 text-[0.7rem] whitespace-nowrap ${
@@ -511,7 +537,7 @@ function BottomBar({ current }: { current: Hub | undefined }) {
       className="fixed inset-x-0 bottom-0 z-20 border-t border-[var(--line)] bg-[var(--side)]/95 backdrop-blur md:hidden"
       style={{ paddingBottom: "max(0.4rem, env(safe-area-inset-bottom))" }}
     >
-      <ul className="grid grid-cols-5">
+      <ul className="pu-dock grid" style={{ gridTemplateColumns: `repeat(${tabs.length + 1}, minmax(0, 1fr))` }}>
         {tabs.map((tab) => {
           const active = tab.target.key === current?.key && pathname !== "/more";
           const n = hubCount(tab.target, counts);
@@ -519,10 +545,10 @@ function BottomBar({ current }: { current: Hub | undefined }) {
             <li key={tab.hub}>
               <Link to={hubTarget(tab.target)} aria-current={active ? "page" : undefined} className={item(active)}>
                 <span className={pill(active)}>
-                  <Icon name={tab.icon} size={21} />
+                  <Icon name={tab.icon} size={18} />
                   {n > 0 && (
-                    <span className="absolute -top-0.5 end-2">
-                      <CountPill n={n} />
+                    <span className="ms-0.5 inline-flex">
+                      <CountPill n={n} compact />
                     </span>
                   )}
                 </span>
@@ -534,7 +560,7 @@ function BottomBar({ current }: { current: Hub | undefined }) {
         <li>
           <Link to="/more" aria-current={onMore ? "page" : undefined} className={item(onMore)}>
             <span className={pill(onMore)}>
-              <Icon name="grid" size={21} />
+              <Icon name="grid" size={18} />
             </span>
             {t("nav_more")}
           </Link>
@@ -546,6 +572,7 @@ function BottomBar({ current }: { current: Hub | undefined }) {
 
 export function Shell({ children }: { children: ReactNode }) {
   const { t, me, exitShop } = useSession();
+  const counts = useNavigationCounts();
   const [exiting, setExiting] = useState(false);
   const groups = useGroups();
   const location = useLocation();
@@ -554,7 +581,8 @@ export function Shell({ children }: { children: ReactNode }) {
     location.pathname === "/more" ? t("nav_more") : location.pathname === "/account" ? t("account") : current ? t(hubLabel(current)) : "";
 
   return (
-    <div className="min-h-dvh md:flex">
+    <CountsContext.Provider value={counts}>
+    <div className="pu-shell min-h-dvh md:flex">
       <Sidebar />
       <MobileHeader title={title} />
       <main className="min-w-0 flex-1">
@@ -584,9 +612,10 @@ export function Shell({ children }: { children: ReactNode }) {
           </div>
         )}
         {current?.key === "nav_hub_bot" ? <SettingsNav /> : current && current.tabs.length > 1 && <HubTabs hub={current} />}
-        {children}
+        <div className="pu-route" key={`${me?.id}:${me?.shop_id}:${location.pathname}`}>{children}</div>
       </main>
       <BottomBar current={current} />
     </div>
+    </CountsContext.Provider>
   );
 }

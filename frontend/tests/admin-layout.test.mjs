@@ -379,3 +379,17 @@ test("ClockBot parity: button looks page saves only real looks", () => {
   const fa = locale("fa"), en = locale("en");
   for (const tone of ["default", "primary", "success", "danger"]) assert.ok(`blooks_tone_${tone}` in fa && `blooks_tone_${tone}` in en);
 });
+
+test("mobile navigation and More partition every allowed route exactly once", () => {
+  for (const role of ["owner", "reseller", "support", "finance"]) {
+    for (const can of [() => true, (p) => p === "orders.read" || p === "tickets.read", () => false]) {
+      const groups = nav.visibleGroups(nav.visibleFor(can, role));
+      const paths = (hubs) => hubs.flatMap((hub) => hub.tabs.map((item) => item.to)).sort();
+      const pinned = nav.phoneTabs(groups).map((tab) => tab.target);
+      const other = nav.remainingGroups(groups).flatMap((group) => group.hubs);
+      const all = paths([...pinned, ...other]);
+      assert.deepEqual(all, paths(groups.flatMap((group) => group.hubs)));
+      assert.equal(new Set(all).size, all.length);
+    }
+  }
+});

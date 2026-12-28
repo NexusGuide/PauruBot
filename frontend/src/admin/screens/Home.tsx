@@ -1,13 +1,13 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { digits, money } from "@shared/format";
-import { call, type Dashboard, type InboxItem } from "../api";
+import { call, type Dashboard, type InboxItem, type Order, type Paged } from "../api";
 import { Columns } from "../chart";
 import { useAction, useLoad } from "../hooks";
 import { useSession } from "../session";
 import { BuildStatus } from "./BuildStatus";
 import { InboxResetButton } from "./ClockTools";
-import { Async, Badge, Button, Empty, Field, Icon, Money, Page, Section, Sheet, Textarea, When } from "../ui";
+import { Async, Badge, Button, Empty, Field, Icon, Money, Page, Section, Sheet, Status, Textarea, When } from "../ui";
 
 export function compact(value: number, locale: string): string {
   return new Intl.NumberFormat(locale === "fa" ? "fa-IR" : "en-US", {
@@ -47,6 +47,8 @@ function Tile({
   label: string;
   to?: string;
 }) {
+  const { can } = useSession();
+  const allowed = to && can(to.slice(1) + ".read");
   const body = (
     <>
       <span className={`grid h-9 w-9 place-items-center rounded-[11px] ${TILE_TONES[tone]}`}>
@@ -56,8 +58,8 @@ function Tile({
       <span className="text-[0.78rem] text-[var(--hint)]">{label}</span>
     </>
   );
-  const box = "flex flex-col gap-1.5 rounded-[18px] bg-[var(--surface)] p-4 ring-1 ring-[var(--line)]";
-  return to ? (
+  const box = "pu-tile flex flex-col gap-1.5 rounded-[18px] bg-[var(--surface)] p-4 ring-1 ring-[var(--line)]";
+  return to && allowed ? (
     <Link to={to} className={`${box} transition-colors hover:bg-[var(--surface-2)]`}>
       {body}
     </Link>
@@ -102,7 +104,7 @@ function ResellerOverview({ data }: { data: Dashboard }) {
         >
           <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
             <Figure label={t("balance")} value={<Money amount={r.balance} />} />
-            <Figure label={t("discount")} value={`${n(r.discount_percent)}Ã™Âª`} />
+            <Figure label={t("discount")} value={`${n(r.discount_percent)}٪`} />
             <Figure
               label={t("billing_mode")}
               value={<span className="text-base">{t(`billing_mode_${r.billing_mode}`)}</span>}
@@ -120,47 +122,70 @@ function ResellerOverview({ data }: { data: Dashboard }) {
   );
 }
 
-/** Today's takings with the last seven days as small columns, today's in the accent. */function TodayCard({ data }: { data: Dashboard }) {
-  const { t, locale } = useSession();
-  const week = (data.series ?? []).slice(-7);
-  const top = Math.max(1, ...week.map((point) => point.revenue));
-  const weekday = new Intl.DateTimeFormat(locale === "fa" ? "fa-IR" : "en-GB", { weekday: "narrow" });
+type Overview = Dashboard & { previous_revenue?: number };
+
+function Revenue({ data }: { data: Overview }) {
+  const { t, locale, can } = useSession();
+  const values = (data.range_series ?? []).map((p) => p.revenue);
+  const peak = Math.max(1, ...values);
+  const sum = values.reduce((a, b) => a + b, 0);
+  const prior = data.previous_revenue ?? 0;
+  const delta = prior > 0 ? (sum - prior) / prior : null;
+  const points = values.map((value, i) => {
+    const x = (320 * i) / Math.max(1, values.length - 1);
+    return `${x},${92 - (value / peak) * 82}`;
+  }).join(" ");
   return (
-    <section className="flex flex-col gap-4 rounded-[22px] bg-[var(--surface)] p-5 ring-1 ring-[var(--line)]">
-      <div className="flex items-start justify-between gap-3">
-        <div className="flex flex-col gap-1">
-          <span className="text-[0.82rem] text-[var(--hint)]">{t("dash_revenue_today")}</span>
-          <span className="num text-[1.9rem] font-extrabold leading-tight tracking-tight">
-            <Money amount={data.revenue_today ?? 0} />
-          </span>
-        </div>
-        <Link to="/reports" className="rounded-full px-3 py-1.5 text-[0.8rem] font-semibold text-firouzeh-700 hover:bg-firouzeh-50">
-          {t("nav_reports")}
-        </Link>
+    <section className="pu-hero">
+      <div className="flex items-center justify-between gap-2">
+        <span className="flex items-center gap-2"><Icon name="wallet" />{t("dash_range_title")}</span>
+        {can("reports.read") && <Link to="/reports"><Icon name="reports" />{t("nav_reports")}</Link>}
       </div>
-      {week.length > 0 && (
-        <div className="flex h-24 items-end gap-2" aria-hidden="true">
-          {week.map((point, index) => {
-            const last = index === week.length - 1;
-            return (
-              <div key={point.day} className="flex flex-1 flex-col items-center gap-1.5">
-                <div
-                  className={`w-full rounded-[7px] ${last ? "bg-[var(--accent)]" : "bg-[var(--surface-2)]"}`}
-                  style={{ height: `${Math.max(6, (point.revenue / top) * 72)}px` }}
-                />
-                <span className={`text-[0.7rem] ${last ? "font-bold text-[var(--text)]" : "text-[var(--hint)]"}`}>
-                  {last ? t("today") : weekday.format(new Date(point.day))}
-                </span>
-              </div>
-            );
-          })}
-        </div>
-      )}
-      <div className="grid grid-cols-2 gap-3 border-t border-[var(--line)] pt-3">
-        <Figure label={t("dash_revenue_week")} value={<Money amount={data.revenue_week ?? 0} />} />
-        <Figure label={t("dash_revenue_month")} value={<Money amount={data.revenue_month ?? 0} />} />
+      <strong aria-live="polite"><Money amount={sum} /></strong>
+      <div className="pu-comparison">
+        {delta !== null ? (
+          <>
+            <bdi dir="ltr">{new Intl.NumberFormat(locale === "fa" ? "fa-IR" : "en-US", {
+              style: "percent", signDisplay: "exceptZero", maximumFractionDigits: 1,
+            }).format(delta)}</bdi>{" "}
+            {locale === "fa" ? "نسبت به دورهٔ قبل" : "vs previous period"}
+          </>
+        ) : t(`dash_range_${data.range ?? "7d"}`)}
       </div>
+      <svg key={data.range} className="pu-wave" viewBox="0 0 320 100" preserveAspectRatio="none" aria-hidden="true">
+        <defs>
+          <linearGradient id="pu-water" x2="0" y2="1">
+            <stop stopColor="#92ffe7" stopOpacity=".4" />
+            <stop offset="1" stopColor="#92ffe7" stopOpacity="0" />
+          </linearGradient>
+        </defs>
+        <polygon points={`0,100 ${points} 320,100`} fill="url(#pu-water)" />
+        <polyline points={points} fill="none" stroke="#adffef" strokeWidth="2.5" strokeLinejoin="round" pathLength="1" />
+      </svg>
     </section>
+  );
+}
+
+function RecentOrders() {
+  const { t, locale } = useSession();
+  const { data, error, reload } = useLoad<Paged<Order>>("/api/admin/orders?limit=4");
+  return (
+    <Section flush title={locale === "fa" ? "آخرین سفارش‌ها" : "Recent orders"}
+      actions={<Link className="pu-link" to="/orders">{t("nav_orders")} <Icon name="external" size={14} /></Link>}>
+      <Async data={data} error={error} reload={reload}>
+        {({ items }) => items.length ? items.map((order) => (
+          <Link className="pu-order" key={order.id} to={`/orders?id=${order.id}`}>
+            <span className="pu-person"><Icon name="account" /></span>
+            <span className="min-w-0">
+              <strong className="block truncate">{order.customer}</strong>
+              <small className="block truncate"><bdi>#{order.id}</bdi> · {order.plan || order.kind}</small>
+            </span>
+            <Money amount={order.amount} />
+            <Status value={order.status} />
+          </Link>
+        )) : <Empty title={locale === "fa" ? "هنوز سفارشی ثبت نشده است." : "No orders yet."} />}
+      </Async>
+    </Section>
   );
 }
 
@@ -196,7 +221,7 @@ function MonthChart({ data }: { data: Dashboard }) {
   }));
   if (series.length === 0) return null;
   return (
-    <section className="hidden rounded-[22px] bg-[var(--surface)] p-5 ring-1 ring-[var(--line)] md:block">
+    <section className="pu-section rounded-2xl bg-[var(--surface)] p-4 ring-1 ring-[var(--line)]">
       <Columns
         title={t("dash_chart_title")}
         data={series}
@@ -344,7 +369,7 @@ function InboxRow({
                 <bdi className="text-[var(--hint)]">{item.customer}</bdi>
                 {item.amount ? (
                   <>
-                    {" Ã‚Â· "}
+                    {" · "}
                     <Money amount={item.amount} />
                   </>
                 ) : null}
@@ -569,7 +594,8 @@ function Inbox() {
 
 export function Home() {
   const { t, can, me, locale } = useSession();
-  const { data, error, reload } = useLoad<Dashboard>("/api/admin/dashboard");
+  const [range, setRange] = useState<RangeKey>("7d");
+  const { data, error, reload, loading } = useLoad<Overview>(`/api/admin/dashboard?range=${range}`);
   const name = me?.display_name || me?.username || "";
   const today = new Intl.DateTimeFormat(locale === "fa" ? "fa-IR-u-ca-persian" : "en-GB", {
     weekday: "long",
@@ -580,7 +606,13 @@ export function Home() {
   const acting = me?.acting_shop;
   const actingLabel = acting ? (acting.bot_username ? `@${acting.bot_username}` : acting.title) : "";
   return (
-    <Page title={acting ? t("home_acting", { bot: actingLabel }) : t("home_hello", { name })} wide>
+    <Page title={acting ? t("home_acting", { bot: actingLabel }) : t("home_hello", { name })} wide
+      actions={data?.revenue_today !== undefined && (
+        <select className="pu-period" aria-label={t("dash_range_title")} value={range}
+          onChange={(event) => setRange(event.target.value as RangeKey)}>
+          {RANGE_KEYS.map((key) => <option key={key} value={key}>{t(`dash_range_${key}`)}</option>)}
+        </select>
+      )}>
       <p className="-mt-4 text-[0.85rem] text-[var(--hint)] md:-mt-5">
         {today}
         {acting ? ` · ${t("home_acting_hint")}` : ""}
@@ -594,19 +626,35 @@ export function Home() {
             </>
           ) : (
             <>
-              <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
-                <TodayCard data={value} />
-                <div className="flex flex-col gap-4">
-                  <Tiles data={value} />
+              {error != null ? (
+                <Button onClick={() => void reload()} icon="refresh">{t("dash_range_failed")}</Button>
+              ) : loading && value.range !== range ? (
+                <div className="pu-skeleton" aria-busy="true" />
+              ) : <Revenue data={value} />}
+              <Tiles data={value} />
+              {inbox && <Inbox />}
+              {can("orders.read") && <RecentOrders />}
+              <details className="pu-details">
+                <summary>{t("dash_chart_title")}</summary>
+                <div className="pu-inner">
+                  <div className="grid grid-cols-3 gap-3">
+                    <Figure label={t("dash_revenue_today")} value={<Money amount={value.revenue_today} />} />
+                    <Figure label={t("dash_revenue_week")} value={<Money amount={value.revenue_week ?? 0} />} />
+                    <Figure label={t("dash_revenue_month")} value={<Money amount={value.revenue_month ?? 0} />} />
+                  </div>
+                  {value.range === range && <RangeCard data={value} />}
+                  {range !== "30d" && <MonthChart data={value} />}
+                </div>
+              </details>
+              <details className="pu-details">
+                <summary>{t("nav_health")}</summary>
+                <div className="pu-inner">
                   <ReadinessCard />
                   <PanelHealth data={value} />
                   <HostHealth data={value} />
                   <BuildStatus />
                 </div>
-              </div>
-              {inbox && <Inbox />}
-              <MonthChart data={value} />
-              <RangeCard />
+              </details>
             </>
           )
         }
@@ -619,10 +667,8 @@ const RANGE_KEYS = ["24h", "7d", "30d", "90d"] as const;
 type RangeKey = (typeof RANGE_KEYS)[number];
 
 /** Revenue for the selected window (hourly or daily) and the category split as a donut. */
-function RangeCard() {
+function RangeCard({ data }: { data: Dashboard }) {
   const { t } = useSession();
-  const [range, setRange] = useState<RangeKey>("7d");
-  const { data, error } = useLoad<Dashboard>(`/api/admin/dashboard?range=${range}`);
   const points = data?.range_series ?? [];
   const top = Math.max(1, ...points.map((point) => point.revenue));
   const cats = (data?.categories ?? []).filter((row) => row.revenue > 0);
@@ -640,24 +686,7 @@ function RangeCard() {
         .join(", ")
     : "var(--surface-2) 0 100%";
   return (
-    <Section
-      title={t("dash_range_title")}
-      actions={
-        <div className="flex flex-wrap gap-1">
-          {RANGE_KEYS.map((value) => (
-            <Button
-              key={value}
-              small
-              tone={value === range ? "primary" : "quiet"}
-              onClick={() => setRange(value)}
-            >
-              {t(`dash_range_${value}`)}
-            </Button>
-          ))}
-        </div>
-      }
-    >
-      {error != null ? <p className="text-sm text-[var(--hint)]">{t("dash_range_failed")}</p> : null}
+    <Section title={t(`dash_range_${data.range ?? "7d"}`)}>
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
         <div className="flex h-32 items-end gap-0.5" aria-hidden="true">
           {points.map((point) => (
@@ -683,7 +712,7 @@ function RangeCard() {
                   style={{ background: colors[index % colors.length] }}
                 />
                 <span className="truncate">{row.name}</span>
-                <b className="num ms-auto">{Math.round((row.revenue / total) * 100)}Ùª</b>
+                <b className="num ms-auto">{Math.round((row.revenue / total) * 100)}٪</b>
               </span>
             ))}
             {!total && <span className="text-[var(--hint)]">{t("dash_no_sales")}</span>}
