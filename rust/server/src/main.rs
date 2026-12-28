@@ -12,6 +12,7 @@ mod domains;
 mod frontend;
 mod inbox;
 mod job_actions;
+mod management;
 mod readiness;
 mod search;
 mod services;
@@ -192,6 +193,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     };
     let router = Router::new()
         .merge(mutations)
+        .merge(management::routes())
+        .route("/api/admin/search", get(search::get))
         .merge(inbox::routes())
         .merge(commerce::routes())
         .merge(customers::routes())

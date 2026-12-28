@@ -18,3 +18,4 @@ cp "$CARGO_TARGET_DIR/debug/lib_pauru.so" paurubot/_pauru.so.new
 mv paurubot/_pauru.so.new paurubot/_pauru.so
 python scripts/rust_parity.py
 python scripts/rust_server_smoke.py "$CARGO_TARGET_DIR/debug/pauru-server"
+python scripts/rust_management_smoke.py "$CARGO_TARGET_DIR/debug/pauru-server"

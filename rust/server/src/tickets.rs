@@ -55,8 +55,8 @@ async fn stats(State(app): State<App>, headers: HeaderMap) -> Response {
     sessions::response(&app, &headers, Action::Tickets(Request::Stats)).await
 }
 
-const WAIT: &str = "(t.status<>'closed' AND t.last_customer_at IS NOT NULL AND (t.last_staff_at IS NULL OR t.last_staff_at<t.last_customer_at))";
-const COLUMNS:&str="t.id,t.subject,t.status,t.source,t.customer_id,t.department_id,t.priority,t.is_complaint,
+pub(super) const WAIT: &str = "(t.status<>'closed' AND t.last_customer_at IS NOT NULL AND (t.last_staff_at IS NULL OR t.last_staff_at<t.last_customer_at))";
+pub(super) const COLUMNS:&str="t.id,t.subject,t.status,t.source,t.customer_id,t.department_id,t.priority,t.is_complaint,
  t.assigned_staff_id,t.last_customer_at,t.last_staff_at,t.created_at,t.updated_at,t.service_context,t.service_id";
 pub(super) const LABEL:&str="CASE WHEN c.id IS NULL THEN NULL WHEN coalesce(c.username,'')<>'' THEN '@'||c.username
  ELSE coalesce(nullif(btrim(c.first_name),'')||' · ','')||CASE WHEN c.telegram_id>0 THEN c.telegram_id::text ELSE '#'||c.id END END";

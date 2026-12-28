@@ -28,6 +28,8 @@ struct Session {
 }
 #[derive(Clone, Copy)]
 pub(crate) enum Action<'a> {
+    Search(&'a str),
+    ManageShop(super::management::Request<'a>),
     Readiness,
     Builds,
     Services(super::services::Request<'a>),
@@ -48,13 +50,15 @@ pub(crate) enum Action<'a> {
 }
 impl Action<'_> {
     fn writes(self) -> bool {
-        matches!(self, Self::EditCustomer(_))
+        matches!(self, Self::ManageShop(r) if r.writes())
+            || matches!(self, Self::EditCustomer(_))
             || matches!(self, Self::Services(request) if request.writes())
             || matches!(self, Self::Change(_))
             || matches!(self,Self::Inbox(request) if request.writes())
     }
 }
 pub(crate) enum Failure {
+    Rule(&'static str),
     ChildNotFound,
     BadSort,
     NotFound,
@@ -156,6 +160,8 @@ async fn read(app: &App, headers: &HeaderMap, action: Action<'_>) -> Result<Valu
     if matches!(
         action,
         Action::Profile
+            | Action::Search(_)
+            | Action::ManageShop(_)
             | Action::Readiness
             | Action::Builds
             | Action::Services(_)
@@ -225,6 +231,7 @@ pub(crate) async fn response(app: &App, headers: &HeaderMap, action: Action<'_>)
             StatusCode::NOT_FOUND,
             json!({"error":"child_shop_not_found"}),
         ),
+        Ok(Err(Failure::Rule(key))) => (StatusCode::UNPROCESSABLE_ENTITY, json!({"error":key})),
         Ok(Err(Failure::BadSort)) => (
             StatusCode::UNPROCESSABLE_ENTITY,
             json!({"error":"bad_sort"}),
@@ -364,6 +371,45 @@ async fn identity(app: &App, data: Session, action: Action<'_>) -> Result<Value,
             features.insert(spec.key.clone(), json!(enabled));
         }
         result["child_features"] = Value::Object(features);
+    }
+    if let Action::Search(term) = action {
+        if data.acting_shop_id.is_some_and(|id| id != shop) || !grants.contains(&"customers.read") {
+            return Err(Failure::Forbidden);
+        }
+        let profile = if role == "reseller" {
+            Some(
+                staff
+                    .try_get::<Option<i64>, _>("reseller_profile_id")?
+                    .ok_or(Failure::Forbidden)?,
+            )
+        } else {
+            None
+        };
+        let response = super::search::lookup(&mut tx, shop, profile, term, &grants).await?;
+        tx.commit().await?;
+        return Ok(response);
+    }
+    if let Action::ManageShop(req) = action {
+        if role == "reseller"
+            || data.acting_shop_id.is_some_and(|id| id != shop)
+            || !req.allowed(&grants)
+        {
+            return Err(Failure::Forbidden);
+        }
+        let forced_locked =
+            shop == data.shop_id && result["child_features"]["forced_join"] == false;
+        let mut payload = req
+            .execute(
+                &mut tx,
+                shop,
+                data.staff_id,
+                forced_locked,
+                grants.contains(&"orders.read"),
+            )
+            .await?;
+        tx.commit().await?;
+        req.warnings(app, shop, &mut payload).await?;
+        return Ok(payload);
     }
     if matches!(action, Action::Readiness) {
         if data.acting_shop_id.is_some_and(|target| target != shop)

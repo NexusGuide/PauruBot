@@ -1,0 +1,303 @@
+"""Run native admin contracts in a private schema built from the full Python ORM."""
+
+import asyncio
+import json
+import os
+import re
+import subprocess
+import sys
+from hashlib import sha256
+from pathlib import Path
+from urllib.parse import urlsplit
+from uuid import uuid4
+
+import httpx
+from redis import Redis
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
+
+from paurubot.db import models as m
+from paurubot.db.base import Base
+from paurubot.db.models.ops import BroadcastRecipient
+
+
+async def seed(db):
+    db.add_all([m.Shop(title="Test", bot_username="demo"), m.Shop(title="Foreign")])
+    await db.flush()
+    db.add_all(
+        [
+            m.Staff(shop_id=1, role="owner"),
+            m.Staff(shop_id=1, role="support"),
+            m.Customer(shop_id=1, telegram_id=101, username="demo"),
+            m.Panel(
+                shop_id=1,
+                kind="marzban",
+                name="A",
+                base_url="https://example.org",
+                username="test",
+                password_enc="test",
+            ),
+            m.TrustChannel(shop_id=1, chat_id=11),
+            m.ForcedChannel(shop_id=1, chat_id="@test", title="demo", url=""),
+            m.Category(shop_id=2, title="Foreign"),
+            m.Broadcast(shop_id=1, text="example"),
+            m.Broadcast(shop_id=1, status="done"),
+            m.Broadcast(shop_id=2, status="done"),
+            m.GiftCode(shop_id=1, code="TEST", amount=5000),
+            m.DiscountCode(shop_id=1, code="SAVE", value=10),
+        ]
+    )
+    await db.flush()
+    db.add_all(
+        [
+            m.Order(shop_id=1, customer_id=1, kind="purchase", status="completed", amount=9000),
+            m.Plan(shop_id=1, panel_id=1, title="test", price=10000, days=30, data_gb=1),
+            BroadcastRecipient(broadcast_id=1, customer_id=1, reason="blocked"),
+        ]
+    )
+    await db.flush()
+    db.add_all(
+        [
+            m.DiscountRedemption(shop_id=1, customer_id=1, code_id=1, order_id=1, amount=1000),
+            m.GiftRedemption(shop_id=1, customer_id=1, code_id=1, amount=5000),
+        ]
+    )
+    db.add_all(
+        [
+            m.Service(shop_id=1, customer_id=1, panel_id=1, panel_username="demo"),
+            m.ShopDomain(shop_id=1, host="shop.test"),
+            m.Ticket(shop_id=1, customer_id=1, subject="demo support", status="closed"),
+            m.ServiceClaim(shop_id=1, customer_id=1, panel_id=1, panel_username="claim"),
+            m.Order(shop_id=1, customer_id=1, kind="purchase", status="failed", amount=150),
+        ]
+    )
+    await db.flush()
+    db.add(m.CancellationRequest(shop_id=1, customer_id=1, service_id=1))
+    await db.commit()
+
+
+def exercise(c):
+    # Every registered operation in this batch must have at least one successful HTTP test.
+    src = Path(__file__).resolve().parents[1] / "rust/server/src"
+    registry = (src / "management/mod.rs").read_text()
+    expected = {
+        (verb.upper(), re.sub(r"{[^}]+}", "{}", path))
+        for path, verb in re.findall(
+            r'\.route\(\s*"/api/admin/([^"]+)",\s*(?:axum::routing::)?(\w+)\(', registry
+        )
+    }
+    expected.add(("GET", "search"))
+    passed = set()
+    assert len(expected) >= 52
+
+    def call(method, path, body=None, status=200):
+        r = c.request(method, "/api/admin/" + path, json=body)
+        assert r.status_code == status, (method, path, r.status_code, r.text[:200])
+        if status == 200:
+            route = re.sub(r"/(\d+|[a-f0-9]{24})(?=/|$)", "/{}", path.split("?")[0])
+            passed.add((method, route))
+        return r.json()
+
+    def create(path, **values):
+        return call("POST", path, values)["id"]
+
+    def put(path, **values):
+        return call("PUT", path, values)
+
+    def delete(path):
+        return call("DELETE", path)
+
+    def get(path):
+        return call("GET", path)
+
+    call("POST", "categories", {"title": "no"}, 403)
+    c.headers["x-csrf-token"] = "test"
+    call("DELETE", "categories/1", status=404)
+    results = get("search?q=demo")["items"]
+    assert [r["kind"] for r in results] == ["customer", "service", "ticket"]
+    assert get("search?q=%25%25")["items"] == []
+    assert call("POST", "tickets/1/note", {"text": "internal"})["id"] > 0
+    assert call("POST", "tickets/1/reopen")["ticket"]["status"] == "open"
+    assert call("POST", "tickets/1/reopen")["ok"]
+    call("PATCH", "tickets/1", {"department_id": 9090}, 422)
+    assert (
+        call("PATCH", "tickets/1", {"priority": "urgent", "assigned_staff_id": 2})["ticket"]["priority"]
+        == "urgent"
+    )
+    assert call("PATCH", "tickets/1", {"assigned_staff_id": None})["ticket"]["assigned_staff_id"] is None
+    assert get("domains")["domains"][0]["host"] == "shop.test"
+    assert get("channels")["forced"][0]["title"] == "demo"
+    assert get("service-claims?status=pending")["items"][0]["panel"]["name"] == "A"
+    assert get("cancellations")["items"][0]["service"]["label"] == "demo"
+    assert get("cancellations?status=rejected")["items"] == []
+    assert get("stuck-orders")["items"][0]["amount"] == 150
+    root = create("categories", title="Root")
+    child = create("categories", title="Child", parent_id=root)
+    call("PUT", f"categories/{root}", {"title": "cycle", "parent_id": child}, 422)
+    assert put(f"categories/{child}", title="کودک", parent_id=root)["parent_id"] == root
+    assert delete(f"categories/{root}")["plans_moved"] == 0
+    delete(f"categories/{child}")
+    loc = create("locations", title="old")
+    assert put(f"locations/{loc}", title="new", flag="🇮🇷")["title"] == "new"
+    assert delete(f"locations/{loc}")["deleted"]
+    dep = create("ticket-departments", title="Billing")
+    put(f"ticket-departments/{dep}", title="Support", log_thread_id=5)
+    rep = create("canned-replies", department_id=dep, title="test", text="message")
+    put(f"canned-replies/{rep}", title="test", text="next", department_id=dep)
+    delete(f"ticket-departments/{dep}")
+    assert get("canned-replies")["items"][0]["department_id"] is None
+    delete(f"canned-replies/{rep}")
+    call("POST", "contacts", {"title": "fake", "url": "ftp://example.org"}, 422)
+    contact = create("contacts", title="support", url="https://example.org")
+    delete(f"contacts/{contact}")
+    group = create("reseller-groups", title="A", discount_percent=10, hidden_panel_ids=[1, 1])
+    call(
+        "PUT",
+        f"reseller-groups/{group}",
+        {"title": "B", "discount_percent": 5, "hidden_panel_ids": [999]},
+        404,
+    )
+    assert put(f"reseller-groups/{group}", title="B", discount_percent=5)["discount_percent"] == 5
+    for price in [100, 200, None]:
+        row = put("reseller-prices", group_id=group, plan_id=1, price=price)["item"]
+        assert (row["price"] if row else None) == price
+    assert put("channels/forced/1", title="  test  ")["title"] == "test"
+    assert put("channels/trust/1", kinds=["renew", "trial", "renew"])["kinds"] == ["renew", "trial"]
+    call("PUT", "channels/trust/1", {"kinds": ["bad"]}, 422)
+    delete("channels/forced/1")
+    delete("channels/trust/1")
+    log = put("channels/logs", topic="orders", chat_id=1)
+    assert put("channels/logs", topic="orders", chat_id=2)["id"] == log["id"]
+    delete("channels/logs/" + str(log["id"]))
+    assert get("discounts")["summary"] == dict(
+        used=1, completed=1, buyers=1, sales=9000, average=9000, savings=1000, unused=0
+    )
+    assert get("discounts")["items"][0]["performance"] == dict(completed=1, sales=9000)
+    assert get("gift-codes")["items"][0]["start_link"] == "https://t.me/demo?start=gift_TEST"
+    for k in ("discounts", "gift-codes"):
+        assert get(k + "/1/redemptions")["items"][0]["customer"] == "@demo"
+        delete(k + "/1")
+        assert get(k)["total"] == 0
+    call("POST", "discounts", {"code": "bad", "value": 101}, 422)
+    call("POST", "discounts", {"code": "bad", "value": 20, "plan_ids": [1234]}, 422)
+    promo = {"code": "VIP", "value": 10, "plan_ids": [1, 1], "customer_telegram_id": 101}
+    discount = create("discounts", **promo)
+    call("POST", "discounts", {"code": "vip", "value": 25}, 409)
+    out = put(f"discounts/{discount}", **promo)
+    assert out["plan_ids"] == [1] and out["customer_telegram_id"] == 101 and "customer_id" not in out
+    gift = create("gift-codes", code="HELLO", amount=1000, expires_at="2032-01-02T03:04:05Z")
+    assert put(f"gift-codes/{gift}", code="HELLO", amount=3000)["amount"] == 3000
+    assert get("broadcast-button-sets") == []
+    buttons = {
+        "name": "Test",
+        "buttons": [{"action": "buy"}, {"text": "Support", "url": "https://example.org"}],
+    }
+    item = create("broadcast-button-sets", **buttons)
+    call("POST", "broadcast-button-sets", buttons, 409)
+    call("POST", "broadcast-button-sets", {"name": "bad", "buttons": [{"action": "fake"}]}, 422)
+    assert get("broadcast-button-sets")[0]["id"] == item
+    delete("broadcast-button-sets/" + item)
+    assert get("broadcast-button-sets") == []
+    assert get("broadcasts?limit=1")["total"] == 2
+    assert get("broadcasts/1/failures")["items"] == [dict(customer_id=1, reason="blocked")]
+    call("DELETE", "broadcasts/1", status=409)
+    for op, state in [("pause", "paused"), ("resume", "queued"), ("cancel", "canceled")]:
+        assert call("POST", "broadcasts/1/" + op)["status"] == state
+        call("POST", "broadcasts/1/" + op, status=409)
+    delete("broadcasts/1")
+    assert call("POST", "broadcasts/clear") == {"deleted": 1}
+    assert get("broadcasts")["total"] == 0
+    assert expected <= passed, expected - passed
+    print(f"{len(expected)} new native admin operations exercised successfully")
+
+
+def probe(env, cache, key, token):
+    proc = subprocess.Popen([sys.argv[1]], env=env, stderr=subprocess.PIPE, text=True)
+    try:
+        line = proc.stderr.readline()
+        assert "listening on 127.0.0.1:" in line, line
+        with httpx.Client(
+            base_url="http://" + line.split()[-1], cookies={"pb_session": token}, trust_env=False
+        ) as c:
+
+            def login(staff):
+                cache.set(
+                    key,
+                    json.dumps(
+                        dict(
+                            staff_id=staff,
+                            shop_id=1,
+                            session_version=1,
+                            ip="127.0.0.1",
+                            csrf="test",
+                            created_at=1,
+                        )
+                    ),
+                    ex=120,
+                )
+
+            login(2)
+            assert c.get("/api/admin/discounts").status_code == 403
+            login(1)
+            exercise(c)
+    finally:
+        proc.terminate()
+        proc.wait(timeout=10)
+
+
+async def main():
+    url = os.environ["DATABASE_URL"].replace("postgresql+asyncpg://", "postgresql://")
+    redis = os.environ["REDIS_URL"]
+    db = urlsplit(url)
+    if (
+        db.hostname not in ("127.0.0.1", "localhost")
+        or db.query
+        or not db.path.endswith("_test")
+        or urlsplit(redis).hostname not in ("127.0.0.1", "localhost")
+    ):
+        raise ValueError("Local disposable services required")
+    schema = "native_" + uuid4().hex
+    engine = create_async_engine(url.replace("postgresql://", "postgresql+asyncpg://"))
+    cache = Redis.from_url(redis)
+    token = uuid4().hex
+    key = "session:" + sha256(token.encode()).hexdigest()
+    async with engine.connect() as conn:
+        await conn.execute(text(f"CREATE SCHEMA {schema}"))
+        await conn.commit()
+        try:
+            await conn.execute(text(f"SET search_path TO {schema}"))
+            await conn.run_sync(Base.metadata.create_all)
+            await conn.commit()
+            async with AsyncSession(conn) as session:
+                await seed(session)
+            env = dict(
+                os.environ,
+                DATABASE_URL=url + "?options=-csearch_path%3D" + schema,
+                ENVIRONMENT="test",
+                PAURU_RUST_MANAGEMENT_WRITES="1",
+                PAURU_RUST_PORT="0",
+                PUBLIC_URL="http://127.0.0.1",
+            )
+            await asyncio.to_thread(probe, env, cache, key, token)
+            assert await conn.scalar(text("select count(*) from ticket_messages where is_internal")) == 1
+            assert await conn.scalar(text("select count(*) from audit_log where action='ticket.reopen'")) == 1
+            assert await conn.scalar(text("select count(*) from jobs where kind='private_code'")) == 1
+            assert await conn.scalar(text("select count(*) from broadcasts where shop_id=2")) == 1
+            assert (
+                await conn.scalar(text("select count(*) from jobs where dedupe_key='broadcast:1:run:1'")) == 1
+            )
+            assert (
+                await conn.scalar(text("select count(*) from audit_log where shop_id!=1 or actor_id!=1")) == 0
+            )
+            assert await conn.scalar(text("select count(*) from audit_log where shop_id=1")) >= 30
+        finally:
+            cache.delete(key)
+            await conn.rollback()
+            await conn.execute(text(f"DROP SCHEMA {schema} CASCADE"))
+            await conn.commit()
+    await engine.dispose()
+    print("Rust management contracts passed")
+
+
+if __name__ == "__main__":
+    asyncio.run(main())

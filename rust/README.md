@@ -112,3 +112,16 @@ For isolated development only, set ENVIRONMENT to development or test and PAURU_
 ## Customer edits and repeat trials
 
 Set PAURU_RUST_CUSTOMER_WRITES=1 with ENVIRONMENT=development or test on the isolated listener to enable PATCH /api/admin/customers/{customer_id} and POST /api/admin/customers/{customer_id}/trial-again. Both require customers.write, a CSRF header and a non-reseller staff session. Panel visibility changes accept only IDs belonging to the current shop. A repeat trial archives existing grants from the effective current round, including when a resale shop inherits its parent's round. It does not provision a service. A replay without an intervening trial returns trial_not_used. Customer edits and audit rows commit together. Send JSON booleans for is_test and integer panel IDs. Explicit null for is_test returns a validation error because the database column cannot be null.
+
+## Shop management on dev
+
+The loopback server supports global staff search, channel warnings, domain status, service claims, cancellations, stuck orders, discounts, gifts and broadcast history. Search treats % and _ literally, and a blank term returns no matches. Stuck order checks and date validation use PostgreSQL 16.
+
+Set PAURU_RUST_MANAGEMENT_WRITES=1 with ENVIRONMENT=test or development in an isolated environment to register the following actions. Existing role, shop, child feature and CSRF checks apply.
+
+- Create, update and remove locations, categories, contacts (create/remove), support departments and canned replies. Edit ticket properties, reopen tickets and add internal notes.
+- Configure reseller groups, plan price overrides, channel policies and reporting destinations. Creating forced or trust channels still requires Telegram verification via Python.
+- Manage discount and gift codes, including targeted plans and queued private-code notifications. Gift writes additionally require wallet.adjust.
+- Save and remove broadcast button sets. Pause, resume, cancel or remove broadcasts and clear finished history. Resume increments the run counter and queues work without moving a future schedule forward. Delivery remains in the Python worker.
+
+The standard Rust checks run scripts/rust_management_smoke.py with a dedicated PostgreSQL schema built from the Python ORM, a short-lived Redis session and no running worker. The script checks route coverage against the registration list, queue effects, audit entries, access restrictions, invalid inputs and foreign-shop isolation. The existing migration suite is still required for schema upgrades.
