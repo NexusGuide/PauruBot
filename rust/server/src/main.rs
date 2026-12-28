@@ -13,6 +13,7 @@ mod frontend;
 mod inbox;
 mod job_actions;
 mod readiness;
+mod services;
 mod sessions;
 mod tickets;
 mod timestamps;
@@ -193,6 +194,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .merge(inbox::routes())
         .merge(commerce::routes())
         .merge(customers::routes())
+        .merge(services::routes())
         .merge(sessions::login::routes())
         .merge(tickets::routes())
         .merge(catalog::routes())
