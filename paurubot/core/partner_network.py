@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Awaitable, Callable
+from contextlib import suppress
 from datetime import timedelta
 from typing import Any
 
@@ -49,6 +50,7 @@ from paurubot.db.models.partner import (
     PartnerTicket,
     PartnerTicketMessage,
 )
+from paurubot.native import core as native
 
 log = logging.getLogger(__name__)
 
@@ -96,6 +98,11 @@ async def child_watermark(
 
 def compute_starter_price(floor_price: int, parent_price: int, markup_pct: int) -> int:
     """Calculate floor-compliant rounded starter plan price (nearest 1,000 Toman)."""
+    if native is not None:
+        with suppress(OverflowError):
+            return int(
+                native.partner_starter(int(floor_price or 0), int(parent_price or 0), int(markup_pct or 0))
+            )
     pct = max(0, min(500, int(markup_pct or 0)))
     base = max(int(floor_price or 0), 0)
     with_markup = (base * (100 + pct)) // 100
@@ -197,6 +204,9 @@ def evaluate_trial_ratio(
     min_t = max(0, int(min_trials))
     max_r = max(0, int(max_trials_per_sale))
     ratio = round(t_cnt / max(1, p_cnt), 2)
+    if native is not None:
+        with suppress(OverflowError):
+            return bool(native.partner_pause(t_cnt, p_cnt, min_t, max_r)), ratio
     if min_t <= 0 or max_r <= 0:
         return False, ratio
     should_pause = t_cnt >= min_t and (t_cnt > max(1, p_cnt) * max_r)

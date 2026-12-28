@@ -208,6 +208,12 @@ fn payment_review(
 }
 #[pymodule]
 fn _pauru(m: &Bound<'_, PyModule>) -> PyResult<()> {
+    m.add_function(wrap_pyfunction!(partner_floor, m)?)?;
+    m.add_function(wrap_pyfunction!(partner_starter, m)?)?;
+    m.add_function(wrap_pyfunction!(partner_percent, m)?)?;
+    m.add_function(wrap_pyfunction!(partner_share, m)?)?;
+    m.add_function(wrap_pyfunction!(partner_trial, m)?)?;
+    m.add_function(wrap_pyfunction!(partner_pause, m)?)?;
     m.add_function(wrap_pyfunction!(menu_layout, m)?)?;
     m.add_function(wrap_pyfunction!(menu_styles, m)?)?;
     m.add_function(wrap_pyfunction!(menu_help, m)?)?;
@@ -443,4 +449,41 @@ fn menu_help(
     entries: Vec<(String, String, String)>,
 ) -> PyResult<Vec<std::collections::HashMap<String, String>>> {
     pauru_core::menu::help(entries).map_err(PyValueError::new_err)
+}
+
+use pauru_core::partners;
+#[pyfunction]
+fn partner_floor(gb: partners::Axis, days: partners::Axis) -> PyResult<i128> {
+    partners::floor(gb, days).map_err(PyValueError::new_err)
+}
+#[pyfunction]
+fn partner_starter(floor: i64, parent: i64, markup: i64) -> i128 {
+    partners::starter(floor, parent, markup)
+}
+#[pyfunction(signature=(base,kind,sales,tiers,renewal))]
+fn partner_percent(
+    base: i64,
+    kind: &str,
+    sales: i64,
+    tiers: Vec<(i64, i64)>,
+    renewal: Option<i64>,
+) -> i64 {
+    partners::percent(base, kind, sales, &tiers, renewal)
+}
+#[pyfunction]
+fn partner_share(sale: i64, cost: i64, mode: &str, pct: i64) -> i128 {
+    partners::share(sale, cost, mode, pct)
+}
+#[pyfunction]
+fn partner_trial(
+    allowed: bool,
+    enabled: bool,
+    request: (i64, i64, i64),
+    limits: (i64, i64, i64),
+) -> (bool, i64, i64, i64) {
+    partners::trial(allowed, enabled, request, limits)
+}
+#[pyfunction]
+fn partner_pause(trials: i64, paid: i64, min: i64, max: i64) -> bool {
+    partners::pause(trials, paid, min, max)
 }

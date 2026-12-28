@@ -1,0 +1,343 @@
+{
+  "binding": {
+    "allowed_group_ids": {
+      "default": null,
+      "type": "array"
+    },
+    "is_active": {
+      "default": null,
+      "type": "boolean"
+    },
+    "min_price_per_day_override": {
+      "default": null,
+      "minimum": 0,
+      "type": "integer"
+    },
+    "min_price_per_gb_override": {
+      "default": null,
+      "minimum": 0,
+      "type": "integer"
+    }
+  },
+  "config": {
+    "allow_discounts": {
+      "default": null,
+      "type": "boolean"
+    },
+    "allow_trials": {
+      "default": null,
+      "type": "boolean"
+    },
+    "allow_unlimited_days": {
+      "default": null,
+      "type": "boolean"
+    },
+    "allow_unlimited_gb": {
+      "default": null,
+      "type": "boolean"
+    },
+    "allowed_gateways": {
+      "default": null,
+      "type": "array"
+    },
+    "commission_mode": {
+      "default": null,
+      "enum": [
+        "percent",
+        "markup"
+      ],
+      "type": "string"
+    },
+    "commission_percent": {
+      "default": null,
+      "maximum": 100,
+      "minimum": 0,
+      "type": "integer"
+    },
+    "commission_tiers": {
+      "default": null,
+      "type": "array"
+    },
+    "daily_gb_cap": {
+      "default": null,
+      "minimum": 0,
+      "type": "integer"
+    },
+    "gateway_overrides": {
+      "default": null,
+      "type": "object"
+    },
+    "hold_sales": {
+      "default": null,
+      "type": "boolean"
+    },
+    "max_active_services": {
+      "default": null,
+      "minimum": 0,
+      "type": "integer"
+    },
+    "min_payout_amount": {
+      "default": null,
+      "minimum": 0,
+      "type": "integer"
+    },
+    "min_price_per_day": {
+      "default": null,
+      "minimum": 0,
+      "type": "integer"
+    },
+    "min_price_per_gb": {
+      "default": null,
+      "minimum": 0,
+      "type": "integer"
+    },
+    "min_unlimited_days_price": {
+      "default": null,
+      "minimum": 0,
+      "type": "integer"
+    },
+    "min_unlimited_gb_price": {
+      "default": null,
+      "minimum": 0,
+      "type": "integer"
+    },
+    "panel_quota_warn_pct": {
+      "default": null,
+      "maximum": 99,
+      "minimum": 50,
+      "type": "integer"
+    },
+    "renewal_commission_percent": {
+      "default": null,
+      "maximum": 100,
+      "minimum": 0,
+      "type": "integer"
+    },
+    "settlement_hold_days": {
+      "default": null,
+      "maximum": 60,
+      "minimum": 0,
+      "type": "integer"
+    },
+    "trial_auto_paused": {
+      "default": null,
+      "type": "boolean"
+    },
+    "trial_max_daily": {
+      "default": null,
+      "maximum": 500,
+      "minimum": 0,
+      "type": "integer"
+    },
+    "trial_max_days": {
+      "default": null,
+      "maximum": 30,
+      "minimum": 1,
+      "type": "integer"
+    },
+    "trial_max_gb": {
+      "default": null,
+      "maximum": 50,
+      "minimum": 1,
+      "type": "integer"
+    },
+    "trial_ratio_max_per_sale": {
+      "default": null,
+      "maximum": 500,
+      "minimum": 0,
+      "type": "integer"
+    },
+    "trial_ratio_min_trials": {
+      "default": null,
+      "maximum": 1000,
+      "minimum": 0,
+      "type": "integer"
+    },
+    "watermark_text": {
+      "default": null,
+      "maxLength": 200,
+      "type": "string"
+    }
+  },
+  "gateways": {
+    "atlaspay": [
+      "atlaspay_api_key",
+      "atlaspay_webhook_secret"
+    ],
+    "crypto": [
+      "trongrid_api_key",
+      "toncenter_api_key",
+      "tron_address",
+      "ton_address"
+    ],
+    "nowpayments": [
+      "nowpayments_api_key",
+      "nowpayments_ipn_secret"
+    ],
+    "plisio": [
+      "plisio_api_key"
+    ],
+    "rialit": [
+      "rialit_api_key"
+    ],
+    "tetraminator": [
+      "tetraminator_api_key"
+    ],
+    "tonpay": [
+      "tonpay_api_key"
+    ],
+    "zarinpal": [
+      "zarinpal_merchant"
+    ]
+  },
+  "preset": {
+    "allow_discounts": {
+      "default": false,
+      "type": "boolean"
+    },
+    "allow_trials": {
+      "default": false,
+      "type": "boolean"
+    },
+    "allow_unlimited_days": {
+      "default": false,
+      "type": "boolean"
+    },
+    "allow_unlimited_gb": {
+      "default": false,
+      "type": "boolean"
+    },
+    "allowed_gateways": {
+      "default": [],
+      "type": "array"
+    },
+    "clone_starter_plans": {
+      "default": true,
+      "type": "boolean"
+    },
+    "commission_mode": {
+      "default": "percent",
+      "enum": [
+        "percent",
+        "markup"
+      ],
+      "type": "string"
+    },
+    "commission_percent": {
+      "default": 20,
+      "maximum": 100,
+      "minimum": 0,
+      "type": "integer"
+    },
+    "commission_tiers": {
+      "default": [],
+      "type": "array"
+    },
+    "daily_gb_cap": {
+      "default": 0,
+      "minimum": 0,
+      "type": "integer"
+    },
+    "description": {
+      "default": "",
+      "maxLength": 500,
+      "type": "string"
+    },
+    "feature_overrides": {
+      "default": {},
+      "type": "object"
+    },
+    "max_active_services": {
+      "default": 0,
+      "minimum": 0,
+      "type": "integer"
+    },
+    "min_payout_amount": {
+      "default": 100000,
+      "minimum": 0,
+      "type": "integer"
+    },
+    "min_price_per_day": {
+      "default": 0,
+      "minimum": 0,
+      "type": "integer"
+    },
+    "min_price_per_gb": {
+      "default": 0,
+      "minimum": 0,
+      "type": "integer"
+    },
+    "min_unlimited_days_price": {
+      "default": 0,
+      "minimum": 0,
+      "type": "integer"
+    },
+    "min_unlimited_gb_price": {
+      "default": 0,
+      "minimum": 0,
+      "type": "integer"
+    },
+    "name": {
+      "maxLength": 64,
+      "minLength": 1,
+      "type": "string"
+    },
+    "panels": {
+      "default": [],
+      "type": "array"
+    },
+    "renewal_commission_percent": {
+      "default": null,
+      "maximum": 100,
+      "minimum": 0,
+      "type": "integer"
+    },
+    "settlement_hold_days": {
+      "default": 3,
+      "maximum": 60,
+      "minimum": 0,
+      "type": "integer"
+    },
+    "starter_plan_markup_pct": {
+      "default": 20,
+      "maximum": 500,
+      "minimum": 0,
+      "type": "integer"
+    },
+    "trial_max_daily": {
+      "default": 10,
+      "maximum": 500,
+      "minimum": 0,
+      "type": "integer"
+    },
+    "trial_max_days": {
+      "default": 1,
+      "maximum": 30,
+      "minimum": 1,
+      "type": "integer"
+    },
+    "trial_max_gb": {
+      "default": 1,
+      "maximum": 50,
+      "minimum": 1,
+      "type": "integer"
+    },
+    "trial_ratio_max_per_sale": {
+      "default": 15,
+      "maximum": 500,
+      "minimum": 0,
+      "type": "integer"
+    },
+    "trial_ratio_min_trials": {
+      "default": 20,
+      "maximum": 1000,
+      "minimum": 0,
+      "type": "integer"
+    },
+    "watermark_text": {
+      "default": "",
+      "maxLength": 200,
+      "type": "string"
+    }
+  }
+}

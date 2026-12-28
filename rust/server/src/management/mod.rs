@@ -6,6 +6,7 @@ mod desk;
 mod foxima;
 mod growth;
 mod messages;
+mod partners;
 mod records;
 mod reports;
 use super::{
@@ -29,6 +30,31 @@ use std::collections::HashMap;
 type Result<T> = std::result::Result<T, Failure>;
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Op {
+    Defaults,
+    Features,
+    Partners,
+    Partner,
+    Presets,
+    Applications,
+    Payouts,
+    Leaderboard,
+    PartnerTickets,
+    PartnerTicket,
+    CreatePreset,
+    RejectApp,
+    RejectPay,
+    ApprovePay,
+    PartnerReply,
+    ManualPay,
+    Quota,
+    ResetFeatures,
+    PartnerClose,
+    SaveFeatures,
+    SaveDefaults,
+    UpdatePreset,
+    Binding,
+    EditPartner,
+    DeletePreset,
     Texts,
     TempTexts,
     Variables,
@@ -109,9 +135,50 @@ pub struct Request<'a> {
     cid: Option<&'a str>,
     limit: i64,
     offset: i64,
+    binding: Option<i64>,
 }
 pub fn routes() -> Router<App> {
     let router = Router::new()
+        .route(
+            "/api/admin/partner-bots/network/leaderboard",
+            get(handle).layer(Extension(Leaderboard)),
+        )
+        .route(
+            "/api/admin/customer-bots/feature-defaults",
+            get(handle).layer(Extension(Defaults)),
+        )
+        .route(
+            "/api/admin/customer-bots/{shop_id}/features",
+            get(handle).layer(Extension(Features)),
+        )
+        .route(
+            "/api/admin/partner-bots",
+            get(handle).layer(Extension(Partners)),
+        )
+        .route(
+            "/api/admin/partner-bots/{shop_id}",
+            get(handle).layer(Extension(Partner)),
+        )
+        .route(
+            "/api/admin/partner-bots/network/presets",
+            get(handle).layer(Extension(Presets)),
+        )
+        .route(
+            "/api/admin/partner-bots/network/applications",
+            get(handle).layer(Extension(Applications)),
+        )
+        .route(
+            "/api/admin/partner-bots/network/payout-requests",
+            get(handle).layer(Extension(Payouts)),
+        )
+        .route(
+            "/api/admin/partner-bots/network/tickets",
+            get(handle).layer(Extension(PartnerTickets)),
+        )
+        .route(
+            "/api/admin/partner-bots/network/tickets/{ticket_id}",
+            get(handle).layer(Extension(PartnerTicket)),
+        )
         .route("/api/admin/texts", get(handle).layer(Extension(Texts)))
         .route(
             "/api/admin/foxima/temp-texts",
@@ -231,6 +298,66 @@ pub fn routes() -> Router<App> {
         return router;
     }
     router
+        .route(
+            "/api/admin/partner-bots/network/presets",
+            post(handle).layer(Extension(CreatePreset)),
+        )
+        .route(
+            "/api/admin/partner-bots/network/applications/{app_id}/reject",
+            post(handle).layer(Extension(RejectApp)),
+        )
+        .route(
+            "/api/admin/partner-bots/network/payout-requests/{req_id}/reject",
+            post(handle).layer(Extension(RejectPay)),
+        )
+        .route(
+            "/api/admin/partner-bots/network/payout-requests/{req_id}/approve",
+            post(handle).layer(Extension(ApprovePay)),
+        )
+        .route(
+            "/api/admin/partner-bots/network/tickets/{ticket_id}/reply",
+            post(handle).layer(Extension(PartnerReply)),
+        )
+        .route(
+            "/api/admin/partner-bots/{shop_id}/payouts",
+            post(handle).layer(Extension(ManualPay)),
+        )
+        .route(
+            "/api/admin/partner-bots/{shop_id}/panels/{binding_id}/quota",
+            post(handle).layer(Extension(Quota)),
+        )
+        .route(
+            "/api/admin/customer-bots/{shop_id}/features/reset",
+            post(handle).layer(Extension(ResetFeatures)),
+        )
+        .route(
+            "/api/admin/partner-bots/network/tickets/{ticket_id}/close",
+            post(handle).layer(Extension(PartnerClose)),
+        )
+        .route(
+            "/api/admin/customer-bots/{shop_id}/features",
+            put(handle).layer(Extension(SaveFeatures)),
+        )
+        .route(
+            "/api/admin/customer-bots/feature-defaults",
+            put(handle).layer(Extension(SaveDefaults)),
+        )
+        .route(
+            "/api/admin/partner-bots/network/presets/{preset_id}",
+            put(handle).layer(Extension(UpdatePreset)),
+        )
+        .route(
+            "/api/admin/partner-bots/network/presets/{preset_id}",
+            delete(handle).layer(Extension(DeletePreset)),
+        )
+        .route(
+            "/api/admin/partner-bots/{shop_id}/panels/{binding_id}",
+            axum::routing::patch(handle).layer(Extension(Binding)),
+        )
+        .route(
+            "/api/admin/partner-bots/{shop_id}",
+            axum::routing::patch(handle).layer(Extension(EditPartner)),
+        )
         .route(
             "/api/admin/texts/reset",
             post(handle).layer(Extension(ResetTexts)),
@@ -477,9 +604,17 @@ async fn handle(
     Query(query): Query<HashMap<String, String>>,
     bytes: Bytes,
 ) -> Response {
+    let binding = match params
+        .get("binding_id")
+        .map(|v| v.parse::<i64>())
+        .transpose()
+    {
+        Ok(v) => v,
+        Err(_) => return sessions::invalid(&headers, &["binding_id"]),
+    };
     let id = match params
-        .values()
-        .next()
+        .get("shop_id")
+        .or_else(|| params.values().next())
         .filter(|_| {
             !matches!(
                 op,
@@ -523,7 +658,19 @@ async fn handle(
     let mut body = Value::Null;
     if matches!(
         op,
-        SaveText
+        CreatePreset
+            | RejectApp
+            | RejectPay
+            | ApprovePay
+            | PartnerReply
+            | ManualPay
+            | Quota
+            | SaveFeatures
+            | SaveDefaults
+            | UpdatePreset
+            | Binding
+            | EditPartner
+            | SaveText
             | ResetTexts
             | SaveTemp
             | PreviewTable
@@ -565,6 +712,7 @@ async fn handle(
         body: &body,
         locale: params.get("locale").map(String::as_str),
         text_key: params.get("key").map(String::as_str),
+        binding,
         set_id: params
             .get("set_id")
             .or_else(|| params.get("section_id"))
@@ -577,10 +725,53 @@ async fn handle(
     sessions::response(&app, &headers, Action::ManageShop(req)).await
 }
 impl Request<'_> {
+    pub fn parent_only(self) -> bool {
+        matches!(
+            self.op,
+            Defaults
+                | Features
+                | Partners
+                | Partner
+                | Presets
+                | Applications
+                | Payouts
+                | Leaderboard
+                | PartnerTickets
+                | PartnerTicket
+                | CreatePreset
+                | RejectApp
+                | RejectPay
+                | ApprovePay
+                | PartnerReply
+                | ManualPay
+                | Quota
+                | ResetFeatures
+                | PartnerClose
+                | SaveFeatures
+                | SaveDefaults
+                | UpdatePreset
+                | Binding
+                | EditPartner
+                | DeletePreset
+        )
+    }
+    pub fn created(self) -> bool {
+        self.op == CreatePreset
+    }
     pub fn writes(self) -> bool {
         !matches!(
             self.op,
-            Texts
+            Defaults
+                | Features
+                | Partners
+                | Partner
+                | Presets
+                | Applications
+                | Payouts
+                | Leaderboard
+                | PartnerTickets
+                | PartnerTicket
+                | Texts
                 | TempTexts
                 | Variables
                 | Looks
@@ -613,6 +804,9 @@ impl Request<'_> {
         )
     }
     pub fn allowed(self, permissions: &[&str]) -> bool {
+        if self.parent_only() {
+            return permissions.contains(&"resellers.manage");
+        }
         let key = match self.op {
             Texts | SaveText | ResetTexts | ResetText => "texts.write",
             TempTexts | Variables | Looks | Links | PreviewTable => "settings.read",
@@ -653,6 +847,11 @@ impl Request<'_> {
             cid: self.cid,
         };
         match self.op {
+            Defaults | Features | Partners | Partner | Presets | Applications | Payouts
+            | Leaderboard | PartnerTickets | PartnerTicket | CreatePreset | RejectApp
+            | RejectPay | ApprovePay | PartnerReply | ManualPay | Quota | ResetFeatures
+            | PartnerClose | SaveFeatures | SaveDefaults | UpdatePreset | Binding | EditPartner
+            | DeletePreset => partners::execute(&mut ctx, self).await,
             Announcements | Publish | Revoke => announcements::execute(&mut ctx, self).await,
             Texts | SaveText | ResetTexts | ResetText | TempTexts | SaveTemp | RevertTemp
             | Variables | Looks | Links | PreviewTable => {

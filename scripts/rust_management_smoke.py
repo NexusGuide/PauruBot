@@ -72,7 +72,7 @@ async def seed(db):
         ]
     )
     await db.flush()
-    db.add(m.Shop(title="Child", parent_id=1, own_mode="partner_panels"))
+    db.add(m.Shop(title="Child", parent_id=1, own_mode="partner_panels", own_owner_customer_id=1))
     await db.flush()
     db.add_all(
         [
@@ -99,6 +99,59 @@ async def seed(db):
             fx.PublicTrustQueue(shop_id=1, event_kind="new_sub", text="آ" * 300),
         ]
     )
+    from datetime import UTC, datetime, timedelta
+
+    from paurubot.db.models import partner as pm
+
+    db.add(
+        m.Panel(
+            shop_id=3,
+            kind="marzban",
+            name="child",
+            base_url="https://example.org",
+            username="test",
+            password_enc="test",
+        )
+    )
+    db.add(m.Customer(shop_id=3, telegram_id=320))
+    await db.flush()
+    db.add_all(
+        [
+            m.Plan(shop_id=3, panel_id=2, title="child", price=500, days=30, data_gb=1),
+            m.Plan(shop_id=3, panel_id=2, title="child2", price=2000, days=30, data_gb=1),
+        ]
+    )
+    common = dict(parent_shop_id=1, shop_id=3)
+    db.add_all(
+        [
+            pm.PartnerBotConfig(**common, customer_id=1),
+            pm.PartnerPanelBinding(shop_id=3, parent_panel_id=1, child_panel_id=2),
+            pm.PartnerTicket(**common, customer_id=1, subject="help"),
+            pm.PartnerTicket(parent_shop_id=2, shop_id=3, customer_id=1, subject="foreign"),
+            pm.PartnerApplication(parent_shop_id=1, customer_id=1),
+            pm.PartnerApplication(parent_shop_id=2, customer_id=1),
+            pm.PartnerPreset(parent_shop_id=2, name="other"),
+            pm.PartnerPayoutRequest(**common, customer_id=1, amount=200, method="parent_wallet"),
+            pm.PartnerPayoutRequest(**common, customer_id=1, amount=300),
+            pm.PartnerPayoutRequest(**common, customer_id=1, amount=1200),
+        ]
+    )
+    for status, amount, delay in [("earned", 1000, -1), ("reversed", 500, -1), ("earned", 750, 1)]:
+        order = m.Order(shop_id=3, customer_id=2, kind="purchase", status="completed", amount=5000)
+        db.add(order)
+        await db.flush()
+        db.add(
+            pm.PartnerOrderLedger(
+                **common,
+                order_id=order.id,
+                panel_id=2,
+                sale_amount=5000,
+                data_gb=1,
+                partner_share=amount,
+                status=status,
+                matures_at=datetime.now(UTC) + timedelta(days=delay),
+            )
+        )
     await db.commit()
 
 
@@ -114,12 +167,12 @@ def exercise(c):
     }
     expected.add(("GET", "search"))
     passed = set()
-    assert len(expected) >= 90
+    assert len(expected) >= 115
 
     def call(method, path, body=None, status=200):
         r = c.request(method, "/api/admin/" + path, json=body)
         assert r.status_code == status, (method, path, r.status_code, r.text[:200])
-        if status == 200:
+        if status in (200, 201):
             route = re.sub(r"/(\d+|[a-f0-9]{24})(?=/|$)", "/{}", path.split("?")[0])
             route = re.sub(r"^texts/(fa|en)/[^/]+$", "texts/{}/{}", route)
             passed.add((method, route.replace("section-media/start", "section-media/{}")))
@@ -338,8 +391,122 @@ def exercise(c):
     assert get(f"announcements?before={before}")["items"] == [first]
     revoked = call("POST", f"announcements/{first['id']}/revoke")["item"]
     assert revoked["revoked_at"] and call("POST", f"announcements/{first['id']}/revoke")["item"] == revoked
+    from paurubot.core import child_features
+
+    base = "customer-bots/feature-defaults"
+    profile = "customer-bots/3/features"
+    defaults = get(base)
+    assert defaults["catalog"] == child_features.catalog_payload()
+    assert not defaults["defaults"]["trials"]
+    call("PUT", base, {"features": {"unknown": True}}, 422)
+    assert put(base, features={"trials": True})["defaults"]["trials"]
+    call("GET", "customer-bots/2/features", status=404)
+    assert get(profile)["hard_locks"] == {"card_payments": "partner_card_always_locked"}
+    changed = put(profile, overrides={"trials": False, "card_payments": True})
+    assert not changed["effective"]["trials"] and not changed["effective"]["card_payments"]
+    assert put(profile, overrides={"trials": None})["effective"]["trials"]
+    assert call("POST", profile + "/reset")["overrides"] == {}
+    net = "partner-bots/network/"
+    path = net + "presets"
+    assert get(path)["items"] == []
+    call("DELETE", path + "/1", status=404)
+    body = dict(
+        name=" Silver ",
+        allowed_gateways=["Card", "tonpay", " TONPAY "],
+        commission_tiers=[dict(min_sales=3, percent=120), dict(min_sales=1, percent=-1)],
+    )
+    call("POST", path, dict(body, commission_percent=101), 422)
+    preset = call("POST", path, body, 201)["preset"]
+    assert preset["allowed_gateways"] == ["tonpay"] and preset["commission_tiers"] == [
+        dict(min_sales=1, percent=0),
+        dict(min_sales=3, percent=100),
+    ]
+    assert get(path)["items"] == [preset]
+    call("POST", path, body, 409)
+    path += f"/{preset['id']}"
+    assert put(path, name="Gold")["preset"]["name"] == "Gold"
+    assert delete(path)["deleted"]
+    tickets = net + "tickets"
+    assert get(tickets)["items"][0]["customer_name"] == "@demo"
+    call("POST", tickets + "/2/close", status=404)
+    call("POST", tickets + "/1/reply", {"body": " "}, 422)
+    assert call("POST", tickets + "/1/reply", {"body": " hello "})["status"] == "answered"
+    assert get(tickets + "/1")["messages"][0]["body"] == "hello"
+    assert call("POST", tickets + "/1/close")["status"] == "closed"
+    call("POST", tickets + "/1/reply", {"body": "again"}, 422)
+    assert get(tickets + "?status=open")["items"] == []
+    apps = net + "applications"
+    assert len(get(apps)["items"]) == 1
+    call("POST", apps + "/2/reject", {}, 404)
+    assert call("POST", apps + "/1/reject", {"admin_note": "no"})["status"] == "rejected"
+    call("POST", apps + "/1/reject", {}, 422)
+    partner = "partner-bots/3"
+    listing = get("partner-bots")["items"]
+    assert len(listing) == 1 and listing[0]["panels"][0]["panel_name"] == "A"
+    summary = get(partner)["summary"]
+    assert summary == listing[0]["summary"]
+    assert (
+        summary["remaining_payable"] == 1000
+        and summary["pending_share"] == 750
+        and summary["reversed_share"] == 500
+    )
+    call("GET", "partner-bots/2", status=404)
+    update = call(
+        "PATCH",
+        partner,
+        {
+            "min_price_per_gb": 501,
+            "allowed_gateways": ["CARD", "tonpay"],
+            "gateway_overrides": {
+                "card": {"x": "ignored"},
+                "tonpay": {"tonpay_api_key": "test", "invalid": "ignored"},
+            },
+        },
+    )
+    assert update["paused_plans"] == 1 and update["config"]["allowed_gateways"] == ["tonpay"]
+    assert update["config"]["gateway_overrides"] == {"tonpay": {"tonpay_api_key": "test"}}
+    binding = partner + "/panels/1"
+    assert (
+        call("PATCH", binding, {"allowed_group_ids": [" a "], "min_price_per_gb_override": 3000})[
+            "paused_plans"
+        ]
+        == 1
+    )
+    assert call("POST", binding + "/quota", {"max_users": 10, "data_limit_bytes": 999})["max_users"] == 10
+    assert call("POST", binding + "/quota", {"max_users": 0})["max_users"] is None
+    call("POST", "partner-bots/2/panels/1/quota", {}, 404)
+    requests = net + "payout-requests"
+    assert len(get(requests)["items"]) == 3
+    assert call("POST", requests + "/2/reject", {})["status"] == "rejected"
+    call("POST", requests + "/2/approve", {}, 422)
+    call("POST", requests + "/3/approve", {}, 422)
+    from concurrent.futures import ThreadPoolExecutor
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = list(pool.map(lambda _: c.post("/api/admin/" + requests + "/1/approve", json={}), range(2)))
+    assert sorted(x.status_code for x in results) in ([200, 409], [200, 422]), [x.text for x in results]
+    assert next(x for x in results if x.status_code == 200).json()["status"] == "paid"
+    passed.add(("POST", requests + "/{}/approve"))
+    call("POST", requests + "/1/approve", {}, 422)
+    call("POST", partner + "/payouts", {"amount": 801}, 422)
+    assert call("POST", partner + "/payouts", {"amount": 800})["summary"]["remaining_payable"] == 0
+    assert len(get(partner)["payouts"]) == 2
+    board = get(net + "leaderboard")
+    assert board["totals"] == dict(
+        partners_count=1,
+        gross_30d=10000,
+        net_parent_30d=8250,
+        unpaid_available=0,
+        unpaid_pending=750,
+        risk_count=1,
+        pending_applications=0,
+        pending_payout_requests=1,
+        open_partner_tickets=0,
+    )
+    assert board["items"][0]["risks"] == ["panel_quota_80"] and board["items"][0]["refund_rate"] == 33.3
     assert expected <= passed, expected - passed
     print(f"{len(expected)} native admin operations exercised successfully")
+    return board, get(partner), get("partner-bots")
 
 
 def probe(env, cache, key, token):
@@ -371,15 +538,17 @@ def probe(env, cache, key, token):
             login(2)
             assert c.get("/api/admin/discounts").status_code == 403
             assert c.get("/api/admin/foxima/settings").status_code == 403
+            assert c.get("/api/admin/partner-bots").status_code == 403
             login(1, 2)
             assert c.get("/api/admin/settings").status_code == 403
             login(1, 3)
+            assert c.get("/api/admin/partner-bots").status_code == 403
             groups = c.get("/api/admin/settings").json()["groups"]
             child = {v["key"]: v["value"] for group in groups.values() for v in group}
             assert child["languages"] == ["en"] and not child["trial_enabled"]
             assert child["rialit_api_key"] == {"set": False}
             login(1)
-            exercise(c)
+            return exercise(c)
     finally:
         proc.terminate()
         proc.wait(timeout=10)
@@ -418,7 +587,18 @@ async def main():
                 PAURU_RUST_PORT="0",
                 PUBLIC_URL="http://127.0.0.1",
             )
-            await asyncio.to_thread(probe, env, cache, key, token)
+            board, detail, directory = await asyncio.to_thread(probe, env, cache, key, token)
+            from types import SimpleNamespace
+
+            from paurubot.api.routes.admin import partner_bots
+            from paurubot.core.partner_network import partner_network_leaderboard
+
+            async with AsyncSession(conn) as session:
+                staff = SimpleNamespace(shop_id=1, scoped=False, is_acting=False)
+                assert board == await partner_network_leaderboard(session, 1)
+                assert detail == await partner_bots.get_partner(3, staff, session)
+                assert directory == await partner_bots.list_partner_bots(staff, session)
+            print("Partner directory, detail and leaderboard match Python")
             from paurubot.core.announcements import Publish, _fingerprint
 
             fingerprint = _fingerprint(
@@ -440,6 +620,20 @@ async def main():
                 await conn.scalar(text("select count(*) from audit_log where action='announcement.revoke'"))
                 == 1
             )
+            assert (
+                await conn.scalar(text("select count(*) from ledger_journals where kind='commission'")) == 1
+            )
+            assert (
+                await conn.scalar(
+                    text("select balance from ledger_accounts where shop_id=1 and code='wallet:1'")
+                )
+                == 200
+            )
+            assert await conn.scalar(text("select sum(amount) from ledger_entries")) == 0
+            assert await conn.scalar(text("select count(*) from plans where shop_id=1 and is_active")) == 1
+            assert await conn.scalar(text("select options->'allowed_group_ids' from panels where id=2")) == [
+                "a"
+            ]
             assert await conn.scalar(text("select count(*) from ticket_messages where is_internal")) == 1
             assert await conn.scalar(text("select count(*) from audit_log where action='ticket.reopen'")) == 1
             assert await conn.scalar(text("select count(*) from jobs where kind='private_code'")) == 1

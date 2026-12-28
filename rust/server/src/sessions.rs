@@ -58,6 +58,8 @@ impl Action<'_> {
     }
 }
 pub(crate) enum Failure {
+    UnknownFeature(String),
+    PartnerMissing(&'static str),
     TextProblems(Vec<String>),
     Rule(&'static str),
     ChildNotFound,
@@ -227,6 +229,9 @@ pub(crate) async fn response(app: &App, headers: &HeaderMap, action: Action<'_>)
         Ok(Ok(value)) if matches!(action, Action::Report(super::admin::Report::Export(_))) => {
             return super::admin::download(value);
         }
+        Ok(Ok(value)) if matches!(action,Action::ManageShop(req) if req.created()) => {
+            (StatusCode::CREATED, value)
+        }
         Ok(Ok(value)) => (StatusCode::OK, value),
         Ok(Err(Failure::ChildNotFound)) => (
             StatusCode::NOT_FOUND,
@@ -236,6 +241,11 @@ pub(crate) async fn response(app: &App, headers: &HeaderMap, action: Action<'_>)
             StatusCode::UNPROCESSABLE_ENTITY,
             json!({"error":{"problems":problems}}),
         ),
+        Ok(Err(Failure::UnknownFeature(k))) => (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            json!({"error":format!("unknown_feature:{k}")}),
+        ),
+        Ok(Err(Failure::PartnerMissing(k))) => (StatusCode::NOT_FOUND, json!({"error":k})),
         Ok(Err(Failure::Rule(key))) => (StatusCode::UNPROCESSABLE_ENTITY, json!({"error":key})),
         Ok(Err(Failure::BadSort)) => (
             StatusCode::UNPROCESSABLE_ENTITY,
@@ -403,6 +413,7 @@ async fn identity(app: &App, data: Session, action: Action<'_>) -> Result<Value,
     if let Action::ManageShop(req) = action {
         if role == "reseller"
             || data.acting_shop_id.is_some_and(|id| id != shop)
+            || (req.parent_only() && (data.acting_shop_id.is_some() || parent.is_some()))
             || !req.allowed(&grants)
         {
             return Err(Failure::Forbidden);

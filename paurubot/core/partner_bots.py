@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import re
 import secrets
+from contextlib import suppress
 from datetime import timedelta
 from typing import Any
 
@@ -33,6 +34,7 @@ from paurubot.db.models.partner import (
     PartnerPanelBinding,
     PartnerPayout,
 )
+from paurubot.native import core as native
 
 PARTNER_MODE = "partner_panels"
 OWN_PANEL_MODE = "own_panel"
@@ -147,6 +149,19 @@ def calculate_floor_price(
     """Calculate minimum allowed price (Toman) for a plan, validating unlimited GB/days rules."""
     gb = int(data_gb or 0)
     d = int(days or 0)
+    if native is not None:
+        rate_gb, rate_day = effective_floor_rates(cfg, binding)
+        try:
+            return int(
+                native.partner_floor(
+                    (gb, rate_gb, bool(cfg.allow_unlimited_gb), int(cfg.min_unlimited_gb_price or 0)),
+                    (d, rate_day, bool(cfg.allow_unlimited_days), int(cfg.min_unlimited_days_price or 0)),
+                )
+            )
+        except ValueError as exc:
+            raise PartnerBotError(str(exc)) from exc
+        except OverflowError:
+            pass  # Inputs outside the database integer range use arbitrary precision.
     if gb < 0 or d < 0:
         raise PartnerBotError("invalid_plan_limits")
     min_gb, min_day = effective_floor_rates(cfg, binding)
@@ -207,6 +222,15 @@ def clamp_partner_trial(
     daily_quota: int,
 ) -> dict[str, Any]:
     """Enforce parent trial policy caps on partner bot."""
+    if native is not None and cfg.allow_trials:
+        with suppress(OverflowError):
+            active, volume, duration, quota = native.partner_trial(
+                True,
+                bool(enabled),
+                (int(gb or 1), int(days or 1), int(daily_quota or 0)),
+                (int(cfg.trial_max_gb or 1), int(cfg.trial_max_days or 1), int(cfg.trial_max_daily or 0)),
+            )
+            return dict(enabled=active, gb=volume, days=duration, daily_quota=quota)
     if not cfg.allow_trials:
         return {"enabled": False, "gb": 0, "days": 0, "daily_quota": 0}
     return {
@@ -272,6 +296,18 @@ def resolve_commission_percent(
     """Resolve effective commission % using renewal override and/or monthly sales tiers."""
     base_pct = max(0, min(100, int(cfg.commission_percent or 0)))
     kind = str(order_kind or "purchase").lower()
+    if native is not None:
+        with suppress(OverflowError):
+            rows = sanitize_commission_tiers(getattr(cfg, "commission_tiers", None))
+            return int(
+                native.partner_percent(
+                    base_pct,
+                    kind,
+                    monthly_gross_sales,
+                    [(t["min_sales"], t["percent"]) for t in rows],
+                    getattr(cfg, "renewal_commission_percent", None),
+                )
+            )
     if "renew" in kind and getattr(cfg, "renewal_commission_percent", None) is not None:
         return max(0, min(100, int(cfg.renewal_commission_percent or 0)))
     tiers = sanitize_commission_tiers(getattr(cfg, "commission_tiers", None))
@@ -294,6 +330,9 @@ def calculate_partner_share(
     """Calculate partner's earned share in Toman under either 'percent' or 'markup' mode."""
     sale = max(0, int(sale_amount))
     floor = max(0, int(floor_cost))
+    if native is not None:
+        with suppress(OverflowError):
+            return int(native.partner_share(sale, floor, mode, int(commission_percent or 0)))
     if mode == "markup":
         return max(0, sale - floor)
     pct = max(0, min(100, int(commission_percent or 0)))
