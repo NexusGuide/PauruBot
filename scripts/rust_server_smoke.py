@@ -389,6 +389,33 @@ def sessions(client: httpx.Client, url: str, staff: int, writes: bool) -> None:
         else:
             for endpoint in (note, keep, account_note):
                 assert client.put(endpoint, headers=headers, json={}).status_code == 404
+        customer_url = "/api/admin/customers/11"
+        again = customer_url + "/trial-again"
+        if writes:
+            assert client.patch(customer_url, headers=headers, json={}).status_code == 403
+            assert client.patch(customer_url, headers=denied, json={}).status_code == 403
+            assert client.patch(customer_url, headers=secured, json={"risk": "x"}).status_code == 422
+            assert client.patch(customer_url, headers=secured, json={"is_test": None}).status_code == 422
+            foreign = {"hidden_panel_ids": [2], "note": "wrong"}
+            assert client.patch(customer_url, headers=secured, json=foreign).status_code == 404
+            patch = {"tags": ["ب" * 26], "hidden_panel_ids": [1, 1], "risk": "high", "is_test": True}
+            customer = client.patch(customer_url, headers=secured, json=patch).json()["customer"]
+            assert customer["hidden_panel_ids"] == [1] and customer["tags"] == ["ب" * 24]
+            assert customer["is_test"] and customer["risk"] == "high" and customer["note"] is None
+            reset = {"risk": None, "card_trust": None, "hidden_panel_ids": None}
+            customer = client.patch(customer_url, headers=secured, json=reset).json()["customer"]
+            assert customer["risk"] == "none" and customer["card_trust"] == "normal"
+            assert customer["hidden_panel_ids"] == [] and customer["is_test"]
+            assert client.post(again, headers=secured).json() == {"ok": True}
+            assert client.post(again, headers=secured).json()["error"] == "trial_not_used"
+            child = again.replace("/11/", "/13/")
+            assert client.post(child, headers=secured).status_code == 404
+            merchant = {**secured, "cookie": "pb_session=" + tokens[7]}
+            assert client.post(child, headers=merchant).json() == {"ok": True}
+            assert admin("audit?entity=customer").json()["total"] == 3
+        else:
+            assert client.patch(customer_url, headers=headers, json={}).status_code == 404
+            assert client.post(again, headers=headers).status_code == 404
         logout = "/api/auth/logout"
         assert client.post(logout, headers=headers).status_code == 403
         assert client.post(logout, headers={**headers, "x-csrf-token": "invalid"}).status_code == 403
@@ -421,6 +448,7 @@ def probe(root: Path, db: str, redis: str, expected: int, staff: int = 0, writes
         LOGIN_LOCK_SECONDS="30",
         SESSION_TTL_SECONDS="120",
         PAURU_RUST_INBOX_WRITES="1" if writes else "0",
+        PAURU_RUST_CUSTOMER_WRITES="1" if writes else "0",
         PAURU_RUST_SERVICE_WRITES="1" if writes else "0",
         PAURU_RUST_JOB_WRITES="1" if writes else "0",
         DATABASE_URL=db,
@@ -631,6 +659,10 @@ async def main() -> None:
                 INSERT INTO shops VALUES (1,NULL,NULL,'Main',NULL),(2,1,'partner_panels','Child',NULL);
                 CREATE TABLE audit_log(id bigserial,shop_id bigint,actor_type text,actor_id bigint,action text,entity text,entity_id bigint,before json,after json CHECK ((after->>'queue') IS DISTINCT FROM 'rollback'),ip text,created_at timestamptz);
                 INSERT INTO audit_log VALUES (1,1,'staff',42,'shop.edit','shop',1,NULL,'{}',NULL,now()),(2,1,'system',42,'job.done','=cell',1,NULL,NULL,NULL,now()),(3,2,'staff',42,'shop.edit','shop',2,NULL,NULL,NULL,now());
+                ALTER TABLE shops ADD COLUMN reseller_profile_id bigint;
+                UPDATE shops SET reseller_profile_id=4 WHERE id=2;
+                CREATE TABLE trial_grants(id bigint,shop_id bigint,customer_id bigint,generation int);
+                INSERT INTO trial_grants VALUES(1,1,11,4),(2,1,11,3),(3,2,13,4);
                 ALTER TABLE audit_log ADD COLUMN correlation_id text,
                     ADD CHECK ((after->>'staff_note') IS DISTINCT FROM 'rollback');
                 ALTER TABLE services ADD COLUMN updated_at timestamptz;
@@ -646,7 +678,7 @@ async def main() -> None:
                 CREATE TABLE partner_bot_configs(shop_id bigint,parent_shop_id bigint,hold_sales bool,allowed_gateways json);
                 INSERT INTO partner_bot_configs VALUES(2,1,true,'["stars"]');
                 CREATE TABLE shop_settings(shop_id int,key text,value jsonb);
-                INSERT INTO shop_settings VALUES (1,'stars_enabled','true');
+                INSERT INTO shop_settings VALUES (1,'stars_enabled','true'),(1,'trial_generation','4');
                 INSERT INTO shop_settings VALUES (1,'child_bot_default_features','{"broadcasts":false}'),(2,'child_bot_features','{"card_payments":true}'),(1,'install_app',
                     '{"name":"Shop","revision":"2","icons":{"icon-192.png":"bmV3"}}');
             """)
@@ -679,6 +711,8 @@ async def main() -> None:
             )
             probe(root, dsn, redis, 200, staff)
             probe(root, dsn, redis, 200, staff, writes=True)
+            grants = await conn.fetch(f"SELECT generation FROM {schema}.trial_grants ORDER BY id")
+            assert [g["generation"] for g in grants] == [-1, 3, -3]
             probe(root, dsn, "redis://127.0.0.1:1", 503)
     finally:
         await conn.execute(f"DROP SCHEMA IF EXISTS {schema} CASCADE")

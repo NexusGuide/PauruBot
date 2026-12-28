@@ -1,4 +1,5 @@
 //! Customer directory with page-local account, wallet and service summaries.
+pub(super) mod edits;
 use super::{
     App,
     sessions::{self, Action, Failure},
@@ -14,7 +15,16 @@ use axum::{
 use serde_json::{Value, json};
 use sqlx::PgConnection;
 pub fn routes() -> Router<App> {
-    Router::new().route("/api/admin/customers", get(list))
+    let router = Router::new().route("/api/admin/customers", get(list));
+    if matches!(
+        std::env::var("ENVIRONMENT").as_deref(),
+        Ok("test" | "development")
+    ) && std::env::var("PAURU_RUST_CUSTOMER_WRITES").as_deref() == Ok("1")
+    {
+        router.merge(edits::routes())
+    } else {
+        router
+    }
 }
 #[derive(serde::Deserialize)]
 pub struct Filters {
@@ -108,6 +118,7 @@ impl Filters {
         }
         let dir = if sort.starts_with('-') { "DESC" } else { "ASC" };
         let sql = include_str!("customers.sql")
+            .replace("{fields}", include_str!("customer_fields.sql"))
             .replace("{sort}", &format!("c.{col} {dir} NULLS LAST,c.id DESC"));
         let q = self
             .q

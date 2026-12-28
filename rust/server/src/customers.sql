@@ -1,7 +1,5 @@
 WITH matched AS NOT MATERIALIZED (
- SELECT c.id,c.telegram_id,c.username,c.first_name,c.phone,c.locale,c.is_banned,c.ban_reason,
- c.tags,c.note,c.color,c.risk,c.card_trust,c.hidden_panel_ids,c.created_at,c.last_seen_at,
- c.blocked_bot_at,c.referrer_id,c.is_test
+ SELECT {fields}
  FROM customers c WHERE c.shop_id=$1
  AND ($2::text IS NULL OR c.username ILIKE $2 ESCAPE '!' OR c.first_name ILIKE $2 ESCAPE '!'
  OR c.phone ILIKE $2 ESCAPE '!' OR c.telegram_id=$3 OR c.id=$3)

@@ -31,6 +31,7 @@ pub(crate) enum Action<'a> {
     Readiness,
     Builds,
     Services(super::services::Request<'a>),
+    EditCustomer(super::customers::edits::Edit<'a>),
     Customers(&'a super::customers::Filters),
     Commerce(super::commerce::Report<'a>),
     Inbox(super::inbox::Request),
@@ -47,7 +48,8 @@ pub(crate) enum Action<'a> {
 }
 impl Action<'_> {
     fn writes(self) -> bool {
-        matches!(self, Self::Services(request) if request.writes())
+        matches!(self, Self::EditCustomer(_))
+            || matches!(self, Self::Services(request) if request.writes())
             || matches!(self, Self::Change(_))
             || matches!(self,Self::Inbox(request) if request.writes())
     }
@@ -402,6 +404,19 @@ async fn identity(app: &App, data: Session, action: Action<'_>) -> Result<Value,
         let payload = request.fetch(&mut tx, shop, profile, data.staff_id).await?;
         tx.commit().await?;
         return Ok(payload);
+    }
+    if let Action::EditCustomer(edit) = action {
+        if data.acting_shop_id.is_some_and(|target| target != shop)
+            || !grants.contains(&"customers.write")
+        {
+            return Err(Failure::Forbidden);
+        }
+        if role == "reseller" {
+            return Err(Failure::NotFound);
+        }
+        let result = edit.apply(&mut tx, shop, data.staff_id).await?;
+        tx.commit().await?;
+        return Ok(result);
     }
     if let Action::Customers(filters) = action {
         if data.acting_shop_id.is_some_and(|target| target != shop)
