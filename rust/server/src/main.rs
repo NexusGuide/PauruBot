@@ -106,8 +106,20 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     let reconcile = match env::args().nth(1).as_deref() {
         Some("reconcile") => true,
+        Some("fulfill-topup")
+            if matches!(
+                env::var("ENVIRONMENT").as_deref(),
+                Ok("test" | "development")
+            ) =>
+        {
+            false
+        }
         None | Some("api") => false,
-        _ => return Err("expected api, reconcile or --version".into()),
+        _ => {
+            return Err(
+                "expected api, reconcile, fulfill-topup (development only) or --version".into(),
+            );
+        }
     };
     let url = env::var("DATABASE_URL")
         .map_err(|_| "missing DATABASE_URL")?
@@ -135,6 +147,18 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         })
         .connect_lazy(&url)
         .map_err(|_| "invalid DATABASE_URL")?;
+    if env::args().nth(1).as_deref() == Some("fulfill-topup") {
+        let args: Vec<_> = env::args().skip(2).collect();
+        let [shop, payment] = args.as_slice() else {
+            return Err("expected shop ID and payment ID".into());
+        };
+        let result = pauru_server::topup::fulfill(&db, shop.parse()?, payment.parse()?)
+            .await
+            .map_err(|_| "topup failed")?;
+        println!("{result:?}");
+        db.close().await;
+        return Ok(());
+    }
     if reconcile {
         let drift = pauru_server::ledger::reconcile(&db)
             .await

@@ -24,6 +24,7 @@ from paurubot.db.base import affected, utcnow
 from paurubot.db.models import Customer, Order, OrderStatus, Payment, PaymentPurpose, PaymentStatus
 from paurubot.ledger import wallet
 from paurubot.ledger.accounts import wallet_balance
+from paurubot.native import core as native
 from paurubot.payments import receipts
 from paurubot.payments.base import Checkout, PaymentError, PaymentProvider
 from paurubot.payments.bonus import bonus_for
@@ -105,6 +106,8 @@ async def method_help(session: AsyncSession, shop_id: int, name: str) -> str:
 
 def amount_due(order: Order, balance: int) -> int:
     """What an order still needs on top of the wallet, rounded up to a whole thousand."""
+    if native is not None and -(2**63) <= order.amount < 2**63 and -(2**63) <= balance < 2**63:
+        return int(native.amount_due(int(order.amount), int(balance)))
     due = int(order.amount) - int(balance)
     if due <= 0:
         return 0
@@ -426,6 +429,22 @@ def review_filter() -> ColumnElement[bool]:
 
 
 def awaiting_review(payment: Payment) -> bool:
+    if native is not None:
+        mismatch = (
+            payment.status == PaymentStatus.DISPUTED and payment.failure_reason == "rial_order_mismatch"
+        )
+        credit = None if mismatch else disputed_credit(payment)
+        if credit is None or credit < 2**63:
+            return bool(
+                native.payment_review(
+                    str(payment.status),
+                    payment.provider or "",
+                    bool((payment.meta or {}).get("late_tx")),
+                    credit,
+                    mismatch,
+                    False,
+                )[2]
+            )
     if payment.status == PaymentStatus.DISPUTED and payment.failure_reason == "rial_order_mismatch":
         return True
     if disputed_credit(payment) is not None:

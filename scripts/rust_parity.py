@@ -11,8 +11,10 @@ from paurubot.auth import rbac
 from paurubot.bot import menu
 from paurubot.core import alert_policy as alerts
 from paurubot.core import formatting, pauses, pricing
-from paurubot.db.models import DiscountKind, OrderKind
+from paurubot.db.models import DiscountKind, OrderKind, PaymentStatus
 from paurubot.ledger import posting
+from paurubot.payments import bonus, engine
+from paurubot.payments.providers import stars
 from paurubot.provisioning import renewal_policy as renewal
 from paurubot.provisioning import renewal_state
 from paurubot.worker import queue
@@ -21,6 +23,30 @@ from paurubot.worker import queue
 def cases() -> list[Any]:
     out: list[Any] = []
     now = datetime(2026, 1, 1, tzinfo=UTC)
+    for amount, rate in product((0, 1, 999, 1000, 1001, 2**53 + 1, 2**63 - 1, 2**80), (-5, 0, 1, 2, 2000)):
+        out.append(stars.stars_for(amount, rate))
+        out.append(engine.amount_due(SimpleNamespace(amount=amount), rate))
+        for provider in ("card", "stars"):
+            out.append(
+                bonus.bonus_for(
+                    [
+                        {"provider": "*", "percent": 5, "max_bonus": 500},
+                        {"provider": "card", "percent": 10, "min_amount": 1000},
+                    ],
+                    provider,
+                    amount,
+                )
+            )
+    for status, provider, late, credit, mismatch in product(
+        PaymentStatus, ("card", "crypto"), (False, True), (-1, 0, 10), (False, True)
+    ):
+        row = SimpleNamespace(
+            status=status,
+            provider=provider,
+            meta={"late_tx": late, "disputed_tx": True, "disputed_amount": credit},
+            failure_reason="rial_order_mismatch" if mismatch else None,
+        )
+        out.append(engine.awaiting_review(row))
     for price, pct, kind, cap in product(
         (0, 1, 49, 50, 99, 100, 150, 250, 301, 500, 700, 10999, 123456789, 10**12),
         (-1, 0, 1, 5, 25, 50, 75, 99, 100, 101),
@@ -193,6 +219,9 @@ def main() -> None:
         patch.object(queue, "native", None),
         patch.object(pauses, "native", None),
         patch.object(formatting, "native", None),
+        patch.object(bonus, "native", None),
+        patch.object(engine, "native", None),
+        patch.object(stars, "native", None),
     ):
         for role in rbac.MATRIX:
             if _pauru.grants(role.value, None) != rbac.permissions_for(role):
@@ -208,6 +237,9 @@ def main() -> None:
         patch.object(queue, "native", _pauru),
         patch.object(pauses, "native", _pauru),
         patch.object(formatting, "native", _pauru),
+        patch.object(bonus, "native", _pauru),
+        patch.object(engine, "native", _pauru),
+        patch.object(stars, "native", _pauru),
     ):
         actual = cases()
     for index, (a, b) in enumerate(zip(baseline, actual, strict=True)):

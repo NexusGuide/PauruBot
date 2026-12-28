@@ -9,6 +9,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from paurubot.native import core as native
+
 
 class BonusRuleError(ValueError):
     pass
@@ -38,6 +40,22 @@ def validate_rules(value: Any, providers: set[str]) -> list[dict[str, Any]]:
 
 
 def bonus_for(rules: list[dict[str, Any]] | None, provider: str, amount: int) -> int:
+    if native is not None and rules:
+        try:
+            tiers = [
+                (
+                    str(r["provider"]),
+                    int(r.get("min_amount") or 0),
+                    int(r.get("percent") or 0),
+                    int(r["max_bonus"]) if r.get("max_bonus") else None,
+                )
+                for r in rules
+                if isinstance(r, dict) and r.get("provider") in ("*", provider)
+            ]
+            return int(native.bonus_for(provider, amount, tiers))
+        except (OverflowError, TypeError, ValueError):
+            # Legacy settings can contain values outside the native representation.
+            pass
     best = 0
     for rule in rules or []:
         if not isinstance(rule, dict) or rule.get("provider") not in ("*", provider):

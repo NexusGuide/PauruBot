@@ -2,15 +2,17 @@
 
 from __future__ import annotations
 
-import math
 from typing import Any
 
 from paurubot.db.models import Payment
+from paurubot.native import core as native
 from paurubot.payments.base import Checkout, PaymentProvider, Verification
 
 
 def stars_for(amount: int, rate: int) -> int:
-    return max(1, math.ceil(amount / max(1, rate)))
+    if native is not None and -(2**63) <= amount < 2**63 and -(2**63) <= rate < 2**63:
+        return int(native.stars_for(amount, rate))
+    return max(1, -(-amount // max(1, rate)))
 
 
 class StarsProvider(PaymentProvider):

@@ -181,8 +181,37 @@ fn available(flags: Features) -> Vec<&'static str> {
     }
     .available()
 }
+#[pyfunction]
+fn amount_due(amount: i64, balance: i64) -> i128 {
+    pauru_core::payments::due(amount, balance)
+}
+#[pyfunction]
+fn stars_for(amount: i64, rate: i64) -> i64 {
+    pauru_core::payments::stars(amount, rate)
+}
+#[pyfunction]
+fn bonus_for(provider: &str, amount: i64, rules: Vec<pauru_core::payments::Tier>) -> i128 {
+    pauru_core::payments::bonus(provider, amount, &rules)
+}
+#[pyfunction(signature=(status,provider,late,disputed_amount,mismatch,fulfilled))]
+fn payment_review(
+    status: &str,
+    provider: &str,
+    late: bool,
+    disputed_amount: Option<i64>,
+    mismatch: bool,
+    fulfilled: bool,
+) -> (Option<i64>, bool, bool, bool) {
+    let r =
+        pauru_core::payments::review(status, provider, late, disputed_amount, mismatch, fulfilled);
+    (r.credit, r.manual, r.awaiting, r.voidable)
+}
 #[pymodule]
 fn _pauru(m: &Bound<'_, PyModule>) -> PyResult<()> {
+    m.add_function(wrap_pyfunction!(amount_due, m)?)?;
+    m.add_function(wrap_pyfunction!(stars_for, m)?)?;
+    m.add_function(wrap_pyfunction!(bonus_for, m)?)?;
+    m.add_function(wrap_pyfunction!(payment_review, m)?)?;
     m.add_function(wrap_pyfunction!(grants, m)?)?;
     m.add_function(wrap_pyfunction!(valid_staff, m)?)?;
     m.add_function(wrap_pyfunction!(job_backoff, m)?)?;

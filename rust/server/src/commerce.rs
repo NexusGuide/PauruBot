@@ -219,15 +219,17 @@ fn payment_view(row: &mut Value) {
     let late = truthy(&map.remove("late_tx").unwrap_or_default());
     let disputed = truthy(&map.remove("disputed_tx").unwrap_or_default());
     let amount = positive(&map.remove("disputed_amount").unwrap_or_default());
-    let credit = amount.filter(|_| row["status"] == "disputed" && disputed);
-    let manual = row["provider"] == "card" || late || credit.is_some();
-    row["review_amount"] = json!(credit);
-    row["reviewable"] = json!(
-        credit.is_some()
-            || (row["status"] == "disputed" && row["failure_reason"] == "rial_order_mismatch")
-            || (row["status"] == "verifying" && manual)
+    let flags = pauru_core::payments::review(
+        row["status"].as_str().unwrap_or_default(),
+        row["provider"].as_str().unwrap_or_default(),
+        late,
+        amount.filter(|_| disputed),
+        row["failure_reason"] == "rial_order_mismatch",
+        !row["fulfilled_at"].is_null(),
     );
-    row["voidable"] = json!(row["status"] == "paid" && !row["fulfilled_at"].is_null() && manual);
+    row["review_amount"] = json!(flags.credit);
+    row["reviewable"] = json!(flags.awaiting);
+    row["voidable"] = json!(flags.voidable);
 }
 
 #[test]

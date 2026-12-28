@@ -158,6 +158,7 @@ async fn exercise(pool: PgPool) {
     );
     assert!(reconcile(&pool).await.unwrap().is_empty());
     wallet_checks(&pool).await;
+    topup_checks(&pool).await;
     sqlx::query("UPDATE ledger_accounts SET balance=9 WHERE id=2")
         .execute(&pool)
         .await
@@ -429,5 +430,69 @@ async fn wallet_checks(pool: &PgPool) {
     ));
     assert_eq!(balance(&mut tx, 1, 22).await.unwrap(), 0);
     tx.commit().await.unwrap();
+    assert!(reconcile(pool).await.unwrap().is_empty());
+}
+
+async fn topup_checks(pool: &PgPool) {
+    use pauru_server::{
+        topup::{Outcome, fulfill},
+        wallet::balance,
+    };
+    for statement in [
+        "CREATE TABLE payments(id bigint PRIMARY KEY,shop_id bigint,customer_id bigint,provider text,amount bigint,
+          purpose text DEFAULT 'topup',order_id bigint,status text DEFAULT 'paid',fulfilled_at timestamptz,lease_until timestamptz,
+          claim_token text,attempts int DEFAULT 0,updated_at timestamptz)",
+        "CREATE TABLE shop_settings(shop_id bigint,key text,value json)",
+        "CREATE TABLE reseller_profiles(shop_id bigint,customer_id bigint,is_active bool,expires_at timestamptz,billing_debt bigint,credit_limit bigint,billing_mode text)",
+        r#"INSERT INTO shop_settings VALUES(1,'topup_bonus_rules','[{"provider":"card","percent":10}]'),(1,'rebate_topup_percent','5'),(1,'credit_monthly','true')"#,
+        "INSERT INTO payments(id,shop_id,customer_id,provider,amount) SELECT i,1,22,'card',1000 FROM generate_series(200,205) i",
+        "UPDATE payments SET order_id=7 WHERE id=201",
+        "UPDATE payments SET lease_until=now()+interval '60 seconds' WHERE id=202",
+        "UPDATE payments SET status='pending' WHERE id=203"
+    ]{sqlx::query(statement).execute(pool).await.unwrap();}
+    for (shop, id) in [(2, 200), (1, 201), (1, 202), (1, 203)] {
+        assert_eq!(fulfill(pool, shop, id).await.unwrap(), Outcome::Skipped);
+    }
+    let mut workers = JoinSet::new();
+    for _ in 0..8 {
+        let pool = pool.clone();
+        workers.spawn(async move { fulfill(&pool, 1, 200).await.unwrap() });
+    }
+    let mut credited = 0;
+    while let Some(outcome) = workers.join_next().await {
+        if let Outcome::Credited {
+            amount,
+            bonus,
+            cashback,
+        } = outcome.unwrap()
+        {
+            assert_eq!((amount, bonus, cashback), (1000, 100, 50));
+            credited += 1;
+        }
+    }
+    assert_eq!(credited, 1);
+    let mut db = pool.acquire().await.unwrap();
+    assert_eq!(balance(&mut db, 1, 22).await.unwrap(), 1150);
+    assert_eq!(sqlx::query_scalar::<_,i64>("SELECT count(*) FROM jobs WHERE dedupe_key='payment:200:notify' AND payload->>'bonus'='100'").fetch_one(&mut *db).await.unwrap(),1);
+    sqlx::query("INSERT INTO jobs(dedupe_key) VALUES('payment:204:notify')")
+        .execute(&mut *db)
+        .await
+        .unwrap();
+    assert!(matches!(
+        fulfill(pool, 1, 204).await,
+        Err(Error::ReplayConflict)
+    ));
+    assert_eq!(balance(&mut db, 1, 22).await.unwrap(), 1150);
+    assert!(
+        sqlx::query_scalar::<_, bool>("SELECT fulfilled_at IS NULL FROM payments WHERE id=204")
+            .fetch_one(&mut *db)
+            .await
+            .unwrap()
+    );
+    sqlx::query("INSERT INTO reseller_profiles VALUES(1,22,true,NULL,100,1000,'usage')")
+        .execute(&mut *db)
+        .await
+        .unwrap();
+    assert_eq!(fulfill(pool, 1, 205).await.unwrap(), Outcome::NeedsBilling);
     assert!(reconcile(pool).await.unwrap().is_empty());
 }

@@ -86,3 +86,9 @@ Use an isolated migrated development database with an existing owner, a test Red
 Password login uses the existing Argon2id hashes, lock counters and hashed Redis session keys. The login flag is ignored outside development and test environments. Session changes also require the CSRF header. Shop switching preserves Redis expiry. The PostgreSQL audit log and Redis are separate systems, so a connection failure can leave a session change without an audit row.
 
 The setup status and dashboard checklist endpoints read existing configuration. The payment check recognizes local card accounts, Stars and sandbox Zibal. Other enabled gateways that need external verification are marked unverified rather than claiming readiness. The builds endpoint queries GitHub with a 15-second in-memory cache after checking staff access. It returns an error field when offline. This server does not yet support first-install setup, Telegram code login, payment mutations or all management pages.
+
+## Wallet payment migration
+
+The native extension shares payment review flags with the Rust API and computes Stars quantities, checkout shortfalls and tiered top-up bonuses with integer arithmetic. Use the same provider fixtures with the extension off and on.
+
+For an isolated test database, `ENVIRONMENT=test pauru-server fulfill-topup SHOP_ID PAYMENT_ID` processes a single already-paid standalone wallet top-up. It locks the payment row, posts credit and any rewards, queues one notification and marks fulfillment in a single transaction. It skips orders, live leases and unconfirmed or already fulfilled payments. A monthly metered reseller with outstanding credit returns `NeedsBilling` so the Python billing worker can settle the debt. This command is separate from the live worker schedule. The regular runtime still owns gateway verification, billing and order delivery.
