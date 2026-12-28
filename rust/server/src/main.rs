@@ -2,6 +2,7 @@
 #![forbid(unsafe_code)]
 mod admin;
 mod catalog;
+mod commerce;
 mod correlation;
 mod dashboard;
 mod directory;
@@ -163,6 +164,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let router = Router::new()
         .merge(mutations)
         .merge(inbox::routes())
+        .merge(commerce::routes())
         .merge(tickets::routes())
         .merge(catalog::routes())
         .merge(directory::routes())

@@ -103,6 +103,26 @@ def sessions(client: httpx.Client, url: str, staff: int, writes: bool) -> None:
                 assert report["range_series"][0]["revenue"] == 100
                 assert report["previous_revenue"] == 25
         assert admin("dashboard", 1).json()["revenue_today"] == 999
+        for path_name in ("orders", "payments"):
+            assert admin(path_name + "?limit=0").status_code == 422
+            assert admin(path_name + "?sort=wrong").json()["error"] == "bad_sort"
+            assert admin(path_name + "?status=wrong").status_code == 422
+            assert admin(path_name + "?offset=500").json()["items"] == []
+            assert admin(path_name + "?customer_id=13").json()["total"] == 0
+            assert admin(path_name, 1).json()["total"] == 1
+        orders = admin("orders?sort=amount&limit=2", 10).json()
+        assert orders["total"] == 2 and [o["id"] for o in orders["items"]] == [2, 1]
+        assert orders["items"][0]["details"] == {"days": 7, "gb": 12}
+        assert orders["items"][0]["account_username"] == "demo"
+        assert orders["items"][0]["plan"] == "Account"
+        assert orders["items"][1]["account_username"] is None
+        assert admin("orders?group=accounts").json()["total"] == 1
+        assert admin("orders?group=services&status=completed").json()["total"] == 2
+        assert admin("payments", 10).status_code == 403
+        payment = admin("payments?id=3&provider=demo").json()["items"][0]
+        assert payment["has_receipt"] and payment["reviewable"] and not payment["voidable"]
+        assert "private" not in str(payment) and "meta" not in payment
+
         def inbox():
             response = admin("inbox")
             assert response.status_code == 200, response.text
@@ -322,7 +342,7 @@ async def main() -> None:
                 CREATE TABLE reseller_profiles(id bigint,shop_id bigint,is_active bool,expires_at timestamptz,permissions json,parent_id bigint);
                 INSERT INTO reseller_profiles VALUES(1,1,true,NULL,'["services.read","staff.manage"]',NULL),(2,1,true,now()-interval '1 day','["services.read"]',NULL),(3,2,true,NULL,'["services.read"]',NULL);
                 ALTER TABLE reseller_profiles ADD COLUMN customer_id bigint;
-                INSERT INTO reseller_profiles VALUES (4,1,true,NULL,'["tickets.read","tickets.reply","dashboard.view"]',NULL,12);
+                INSERT INTO reseller_profiles VALUES (4,1,true,NULL,'["tickets.read","tickets.reply","dashboard.view","orders.read"]',NULL,12);
                 CREATE TABLE ticket_departments(id bigint,shop_id bigint,title text,sort int,is_active bool,log_chat_id bigint,log_thread_id bigint);
                 INSERT INTO ticket_departments(id,shop_id,title,sort) VALUES(1,1,'Sales',2),(2,1,'Help',1),(3,2,'Child',0);
                 CREATE TABLE canned_replies(id bigint,shop_id bigint,title text,text text,sort int,department_id bigint);
@@ -369,6 +389,24 @@ async def main() -> None:
                 ALTER TABLE orders ADD COLUMN error text, ADD COLUMN updated_at timestamptz DEFAULT now();
                 INSERT INTO orders(id,shop_id,customer_id,status,amount,updated_at)
                     VALUES(6,1,11,'failed',100,now()),(7,1,11,'refunded',100,now()-interval '10 days');
+                INSERT INTO customers VALUES(14,1,'child',NULL,-2,now());
+                ALTER TABLE services ADD COLUMN panel_id bigint;
+                CREATE TABLE account_plans(id bigint,shop_id bigint,title text,panel_id bigint);
+                CREATE TABLE panel_accounts(id bigint,shop_id bigint,customer_id bigint,username text,panel_id bigint,plan_id bigint);
+                INSERT INTO account_plans VALUES (1,1,'Account',1);
+                INSERT INTO panel_accounts VALUES (1,1,14,'demo',1,1),(2,2,13,'foreign',2,NULL);
+                ALTER TABLE orders ADD COLUMN kind text DEFAULT 'purchase',ADD COLUMN params json DEFAULT '{}',
+                  ADD COLUMN service_id bigint,ADD COLUMN base_price bigint,ADD COLUMN reseller_discount bigint,
+                  ADD COLUMN code_discount bigint,ADD COLUMN source text,ADD COLUMN created_at timestamptz DEFAULT now(),
+                  ADD COLUMN paid_at timestamptz;
+                UPDATE orders SET kind='account_renew',params='{"renew":{"gb":"12","days":7},"account_id":1}' WHERE id=2;
+                UPDATE orders SET params='{"account_id":2}' WHERE id=1;
+                ALTER TABLE payments ADD COLUMN purpose text, ADD COLUMN order_id bigint,ADD COLUMN provider_amount bigint,
+                  ADD COLUMN provider_currency text,ADD COLUMN provider_tx_id text,ADD COLUMN receipt_text text,
+                  ADD COLUMN review_note text,ADD COLUMN paid_at timestamptz,ADD COLUMN fulfilled_at timestamptz,
+                  ADD COLUMN reviewed_at timestamptz,ADD COLUMN failure_reason text,ADD COLUMN meta json DEFAULT '{}',
+                  ADD COLUMN receipt_file_id text;
+                UPDATE payments SET meta='{"late_tx":"private"}',receipt_file_id='private' WHERE id=3;
                 CREATE TABLE inbox_dismissals(staff_id bigint,item_type text,item_id bigint,created_at timestamptz,
                   UNIQUE(staff_id,item_type,item_id));
                 CREATE TABLE reseller_applications(id bigint,shop_id bigint,status text,created_at timestamptz);

@@ -4,6 +4,10 @@ use serde_json::Value;
 pub(crate) fn row(record: &mut Value) {
     for key in [
         "at",
+        "paid_at",
+        "completed_at",
+        "fulfilled_at",
+        "reviewed_at",
         "checked_at",
         "expires_at",
         "created_at",

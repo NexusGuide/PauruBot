@@ -76,3 +76,5 @@ The browser session listener also provides the catalog, department list, canned 
 ## Dashboard and staff inbox
 
 The Rust dashboard supports the v0.6.4 rolling windows, previous revenue, category split, host metrics and lightweight badge requests. It uses UTC transaction time and a separate query for resellers and their direct children. The inbox filters each source by shop and permission. Set `PAURU_RUST_INBOX_WRITES=1` on an isolated development listener to enable CSRF-checked personal dismissals and reset. These operations only affect inbox visibility. They cannot change tickets, orders or payments.
+
+The same listener supports paginated GET requests for `/api/admin/orders` and `/api/admin/payments`. Orders support plan and panel enrichment, account versus service groups and reseller scope. Payments expose review and void eligibility only. The settlement and delivery workers remain in Python.

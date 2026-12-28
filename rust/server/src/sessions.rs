@@ -26,6 +26,7 @@ struct Session {
 }
 #[derive(Clone, Copy)]
 pub(crate) enum Action<'a> {
+    Commerce(super::commerce::Report<'a>),
     Inbox(super::inbox::Request),
     Dashboard(super::dashboard::Window, bool),
     Directory(super::directory::Request),
@@ -43,6 +44,7 @@ impl Action<'_> {
     }
 }
 pub(crate) enum Failure {
+    BadSort,
     NotFound,
     Conflict(&'static str),
     Forbidden,
@@ -135,6 +137,7 @@ async fn read(app: &App, headers: &HeaderMap, action: Action<'_>) -> Result<Valu
     if matches!(
         action,
         Action::Profile
+            | Action::Commerce(_)
             | Action::Inbox(_)
             | Action::Dashboard(..)
             | Action::Directory(_)
@@ -198,6 +201,10 @@ pub(crate) async fn response(app: &App, headers: &HeaderMap, action: Action<'_>)
             return super::admin::download(value);
         }
         Ok(Ok(value)) => (StatusCode::OK, value),
+        Ok(Err(Failure::BadSort)) => (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            json!({"error":"bad_sort"}),
+        ),
         Ok(Err(Failure::NotFound)) => (StatusCode::NOT_FOUND, json!({"error":"not_found"})),
         Ok(Err(Failure::Conflict(reason))) => (StatusCode::CONFLICT, json!({"error":reason})),
         Ok(Err(Failure::Forbidden)) => (StatusCode::FORBIDDEN, json!({"error":"forbidden"})),
@@ -333,6 +340,28 @@ async fn identity(app: &App, data: Session, action: Action<'_>) -> Result<Value,
             features.insert(spec.key.clone(), json!(enabled));
         }
         result["child_features"] = Value::Object(features);
+    }
+    if let Action::Commerce(report) = action {
+        if data.acting_shop_id.is_some_and(|target| target != shop)
+            || !grants.contains(&report.permission())
+        {
+            return Err(Failure::Forbidden);
+        }
+        let profile = if role == "reseller" {
+            if matches!(report, super::commerce::Report::Payments(_)) {
+                return Err(Failure::Forbidden);
+            }
+            Some(
+                staff
+                    .try_get::<Option<i64>, _>("reseller_profile_id")?
+                    .ok_or(Failure::Forbidden)?,
+            )
+        } else {
+            None
+        };
+        let payload = report.fetch(&mut tx, shop, profile).await?;
+        tx.commit().await?;
+        return Ok(payload);
     }
     if let Action::Inbox(request) = action {
         if data.acting_shop_id.is_some_and(|target| target != shop)
