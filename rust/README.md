@@ -98,3 +98,7 @@ For an isolated test database, `ENVIRONMENT=test pauru-server fulfill-topup SHOP
 The Rust customer list supports pagination, literal search, sorting, risk, color, tags, ban status and purchase or expiry segments. Wallet, service and panel account summaries are restricted to the current page and shop. Scoped reseller accounts never receive the shop directory.
 
 Run `PYTHONPATH=. python scripts/rust_routes.py --list` in the project test environment to list outstanding documented API operations. The inventory recognizes literal single-method Axum registrations, including development flags, and normalizes parameter names. It excludes routes outside /api/, unlisted endpoints, workers and bot handlers. A match does not imply full behavioral parity.
+
+## Service and account reports
+
+The dev listener supports the read-only admin lists for services, trial users, account plans and sold panel accounts. Service search accepts literal text, subscription links and long tokens. It selects a healthy shop link domain or falls back to PUBLIC_URL. Resellers with services.read see their own and direct child services only. Trial conversion totals use all trial customers even when the displayed rows are filtered. The account reports require resellers.manage and return the auto-renew flag without the stored rule or credentials. Panel refresh, renewal, account changes and provisioning still use Python.

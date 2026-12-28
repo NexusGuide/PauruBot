@@ -189,12 +189,11 @@ impl Filters {
             .replace("{customer}", LABEL);
         let q = raw.trim();
         let key = token(q);
-        let pattern = (!q.is_empty() && key.is_none()).then(|| {
-            format!(
-                "%{}%",
-                q.replace('!', "!!").replace('%', "!%").replace('_', "!_")
-            )
-        });
+        let pattern = if key.is_none() {
+            super::search::contains(q)
+        } else {
+            None
+        };
         let base = std::env::var("PUBLIC_URL").unwrap_or_default();
         let (total, items) = sqlx::query_as::<_, (i64, Value)>(&sql)
             .bind(shop)

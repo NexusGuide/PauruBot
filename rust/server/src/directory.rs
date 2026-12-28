@@ -15,6 +15,8 @@ use sqlx::PgConnection;
 
 pub fn routes() -> Router<App> {
     Router::new()
+        .route("/api/admin/account-plans", get(plans))
+        .route("/api/admin/panel-accounts", get(accounts))
         .route("/api/admin/staff", get(staff))
         .route("/api/admin/reseller-prices", get(prices))
         .route("/api/admin/settlements", get(settlements))
@@ -32,7 +34,9 @@ struct Window {
     minutes: Option<i32>,
 }
 #[derive(Clone, Copy)]
-pub enum Request {
+pub enum Request<'a> {
+    Plans,
+    Accounts(&'a Accounts),
     Staff,
     Prices(Prices),
     Settlements,
@@ -72,9 +76,10 @@ async fn matches(
     .await
 }
 
-impl Request {
+impl Request<'_> {
     pub fn permission(self) -> &'static str {
         match self {
+            Self::Plans | Self::Accounts(_) => "resellers.manage",
             Self::Staff => "staff.manage",
             Self::Prices(_) => "resellers.manage",
             Self::Settlements => "reports.read",
@@ -83,6 +88,11 @@ impl Request {
     }
     pub async fn fetch(self, db: &mut PgConnection, shop: i64) -> Result<Value, Failure> {
         match self {
+            Self::Plans => Ok(sqlx::query_scalar(include_str!("account_plans.sql"))
+                .bind(shop)
+                .fetch_one(db)
+                .await?),
+            Self::Accounts(f) => f.fetch(db, shop).await,
             Self::Staff => {
                 let items:Value=sqlx::query_scalar("SELECT coalesce(json_agg(s ORDER BY id),'[]') FROM
  (SELECT id,role,username,telegram_id,display_name,is_active,reseller_profile_id,last_login_at,created_at FROM staff WHERE shop_id=$1) s")
@@ -164,5 +174,64 @@ impl Request {
                 Ok(super::timestamps::normalize(result))
             }
         }
+    }
+}
+
+#[derive(serde::Deserialize)]
+pub struct Accounts {
+    q: Option<String>,
+    customer_id: Option<i64>,
+    status: Option<String>,
+    limit: Option<i64>,
+    offset: Option<i64>,
+}
+async fn plans(State(app): State<App>, headers: HeaderMap) -> Response {
+    sessions::response(&app, &headers, Action::Directory(Request::Plans)).await
+}
+async fn accounts(
+    State(app): State<App>,
+    headers: HeaderMap,
+    query: Result<Query<Accounts>, QueryRejection>,
+) -> Response {
+    let Ok(Query(f)) = query else {
+        return sessions::invalid(&headers, &[]);
+    };
+    sessions::response(&app, &headers, Action::Directory(Request::Accounts(&f))).await
+}
+impl Accounts {
+    async fn fetch(&self, db: &mut PgConnection, shop: i64) -> Result<Value, Failure> {
+        let limit = self.limit.unwrap_or(50);
+        let offset = self.offset.unwrap_or(0);
+        let mut errors = vec![];
+        let raw = self.q.as_deref().unwrap_or_default();
+        if raw.chars().count() > 64 {
+            errors.push("q")
+        }
+        if self.status.as_ref().is_some_and(|s| s.chars().count() > 16) {
+            errors.push("status")
+        }
+        if !(1..=200).contains(&limit) {
+            errors.push("limit")
+        }
+        if offset < 0 {
+            errors.push("offset")
+        }
+        if !errors.is_empty() {
+            return Err(Failure::Invalid(errors));
+        }
+        let q = raw.trim();
+        let pattern = super::search::contains(q);
+        let sql = include_str!("panel_accounts.sql").replace("{customer}", super::tickets::LABEL);
+        let items: Value = sqlx::query_scalar(&sql)
+            .bind(shop)
+            .bind(self.customer_id)
+            .bind(self.status.as_deref().filter(|s| !s.is_empty()))
+            .bind(pattern)
+            .bind(super::search::number(q))
+            .bind(limit)
+            .bind(offset)
+            .fetch_one(db)
+            .await?;
+        Ok(super::timestamps::normalize(json!({"items":items})))
     }
 }

@@ -35,7 +35,7 @@ pub(crate) enum Action<'a> {
     Commerce(super::commerce::Report<'a>),
     Inbox(super::inbox::Request),
     Dashboard(super::dashboard::Window, bool),
-    Directory(super::directory::Request),
+    Directory(super::directory::Request<'a>),
     Report(super::admin::Report<'a>),
     Tickets(super::tickets::Request<'a>),
     Listing(super::catalog::Listing),

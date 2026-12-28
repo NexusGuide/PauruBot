@@ -13,6 +13,7 @@ mod frontend;
 mod inbox;
 mod job_actions;
 mod readiness;
+mod search;
 mod services;
 mod sessions;
 mod tickets;

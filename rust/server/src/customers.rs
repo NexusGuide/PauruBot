@@ -38,19 +38,6 @@ async fn list(
     };
     sessions::response(&app, &headers, Action::Customers(&f)).await
 }
-fn number(q: &str) -> Option<i64> {
-    if q.is_empty() {
-        return None;
-    }
-    q.chars().try_fold(0i64, |acc, c| {
-        let digit = match c {
-            '۰'..='۹' => c as u32 - '۰' as u32,
-            '٠'..='٩' => c as u32 - '٠' as u32,
-            _ => c.to_digit(10)?,
-        };
-        acc.checked_mul(10)?.checked_add(i64::from(digit))
-    })
-}
 impl Filters {
     pub async fn fetch(
         &self,
@@ -128,16 +115,11 @@ impl Filters {
             .unwrap_or_default()
             .trim()
             .trim_start_matches('@');
-        let pattern = (!q.is_empty()).then(|| {
-            format!(
-                "%{}%",
-                q.replace('!', "!!").replace('%', "!%").replace('_', "!_")
-            )
-        });
+        let pattern = super::search::contains(q);
         let value: Value = sqlx::query_scalar(&sql)
             .bind(shop)
             .bind(pattern)
-            .bind(number(q))
+            .bind(super::search::number(q))
             .bind(banned)
             .bind(self.tag.as_deref().filter(|s| !s.is_empty()))
             .bind(self.risk.as_deref())
@@ -149,10 +131,4 @@ impl Filters {
             .await?;
         Ok(timestamps::normalize(value))
     }
-}
-#[test]
-fn numeric_search() {
-    assert_eq!(number("۲٣4"), Some(234));
-    assert_eq!(number(""), None);
-    assert_eq!(number(&"9".repeat(64)), None);
 }

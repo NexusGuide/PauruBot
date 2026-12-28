@@ -112,6 +112,19 @@ def sessions(client: httpx.Client, url: str, staff: int, writes: bool) -> None:
                 assert report["range_series"][0]["revenue"] == 100
                 assert report["previous_revenue"] == 25
         assert admin("dashboard", 1).json()["revenue_today"] == 999
+        accounts = admin("panel-accounts?q=CHILD&status=active").json()["items"]
+        assert len(accounts) == 1 and accounts[0]["plan"] == "Account"
+        assert accounts[0]["panel"] == "local" and accounts[0]["auto_renew"] is True
+        assert "password_enc" not in accounts[0]
+        assert admin("panel-accounts?q=foreign").json()["items"] == []
+        assert admin("panel-accounts?q=%25").json()["items"] == []
+        assert admin("panel-accounts?customer_id=14&limit=1&offset=1").json()["items"] == []
+        assert admin("panel-accounts?limit=201").status_code == 422
+        assert admin("panel-accounts", 10).status_code == 403
+        assert admin("account-plans", 10).status_code == 403
+        plans = admin("account-plans").json()
+        assert [p["title"] for p in plans["items"]] == ["Account"]
+        assert plans["panels"] == []
         page = admin("services?limit=1&sort=id").json()
         assert page["total"] == 2 and len(page["items"]) == 1
         service = page["items"][0]
@@ -127,7 +140,10 @@ def sessions(client: httpx.Client, url: str, staff: int, writes: bool) -> None:
         assert admin("services?retention=normal").json()["total"] == 1
         assert admin("services?retention=permanent").json()["total"] == 0
         assert admin("services?retention=held&offset=2").json() == {"items": [], "total": 1}
-        assert admin("services?status=deleted").json()["total"] == 0
+        assert admin("services?status=deleted").json()["total"] == 2
+        child_services = admin("services?status=deleted", 10).json()
+        assert child_services["total"] == 1 and child_services["items"][0]["customer_id"] == 14
+        assert admin("services?status=deleted&customer_id=11", 10).json() == {"items": [], "total": 0}
         assert admin("services?status=bad").status_code == 422
         assert admin("services?sort=staff_note").status_code == 422
         assert admin("services", 6).status_code == 403
@@ -491,7 +507,15 @@ async def main() -> None:
                 ALTER TABLE services ADD COLUMN panel_id bigint;
                 CREATE TABLE account_plans(id bigint,shop_id bigint,title text,panel_id bigint);
                 CREATE TABLE panel_accounts(id bigint,shop_id bigint,customer_id bigint,username text,panel_id bigint,plan_id bigint);
-                INSERT INTO account_plans VALUES (1,1,'Account',1);
+                INSERT INTO account_plans VALUES (1,1,'Account',1),(2,2,'Foreign',2);
+                ALTER TABLE account_plans ADD COLUMN category_id bigint, ADD COLUMN description text,
+                    ADD COLUMN role_id int, ADD COLUMN data_gb int, ADD COLUMN max_users int, ADD COLUMN days int,
+                    ADD COLUMN price bigint, ADD COLUMN gb_price bigint, ADD COLUMN user_price bigint,
+                    ADD COLUMN day_price bigint, ADD COLUMN gb_min int, ADD COLUMN gb_max int,
+                    ADD COLUMN days_min int, ADD COLUMN days_max int, ADD COLUMN renew_packages_enabled bool,
+                    ADD COLUMN renew_packages json, ADD COLUMN renew_custom_enabled bool, ADD COLUMN renew_mode text,
+                    ADD COLUMN renewable bool, ADD COLUMN audience text, ADD COLUMN discounts_allowed bool,
+                    ADD COLUMN reseller_discount bool, ADD COLUMN sort int, ADD COLUMN is_active bool;
                 INSERT INTO panel_accounts VALUES (1,1,14,'demo',1,1),(2,2,13,'foreign',2,NULL);
                 ALTER TABLE shop_domains ADD COLUMN shop_id bigint DEFAULT 1, ADD COLUMN for_links bool DEFAULT true,
                     ADD COLUMN status text DEFAULT 'ok';
@@ -501,8 +525,14 @@ async def main() -> None:
                     ADD COLUMN created_at timestamptz DEFAULT now(), ADD COLUMN keep_until timestamptz,
                     ADD COLUMN cleanup_exempt bool DEFAULT false, ADD COLUMN cleanup_warned_at timestamptz,
                     ADD COLUMN sub_token text;
+                INSERT INTO services(shop_id,customer_id,status,is_trial)
+                    VALUES (1,14,'deleted',false),(1,11,'deleted',false),(2,14,'deleted',false);
                 UPDATE services SET panel_id=1,keep_until=now()+interval '1 day',sub_token='test_token_1234',
                     subscription_url='https://panel.example/sub/panel_token_123?a=1' WHERE id=1;
+                ALTER TABLE panel_accounts ADD COLUMN data_limit bigint, ADD COLUMN max_users int,
+                    ADD COLUMN used_bytes bigint, ADD COLUMN users_count int, ADD COLUMN panel_status text,
+                    ADD COLUMN synced_at timestamptz, ADD COLUMN note text, ADD COLUMN created_at timestamptz,
+                    ADD COLUMN auto_renew json DEFAULT '{"enabled":true}', ADD COLUMN password_enc text;
                 ALTER TABLE panel_accounts ADD COLUMN expire_at timestamptz DEFAULT now(), ADD COLUMN status text DEFAULT 'active';
                 ALTER TABLE customers ADD COLUMN phone text, ADD COLUMN locale text, ADD COLUMN is_banned bool DEFAULT false,
                     ADD COLUMN ban_reason text, ADD COLUMN tags json, ADD COLUMN note text, ADD COLUMN color text,
