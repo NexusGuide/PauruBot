@@ -92,6 +92,7 @@ def sessions(client: httpx.Client, url: str, staff: int, writes: bool) -> None:
         assert admin("dashboard?badges=true", 10).json() == {}
         scoped = admin("dashboard", 10).json()
         assert set(scoped) == {"active_services", "spent_month", "orders_month", "reseller"}
+        assert scoped["reseller"]["discount_percent"] == 13
         assert scoped["spent_month"] == 125 and scoped["orders_month"] == 2
         assert scoped["reseller"]["balance"] == 80 and scoped["reseller"]["sub_resellers"] == 1
         for period, slots in [("24h", 24), ("7d", 7), ("30d", 30), ("90d", 90), ("bad", 30)]:
@@ -428,7 +429,10 @@ async def main() -> None:
                 INSERT INTO ledger_accounts VALUES(1,'wallet','user:12',80,12);
                 ALTER TABLE reseller_profiles ADD COLUMN billing_mode text DEFAULT 'prepaid',
                   ADD COLUMN billing_debt bigint DEFAULT 0, ADD COLUMN credit_limit bigint DEFAULT 0,
-                  ADD COLUMN suspended_at timestamptz, ADD COLUMN discount_percent int DEFAULT 0;
+                  ADD COLUMN suspended_at timestamptz, ADD COLUMN discount_override int, ADD COLUMN group_id bigint;
+                CREATE TABLE reseller_groups(id bigint,shop_id bigint,is_active bool,discount_percent int);
+                INSERT INTO reseller_groups VALUES(7,1,true,13),(8,2,true,90);
+                UPDATE reseller_profiles SET group_id=7 WHERE id=4;
                 INSERT INTO reseller_profiles(id,shop_id,customer_id,parent_id) VALUES(5,1,14,4),(6,2,13,4);
                 CREATE TABLE panels(id bigint,shop_id bigint,name text,kind text,is_active bool,is_healthy bool,health_checked_at timestamptz);
                 INSERT INTO panels VALUES(1,1,'local','demo',true,true,now()),(2,2,'other','demo',true,false,NULL);

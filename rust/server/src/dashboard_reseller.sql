@@ -1,6 +1,8 @@
 WITH profile AS (
-    SELECT * FROM reseller_profiles
-    WHERE shop_id=$1 AND id=$2 AND is_active AND (expires_at IS NULL OR expires_at>now())
+    SELECT r.*, greatest(0, least(100, coalesce(r.discount_override,g.discount_percent,0))) AS discount_percent
+    FROM reseller_profiles r
+    LEFT JOIN reseller_groups g ON g.shop_id=r.shop_id AND g.id=r.group_id AND g.is_active
+    WHERE r.shop_id=$1 AND r.id=$2 AND r.is_active AND (r.expires_at IS NULL OR r.expires_at>now())
 ), scope AS (
     SELECT customer_id FROM profile
     UNION
