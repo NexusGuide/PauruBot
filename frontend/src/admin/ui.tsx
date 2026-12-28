@@ -24,6 +24,8 @@ import {
 // ---------------------------------------------------------------- icons
 
 const ICONS: Record<string, string> = {
+  pause: "M8 5v14M16 5v14",
+  play: "M6 4l13 8-13 8Z",
   inbox: "M4 13h4l1.5 3h5L16 13h4M4 13l2.5-8h11L20 13v6H4z",
   home: "M3 10.5 12 3l9 7.5V21h-6v-6H9v6H3z",
   users: "M16 19v-1.5a3.5 3.5 0 0 0-3.5-3.5h-5A3.5 3.5 0 0 0 4 17.5V19M10 10.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7M20 19v-1.5a3.5 3.5 0 0 0-2.5-3.35M15.5 3.65a3.5 3.5 0 0 1 0 6.7",
@@ -76,7 +78,7 @@ const ICONS: Record<string, string> = {
   help: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6v.6M12 17h.01",
 };
 
-export function Icon({ name, size: px = 20, className = "" }: { name: string; size?: number; className?: string }) {
+export function Icon({ name, size: px = 17, className = "" }: { name: string; size?: number; className?: string }) {
   return (
     <svg
       width={px}
@@ -137,11 +139,11 @@ export function Page({
   const { pathname } = useLocation();
   const help = useHelpFor(locale, pathname);
   return (
-    <div className={`mx-auto w-full px-4 pb-28 pt-4 md:px-8 md:pb-12 md:pt-7 ${wide ? "max-w-7xl" : "max-w-5xl"}`}>
+    <div className={`pu-page mx-auto w-full px-4 pb-28 pt-4 md:px-8 md:pb-12 md:pt-7 ${wide ? "max-w-7xl" : "max-w-5xl"}`}>
       <header className="mb-5 flex flex-wrap items-center justify-between gap-3 md:mb-6">
         <div className="flex min-w-0 items-center gap-2">
           {icon}
-          <h1 className="text-[1.35rem] font-extrabold tracking-tight md:text-[1.6rem]">{title}</h1>
+          <h1 className="text-lg font-bold tracking-tight md:text-xl">{title}</h1>
           {help && (
             <Link
               to={`/help/${help.slug}`}
@@ -172,7 +174,7 @@ export function Section({
   flush?: boolean;
 }) {
   return (
-    <section className="rounded-[20px] bg-[var(--surface)] ring-1 ring-[var(--line)]">
+    <section className="pu-section rounded-[20px] bg-[var(--surface)] ring-1 ring-[var(--line)]">
       {(title || actions) && (
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--line)] px-4 py-3 md:px-5">
           {title && <h2 className="text-[0.98rem] font-bold">{title}</h2>}
@@ -214,11 +216,12 @@ export function Button({
   return (
     <button
       type="button"
-      className={`inline-flex items-center justify-center gap-1.5 font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${sizing} ${BUTTON_TONES[tone]} ${className}`}
+      data-tone={tone}
+      className={`pu-control inline-flex items-center justify-center gap-1.5 font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${sizing} ${BUTTON_TONES[tone]} ${className}`}
       {...rest}
       disabled={busy || rest.disabled}
     >
-      {busy ? <Spinner small /> : icon ? <Icon name={icon} size={small ? 16 : 18} /> : null}
+      {busy ? <Spinner small /> : icon ? <Icon name={icon} size={small ? 15 : 16} /> : null}
       {children}
     </button>
   );

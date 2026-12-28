@@ -171,7 +171,7 @@ export const MOBILE_TABS: { hub: string; label: string; icon: string }[] = [
   { hub: "nav_inbox", label: "nav_tab_home", icon: "home" },
   { hub: "nav_hub_customers", label: "nav_tab_customers", icon: "users" },
   { hub: "nav_hub_sales", label: "nav_tab_sales", icon: "orders" },
-  { hub: "nav_hub_marketing", label: "nav_tab_messages", icon: "broadcast" },
+  { hub: "nav_tickets", label: "nav_tickets", icon: "tickets" },
 ];
 
 /** Pages with a count beside their name: the figure from the dashboard that says what waits there. */
@@ -253,4 +253,20 @@ export function allPaths(): string[] {
  */
 export function nextOpen(open: string | null, clicked: string): string | null {
   return open === clicked ? null : clicked;
+}
+
+// Keep desktop, search and mobile permissions identical.
+export function phoneTabs(groups: NavGroup[]) {
+  const hubs = groups.flatMap((group) => group.hubs);
+  return MOBILE_TABS.flatMap((tab) => {
+    const target = hubs.find((hub) => hub.key === tab.hub);
+    return target ? [{ ...tab, target }] : [];
+  });
+}
+
+export function remainingGroups(groups: NavGroup[]) {
+  const pinned = new Set(phoneTabs(groups).map((tab) => tab.target.key));
+  return groups
+    .map((group) => ({ ...group, hubs: group.hubs.filter((hub) => !pinned.has(hub.key)) }))
+    .filter((group) => group.hubs.length > 0);
 }
