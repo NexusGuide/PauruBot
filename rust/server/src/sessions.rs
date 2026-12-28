@@ -26,6 +26,8 @@ struct Session {
 }
 #[derive(Clone, Copy)]
 pub(crate) enum Action<'a> {
+    Inbox(super::inbox::Request),
+    Dashboard(super::dashboard::Window, bool),
     Directory(super::directory::Request),
     Report(super::admin::Report<'a>),
     Tickets(super::tickets::Request<'a>),
@@ -34,6 +36,11 @@ pub(crate) enum Action<'a> {
     List,
     Profile,
     Logout,
+}
+impl Action<'_> {
+    fn writes(self) -> bool {
+        matches!(self, Self::Change(_)) || matches!(self,Self::Inbox(request) if request.writes())
+    }
 }
 pub(crate) enum Failure {
     NotFound,
@@ -101,13 +108,13 @@ async fn read(app: &App, headers: &HeaderMap, action: Action<'_>) -> Result<Valu
     ) {
         return Err(Failure::Revoked);
     }
-    if matches!(action, Action::Logout | Action::Change(_)) {
+    if matches!(action, Action::Logout) || action.writes() {
         use subtle::ConstantTimeEq;
         let supplied = headers.get("x-csrf-token").ok_or(Failure::Csrf)?;
         if data.csrf.is_empty() || !bool::from(data.csrf.as_bytes().ct_eq(supplied.as_bytes())) {
             return Err(Failure::Csrf);
         }
-        if matches!(action, Action::Change(_)) {
+        if action.writes() {
             return identity(app, data, action).await;
         }
         let (deleted, _): (i64, i64) = redis::pipe()
@@ -128,6 +135,8 @@ async fn read(app: &App, headers: &HeaderMap, action: Action<'_>) -> Result<Valu
     if matches!(
         action,
         Action::Profile
+            | Action::Inbox(_)
+            | Action::Dashboard(..)
             | Action::Directory(_)
             | Action::Listing(_)
             | Action::Report(_)
@@ -236,7 +245,7 @@ impl From<sqlx::Error> for Failure {
 async fn identity(app: &App, data: Session, action: Action<'_>) -> Result<Value, Failure> {
     use sqlx::Row;
     let mut tx = app.db.begin().await?;
-    sqlx::query(if matches!(action, Action::Change(_)) {
+    sqlx::query(if action.writes() {
         "SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ WRITE"
     } else {
         "SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY"
@@ -324,6 +333,48 @@ async fn identity(app: &App, data: Session, action: Action<'_>) -> Result<Value,
             features.insert(spec.key.clone(), json!(enabled));
         }
         result["child_features"] = Value::Object(features);
+    }
+    if let Action::Inbox(request) = action {
+        if data.acting_shop_id.is_some_and(|target| target != shop)
+            || !grants.contains(&"dashboard.view")
+        {
+            return Err(Failure::Forbidden);
+        }
+        if role == "reseller" {
+            return if request.writes() {
+                Err(Failure::Forbidden)
+            } else {
+                Ok(json!({"items":[]}))
+            };
+        }
+        let payload = super::inbox::execute(&mut tx, shop, data.staff_id, &grants, request).await?;
+        tx.commit().await?;
+        return Ok(payload);
+    }
+    if let Action::Dashboard(window, badges) = action {
+        if data.acting_shop_id.is_some_and(|target| target != shop)
+            || !grants.contains(&"dashboard.view")
+        {
+            return Err(Failure::Forbidden);
+        }
+        let profile = if role == "reseller" {
+            Some(
+                staff
+                    .try_get::<Option<i64>, _>("reseller_profile_id")?
+                    .ok_or(Failure::Forbidden)?,
+            )
+        } else {
+            None
+        };
+        let mut payload =
+            super::dashboard::fetch(&mut tx, shop, profile, &grants, window, badges).await?;
+        tx.commit().await?;
+        if !badges && profile.is_none() {
+            payload["host"] = tokio::task::spawn_blocking(super::dashboard::host)
+                .await
+                .map_err(|_| Failure::Unavailable)?;
+        }
+        return Ok(payload);
     }
     if let Action::Directory(request) = action {
         if data.acting_shop_id.is_some_and(|target| target != shop)

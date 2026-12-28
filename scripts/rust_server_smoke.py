@@ -75,6 +75,59 @@ def sessions(client: httpx.Client, url: str, staff: int, writes: bool) -> None:
         def admin(route: str, n: int = 0):
             return client.get("/api/admin/" + route, headers={"cookie": "pb_session=" + tokens[n]})
 
+        assert client.get("/api/admin/dashboard").status_code == 401
+        assert admin("dashboard?badges=invalid").status_code == 422
+        assert admin("dashboard?badges=true").json() == {"open_tickets": 1, "pending_receipts": 1}
+        assert admin("dashboard?badges=1", 1).json() == {"open_tickets": 0, "pending_receipts": 0}
+        for user in (6, 8, 9):
+            assert admin("dashboard", user).status_code == 403
+        assert admin("dashboard?badges=true", 10).json() == {}
+        scoped = admin("dashboard", 10).json()
+        assert set(scoped) == {"active_services", "spent_month", "orders_month", "reseller"}
+        assert scoped["spent_month"] == 125 and scoped["orders_month"] == 2
+        assert scoped["reseller"]["balance"] == 80 and scoped["reseller"]["sub_resellers"] == 1
+        for period, slots in [("24h", 24), ("7d", 7), ("30d", 30), ("90d", 90), ("bad", 30)]:
+            response = admin("dashboard?range=" + period)
+            assert response.status_code == 200, response.text
+            report = response.json()
+            assert report["range"] == ("30d" if period == "bad" else period)
+            assert len(report["range_series"]) == slots and len(report["series"]) == 30
+            assert report["customers"] == report["customers_today"] == 1
+            assert report["active_services"] == 2
+            assert report["revenue_today"] == 100 and report["revenue_week"] == 125
+            assert sum(p["revenue"] for p in report["range_series"]) == sum(
+                c["revenue"] for c in report["categories"]
+            )
+            assert [p["name"] for p in report["panels"]] == ["local"]
+            if period == "24h":
+                assert report["range_series"][0]["revenue"] == 100
+                assert report["previous_revenue"] == 25
+        assert admin("dashboard", 1).json()["revenue_today"] == 999
+        def inbox():
+            response = admin("inbox")
+            assert response.status_code == 200, response.text
+            return {item["type"]: item for item in response.json()["items"]}
+
+        pending = inbox()
+        assert set(pending) == {"payment", "ticket", "job", "order", "cancellation", "application"}
+        assert pending["payment"]["customer"] == "@owner"
+        assert pending["order"]["id"] == 6 and pending["application"]["id"] == 1
+        assert pending["cancellation"]["customer"] == "علی · #12"
+        assert admin("inbox", 10).json() == {"items": []}
+        if writes:
+            dismiss_url = "/api/admin/inbox/dismiss"
+            secured = {**headers, "x-csrf-token": "private"}
+            item = {"type": "ticket", "id": 2}
+            assert client.post(dismiss_url, headers=headers, json=item).status_code == 403
+            assert client.post(dismiss_url, headers=secured, json={"type": "unknown", "id": 2}).status_code == 422
+            for _ in range(2):
+                assert client.post(dismiss_url, headers=secured, json=item).json() == {"ok": True}
+            assert set(inbox()) == set(pending) - {"ticket"}
+            assert client.post("/api/admin/inbox/reset", headers=secured).json() == {"restored": 1}
+            assert inbox() == pending
+        else:
+            assert client.post("/api/admin/inbox/reset", headers=headers).status_code == 404
+
         directory = admin("staff").json()
         assert directory["items"][0]["id"] == staff
         assert all("session_version" not in s and s["role"] != "merchant" for s in directory["items"])
@@ -215,6 +268,7 @@ def sessions(client: httpx.Client, url: str, staff: int, writes: bool) -> None:
 def probe(root: Path, db: str, redis: str, expected: int, staff: int = 0, writes: bool = False) -> None:
     env = dict(
         os.environ,
+        PAURU_RUST_INBOX_WRITES="1" if writes else "0",
         PAURU_RUST_JOB_WRITES="1" if writes else "0",
         DATABASE_URL=db,
         REDIS_URL=redis,
@@ -268,7 +322,7 @@ async def main() -> None:
                 CREATE TABLE reseller_profiles(id bigint,shop_id bigint,is_active bool,expires_at timestamptz,permissions json,parent_id bigint);
                 INSERT INTO reseller_profiles VALUES(1,1,true,NULL,'["services.read","staff.manage"]',NULL),(2,1,true,now()-interval '1 day','["services.read"]',NULL),(3,2,true,NULL,'["services.read"]',NULL);
                 ALTER TABLE reseller_profiles ADD COLUMN customer_id bigint;
-                INSERT INTO reseller_profiles VALUES (4,1,true,NULL,'["tickets.read","tickets.reply"]',NULL,12);
+                INSERT INTO reseller_profiles VALUES (4,1,true,NULL,'["tickets.read","tickets.reply","dashboard.view"]',NULL,12);
                 CREATE TABLE ticket_departments(id bigint,shop_id bigint,title text,sort int,is_active bool,log_chat_id bigint,log_thread_id bigint);
                 INSERT INTO ticket_departments(id,shop_id,title,sort) VALUES(1,1,'Sales',2),(2,1,'Help',1),(3,2,'Child',0);
                 CREATE TABLE canned_replies(id bigint,shop_id bigint,title text,text text,sort int,department_id bigint);
@@ -296,6 +350,32 @@ async def main() -> None:
                   (4,2,13,'demo','pending',100,'IRT',now(),NULL),(5,1,11,'demo','pending',100,'USD',now(),NULL);
                 CREATE TABLE customers(id bigint,shop_id bigint,username text,first_name text,telegram_id bigint);
                 INSERT INTO customers VALUES(11,1,'owner',NULL,22),(12,1,NULL,'علی',-1),(13,2,'other',NULL,24);
+                ALTER TABLE customers ADD COLUMN created_at timestamptz DEFAULT now();
+                ALTER TABLE services ADD COLUMN customer_id bigint DEFAULT 12, ADD COLUMN status text DEFAULT 'active';
+                ALTER TABLE ledger_accounts ADD COLUMN customer_id bigint;
+                INSERT INTO ledger_accounts VALUES(1,'wallet','user:12',80,12);
+                ALTER TABLE reseller_profiles ADD COLUMN billing_mode text DEFAULT 'prepaid',
+                  ADD COLUMN billing_debt bigint DEFAULT 0, ADD COLUMN credit_limit bigint DEFAULT 0,
+                  ADD COLUMN suspended_at timestamptz, ADD COLUMN discount_percent int DEFAULT 0;
+                INSERT INTO reseller_profiles(id,shop_id,customer_id,parent_id) VALUES(5,1,14,4),(6,2,13,4);
+                CREATE TABLE panels(id bigint,shop_id bigint,name text,kind text,is_active bool,is_healthy bool,health_checked_at timestamptz);
+                INSERT INTO panels VALUES(1,1,'local','demo',true,true,now()),(2,2,'other','demo',true,false,NULL);
+                CREATE TABLE orders(id bigint,shop_id bigint,customer_id bigint,plan_id bigint,status text,amount bigint,completed_at timestamptz);
+                INSERT INTO orders VALUES(1,1,12,1,'completed',100,now()-interval '23 hours 55 minutes'),
+                  (2,1,14,NULL,'completed',25,now()-interval '25 hours'),(3,2,13,3,'completed',999,now()-interval '1 minute'),
+                  (4,1,11,2,'pending',500,NULL),(5,1,11,2,'completed',50,now()-interval '8 days');
+                ALTER TABLE payments ADD COLUMN duplicate_of_id bigint, ADD COLUMN updated_at timestamptz DEFAULT now();
+                ALTER TABLE services ADD COLUMN id bigserial, ADD COLUMN label text, ADD COLUMN panel_username text;
+                ALTER TABLE orders ADD COLUMN error text, ADD COLUMN updated_at timestamptz DEFAULT now();
+                INSERT INTO orders(id,shop_id,customer_id,status,amount,updated_at)
+                    VALUES(6,1,11,'failed',100,now()),(7,1,11,'refunded',100,now()-interval '10 days');
+                CREATE TABLE inbox_dismissals(staff_id bigint,item_type text,item_id bigint,created_at timestamptz,
+                  UNIQUE(staff_id,item_type,item_id));
+                CREATE TABLE reseller_applications(id bigint,shop_id bigint,status text,created_at timestamptz);
+                INSERT INTO reseller_applications VALUES (1,1,'pending',now()),(2,2,'pending',now());
+                CREATE TABLE cancellation_requests(id bigint,shop_id bigint,customer_id bigint,service_id bigint,
+                  status text,reason text,quoted_refund bigint,created_at timestamptz);
+                INSERT INTO cancellation_requests VALUES (1,1,12,1,'pending','cancel',40,now()),(2,1,13,3,'pending',NULL,0,now());
                 CREATE TABLE tickets(id bigint PRIMARY KEY,shop_id bigint,customer_id bigint,status text,subject text,source text,
                   department_id bigint,priority text,is_complaint bool,assigned_staff_id bigint,
                   last_customer_at timestamptz,last_staff_at timestamptz,created_at timestamptz,updated_at timestamptz,service_context json,service_id bigint);

@@ -3,9 +3,11 @@
 mod admin;
 mod catalog;
 mod correlation;
+mod dashboard;
 mod directory;
 mod domains;
 mod frontend;
+mod inbox;
 mod job_actions;
 mod sessions;
 mod tickets;
@@ -160,9 +162,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     };
     let router = Router::new()
         .merge(mutations)
+        .merge(inbox::routes())
         .merge(tickets::routes())
         .merge(catalog::routes())
         .merge(directory::routes())
+        .route("/api/admin/dashboard", get(dashboard::get))
         .route("/healthz", get(health))
         .route("/api/auth/sessions", get(sessions::sessions))
         .route("/api/auth/me", get(sessions::me))

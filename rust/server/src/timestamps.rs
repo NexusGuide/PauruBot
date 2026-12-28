@@ -1,8 +1,11 @@
 //! Match datetime.isoformat() for UTC timestamps emitted by PostgreSQL JSON.
 use serde_json::Value;
 
-fn row(record: &mut Value) {
+pub(crate) fn row(record: &mut Value) {
     for key in [
+        "at",
+        "checked_at",
+        "expires_at",
         "created_at",
         "updated_at",
         "last_customer_at",

@@ -72,3 +72,7 @@ Set `PAURU_RUST_JOB_WRITES=1` on the loopback server only against an isolated de
 ## Catalog and help desk reads
 
 The browser session listener also provides the catalog, department list, canned replies, ticket list and detail, and ticket statistics under `/api/admin`. Stock counts exclude other shops and do not load configuration payloads. The ticket list supports status, priority, department, assignment and waiting filters. Reseller requests use the authenticated profile’s customer ID. Staff notes and raw attachment identifiers are excluded from reseller responses. The statistics use the latest 500 tickets with a public staff response.
+
+## Dashboard and staff inbox
+
+The Rust dashboard supports the v0.6.4 rolling windows, previous revenue, category split, host metrics and lightweight badge requests. It uses UTC transaction time and a separate query for resellers and their direct children. The inbox filters each source by shop and permission. Set `PAURU_RUST_INBOX_WRITES=1` on an isolated development listener to enable CSRF-checked personal dismissals and reset. These operations only affect inbox visibility. They cannot change tickets, orders or payments.
