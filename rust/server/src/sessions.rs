@@ -421,14 +421,7 @@ async fn identity(app: &App, data: Session, action: Action<'_>) -> Result<Value,
         let forced_locked =
             shop == data.shop_id && result["child_features"]["forced_join"] == false;
         let mut payload = req
-            .execute(
-                &mut tx,
-                shop,
-                data.staff_id,
-                forced_locked,
-                grants.contains(&"orders.read"),
-                &off,
-            )
+            .execute(&mut tx, shop, data.staff_id, forced_locked, &grants, &off)
             .await?;
         tx.commit().await?;
         req.warnings(app, shop, &mut payload).await?;

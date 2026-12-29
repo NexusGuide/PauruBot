@@ -173,3 +173,11 @@ After building and copying the extension as in `scripts/check_rust.sh`, run `PYT
 ## Bulk discount and gift codes on dev
 
 With management writes enabled, POST to `/api/admin/discounts/bulk` or `/api/admin/gift-codes/bulk` to create 2–100 codes in a single transaction. Both require `discounts.write`, and gifts also require `wallet.adjust`. The optional prefix accepts up to 12 ASCII letters, digits, underscores or hyphens. The audit event stores the batch summary and omits the generated codes. A collision returns HTTP 409 and rolls back the batch. The Python implementation retries collisions internally. A repeated successful request creates a fresh batch.
+
+## Lottery administration on dev
+
+The management API exposes the lottery list, creation, prize editing, paginated standings and the draw/cancel action. Staff need `broadcast.send`. Contact fields require `customers.read`. Management writes require the existing development write flag. The three scoring modes are explicit entries, completed purchases and points based on total spending. Equal scores are ordered by the time the score was reached and then customer ID.
+
+A draw locks the lottery and posts rewards, creates paid service orders, enqueues jobs, saves the result and records the audit event in one transaction. A competing write can return HTTP 409 with `lottery_changed` or `lottery_closed`. Refresh the list before taking another action. Python workers still deliver notifications and provision services. The Mini App join and customer lottery endpoints remain in Python.
+
+The list returns at most 50 lotteries. Standings are paginated in PostgreSQL, but a draw loads all eligible scores in memory for selection without replacement. Test resource usage separately before using a large pool.

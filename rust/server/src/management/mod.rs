@@ -5,6 +5,7 @@ mod codes;
 mod desk;
 mod foxima;
 mod growth;
+mod lotteries;
 mod messages;
 mod partners;
 mod records;
@@ -60,6 +61,11 @@ enum Op {
     Variables,
     Looks,
     Links,
+    Lotteries,
+    Standings,
+    CreateLottery,
+    LotteryPrizes,
+    LotteryAction,
     Announcements,
     ResetTexts,
     SaveTemp,
@@ -279,6 +285,14 @@ pub fn routes() -> Router<App> {
         .route(
             "/api/admin/gift-codes/{code_id}/redemptions",
             get(handle).layer(Extension(GiftUses)),
+        )
+        .route(
+            "/api/admin/lotteries",
+            get(handle).layer(Extension(Lotteries)),
+        )
+        .route(
+            "/api/admin/lotteries/{lottery_id}/standings",
+            get(handle).layer(Extension(Standings)),
         )
         .route(
             "/api/admin/broadcasts",
@@ -561,6 +575,18 @@ pub fn routes() -> Router<App> {
             delete(handle).layer(Extension(RemoveBroadcast)),
         )
         .route(
+            "/api/admin/lotteries",
+            post(handle).layer(Extension(CreateLottery)),
+        )
+        .route(
+            "/api/admin/lotteries/{lottery_id}/prizes",
+            put(handle).layer(Extension(LotteryPrizes)),
+        )
+        .route(
+            "/api/admin/lotteries/{lottery_id}/{action}",
+            post(handle).layer(Extension(LotteryAction)),
+        )
+        .route(
             "/api/admin/discounts/bulk",
             post(handle).layer(Extension(BulkDiscount)),
         )
@@ -624,6 +650,7 @@ async fn handle(
     };
     let id = match params
         .get("shop_id")
+        .or_else(|| params.get("lottery_id"))
         .or_else(|| params.values().next())
         .filter(|_| {
             !matches!(
@@ -637,9 +664,9 @@ async fn handle(
         Ok(v) => v,
         Err(_) => return sessions::invalid(&headers, &["id"]),
     };
-    let mut limit = 25;
+    let mut limit = if op == Standings { 50 } else { 25 };
     let mut offset = 0;
-    if matches!(op, Discounts | Gifts | Broadcasts | Failures) {
+    if matches!(op, Standings | Discounts | Gifts | Broadcasts | Failures) {
         if let Some(s) = query.get("limit") {
             limit = s.parse().unwrap_or(-1)
         }
@@ -694,6 +721,8 @@ async fn handle(
             | AddCard
             | Save(_)
             | Price
+            | CreateLottery
+            | LotteryPrizes
             | BulkGift
             | BulkDiscount
             | SaveGift
@@ -727,6 +756,7 @@ async fn handle(
         binding,
         set_id: params
             .get("set_id")
+            .or_else(|| params.get("action"))
             .or_else(|| params.get("section_id"))
             .map(String::as_str),
         status: query.get("status").map(String::as_str),
@@ -788,6 +818,8 @@ impl Request<'_> {
                 | Variables
                 | Looks
                 | Links
+                | Lotteries
+                | Standings
                 | Announcements
                 | Settings
                 | FxSettings
@@ -851,7 +883,7 @@ impl Request<'_> {
         shop: i64,
         staff: i64,
         locked: bool,
-        performance: bool,
+        grants: &[&str],
         off: &serde_json::Map<String, Value>,
     ) -> Result<Value> {
         let mut ctx = Context {
@@ -866,6 +898,9 @@ impl Request<'_> {
             | RejectPay | ApprovePay | PartnerReply | ManualPay | Quota | ResetFeatures
             | PartnerClose | SaveFeatures | SaveDefaults | UpdatePreset | Binding | EditPartner
             | DeletePreset => partners::execute(&mut ctx, self).await,
+            Lotteries | Standings | CreateLottery | LotteryPrizes | LotteryAction => {
+                lotteries::execute(&mut ctx, self, grants.contains(&"customers.read")).await
+            }
             Announcements | Publish | Revoke => announcements::execute(&mut ctx, self).await,
             Texts | SaveText | ResetTexts | ResetText | TempTexts | SaveTemp | RevertTemp
             | Variables | Looks | Links | PreviewTable => {
@@ -887,7 +922,7 @@ impl Request<'_> {
                 reports::read(&mut ctx, self).await
             }
             Price => records::price(&mut ctx, self.body).await,
-            _ => growth::execute(&mut ctx, self, performance).await,
+            _ => growth::execute(&mut ctx, self, grants.contains(&"orders.read")).await,
         }
     }
 }

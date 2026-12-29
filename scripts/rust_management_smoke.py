@@ -152,6 +152,21 @@ async def seed(db):
                 matures_at=datetime.now(UTC) + timedelta(days=delay),
             )
         )
+    from datetime import UTC, datetime
+
+    for shop in (1, 2):
+        lottery = m.Lottery(
+            shop_id=shop,
+            title="seed",
+            prize="demo",
+            starts_at=datetime(2020, 1, 1, tzinfo=UTC),
+            ends_at=datetime(2099, 1, 1, tzinfo=UTC),
+        )
+        db.add(lottery)
+        await db.flush()
+        if shop == 1:
+            db.add(m.LotteryEntry(lottery_id=lottery.id, customer_id=1, tickets=5))
+    await db.execute(text("update orders set completed_at=now() where id=1"))
     await db.commit()
 
 
@@ -175,6 +190,7 @@ def exercise(c):
         if status in (200, 201):
             route = re.sub(r"/(\d+|[a-f0-9]{24})(?=/|$)", "/{}", path.split("?")[0])
             route = re.sub(r"^texts/(fa|en)/[^/]+$", "texts/{}/{}", route)
+            route = re.sub(r"^lotteries/\{\}/(draw|cancel)$", "lotteries/{}/{}", route)
             passed.add((method, route.replace("section-media/start", "section-media/{}")))
         return r.json()
 
@@ -527,9 +543,39 @@ def exercise(c):
         open_partner_tickets=0,
     )
     assert board["items"][0]["risks"] == ["panel_quota_80"] and board["items"][0]["refund_rate"] == 33.3
+    path = "lotteries"
+    assert get(path)["items"][0]["tickets"] == 5
+    call("GET", "lotteries/2/standings", status=404)
+    call("GET", "lotteries/1/standings?limit=0", status=422)
+    assert get("lotteries/1/standings")["items"][0]["username"] == "demo"
+    assert get("lotteries/1/standings?offset=1") == {"items": [], "total": 1}
+    base = dict(
+        title="test", prize="reward", starts_at="2020-01-01T00:00:00Z", ends_at="2099-01-01T00:00:00Z"
+    )
+    call("POST", path, dict(base, mode="points"), 422)
+    call("POST", path, dict(base, ends_at=base["starts_at"]), 422)
+    service = dict(kind="service", days=30, value=10, panel_id=1)
+    call("PUT", "lotteries/1/prizes", {"prizes": [dict(service, panel_id=999)]}, 422)
+    assert put("lotteries/1/prizes", prizes=[service])["winners"] == 1
+    queued = call("POST", "lotteries/1/draw")["result"]["awards"][0]
+    assert queued["status"] == "queued" and queued["order_id"]
+
+    call("PUT", "lotteries/1/prizes", {"prizes": [service]}, 409)
+    lid = create(
+        path, **base, mode="points", points_per=1000, pick="top", prizes=[dict(kind="wallet", value=77)]
+    )
+    assert get(f"lotteries/{lid}/standings")["items"][0]["points"] == 9
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        draws = list(pool.map(lambda _: c.post(f"/api/admin/lotteries/{lid}/draw"), range(2)))
+    assert sorted(d.status_code for d in draws) == [200, 409], [d.text for d in draws]
+    assert get(path)["items"][0]["awards"][0]["status"] == "paid"
+    other = create(path, **base, mode="purchases")
+    assert get(f"lotteries/{other}/standings")["items"][0]["points"] == 1
+    assert call("POST", f"lotteries/{other}/cancel")["status"] == "canceled"
+    call("POST", f"lotteries/{other}/draw", status=409)
     assert expected <= passed, expected - passed
     print(f"{len(expected)} native admin operations exercised successfully")
-    return board, get(partner), get("partner-bots")
+    return board, get(partner), get("partner-bots"), get("lotteries"), get(f"lotteries/{lid}/standings"), lid
 
 
 def probe(env, cache, key, token):
@@ -559,6 +605,7 @@ def probe(env, cache, key, token):
                 )
 
             login(2)
+            assert c.get("/api/admin/lotteries").status_code == 403
             for path in ("discounts/bulk", "gift-codes/bulk"):
                 denied = c.post(
                     "/api/admin/" + path,
@@ -617,7 +664,9 @@ async def main():
                 PAURU_RUST_PORT="0",
                 PUBLIC_URL="http://127.0.0.1",
             )
-            board, detail, directory = await asyncio.to_thread(probe, env, cache, key, token)
+            board, detail, directory, lotteries, ranking, lid = await asyncio.to_thread(
+                probe, env, cache, key, token
+            )
             from types import SimpleNamespace
 
             from paurubot.api.routes.admin import partner_bots
@@ -625,6 +674,12 @@ async def main():
 
             async with AsyncSession(conn) as session:
                 staff = SimpleNamespace(shop_id=1, scoped=False, is_acting=False)
+                from paurubot.api.routes.admin import growth
+
+                owner = SimpleNamespace(shop_id=1, can=lambda permission: True)
+                assert lotteries == await growth.list_lotteries(owner, session)
+                assert ranking == await growth.lottery_standings(lid, owner, session, offset=0, limit=50)
+                print("Lottery list, awards and standings match Python")
                 assert board == await partner_network_leaderboard(session, 1)
                 assert detail == await partner_bots.get_partner(3, staff, session)
                 assert directory == await partner_bots.list_partner_bots(staff, session)
@@ -657,8 +712,10 @@ async def main():
                 await conn.scalar(
                     text("select balance from ledger_accounts where shop_id=1 and code='wallet:1'")
                 )
-                == 200
+                == 277
             )
+            assert await conn.scalar(text("select count(*) from ledger_journals where kind='reward'")) == 1
+            assert await conn.scalar(text("select count(*) from jobs where kind='lottery_result'")) == 2
             assert await conn.scalar(text("select sum(amount) from ledger_entries")) == 0
             assert (
                 await conn.scalar(

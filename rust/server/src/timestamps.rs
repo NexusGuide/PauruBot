@@ -14,6 +14,7 @@ pub(crate) fn row(record: &mut Value) {
         "expires_at",
         "created_at",
         "starts_at",
+        "ends_at",
         "revoked_at",
         "scheduled_at",
         "updated_at",
