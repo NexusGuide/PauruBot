@@ -63,6 +63,7 @@ pub(crate) enum Failure {
     TextProblems(Vec<String>),
     Rule(&'static str),
     ChildNotFound,
+    Insufficient,
     BadSort,
     NotFound,
     Conflict(&'static str),
@@ -252,6 +253,10 @@ pub(crate) async fn response(app: &App, headers: &HeaderMap, action: Action<'_>)
         ),
         Ok(Err(Failure::PartnerMissing(k))) => (StatusCode::NOT_FOUND, json!({"error":k})),
         Ok(Err(Failure::Rule(key))) => (StatusCode::UNPROCESSABLE_ENTITY, json!({"error":key})),
+        Ok(Err(Failure::Insufficient)) => (
+            StatusCode::BAD_REQUEST,
+            json!({"error":"insufficient_balance"}),
+        ),
         Ok(Err(Failure::BadSort)) => (
             StatusCode::UNPROCESSABLE_ENTITY,
             json!({"error":"bad_sort"}),

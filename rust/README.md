@@ -191,3 +191,15 @@ The listener also handles trial reset previews and resets, plan price changes, b
 Sales JSON and CSV, the acquisition funnel and top customers use TIMEZONE (Asia/Tehran by default). A reseller with reports.read sees only their own customer and direct children. Payment provider totals are omitted for these sessions. The referral leaderboard is shop-wide. Writes still require PAURU_RUST_MANAGEMENT_WRITES=1, CSRF and the corresponding staff permissions.
 
 The management smoke test compares sales, CSV bytes, the funnel, top customers and both rankings with Python. It uses synthetic data and checks the queued payloads. It does not send Telegram messages or connect to a production panel.
+
+## Plan and stock management
+
+The development listener accepts service plans and account plans, including panel overrides, renewal packages, extra prices and visual options. Clones are inactive. DELETE archives a plan and preserves its order history.
+
+Stock uses the Python secretbox format. Set MASTER_KEY to the same secret used to encrypt the inventory. Losing or replacing that secret prevents reading existing entries. The Rust smoke test generates its own ephemeral key and checks both directions of compatibility. It never uses live customer credentials.
+
+Inventory supports paginated search, expiry filtering, national fallback mappings and grouped enable, disable and delete. The manual import limit is 12 MiB before parsing and 8 MiB after decoding, with at most 1 MiB per part. Legacy lines and multipart imports use the same shop-specific duplicate check and storage quota. Viewing the full payload writes an audit event, so the two content routes require the management write flag even though they use GET. No payload is included in the audit record.
+
+## Customer actions and order recovery
+
+Management writes include creating customers, deleting customers without business history, bans, bulk tags and messages, wallet adjustments, order retry and marking manual delivery. Use one nonempty request_id per wallet adjustment and reuse it only for retries. A successful replay does not queue another notification. An adjustment with a different delta and the same key returns HTTP 409. Marking an order delivered records a completion timestamp so the sales report includes it. A paid order waiting for its scheduled start cannot be retried or marked delivered early.

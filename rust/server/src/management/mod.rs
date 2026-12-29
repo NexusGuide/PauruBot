@@ -1,5 +1,6 @@
 //! Shop administration. Each route is paired with an operation at registration time.
 //! Table names, projections and write columns are all static allowlists.
+mod actions;
 pub(crate) mod analytics;
 mod announcements;
 mod campaigns;
@@ -78,8 +79,21 @@ enum Op {
     SendGift,
     ResetTrial,
     PlanPrices,
+    CreateCustomer,
+    BulkCustomers,
+    BanCustomer,
+    AdjustWallet,
+    RemoveCustomer,
+    RetryOrder,
+    Delivered,
     ListStock,
     ShowStock,
+    Inventory,
+    ImportStock,
+    BulkStock,
+    StockContent,
+    StockMapping,
+    NationalSwitch,
     AddStock,
     DeleteStock,
     SavePlan,
@@ -385,6 +399,10 @@ pub fn routes() -> Router<App> {
             "/api/admin/broadcast-button-sets",
             get(handle).layer(Extension(Buttons)),
         );
+    let router = router.route(
+        "/api/admin/manual-sales",
+        get(handle).layer(Extension(Inventory)),
+    );
     let router = router.route(
         "/api/admin/plans/{plan_id}/stock",
         get(handle).layer(Extension(ListStock)),
@@ -727,6 +745,34 @@ pub fn routes() -> Router<App> {
             post(handle).layer(Extension(ClonePlan)),
         )
         .route(
+            "/api/admin/customers",
+            post(handle).layer(Extension(CreateCustomer)),
+        )
+        .route(
+            "/api/admin/customers/bulk",
+            post(handle).layer(Extension(BulkCustomers)),
+        )
+        .route(
+            "/api/admin/customers/{customer_id}/ban",
+            post(handle).layer(Extension(BanCustomer)),
+        )
+        .route(
+            "/api/admin/customers/{customer_id}/adjust",
+            post(handle).layer(Extension(AdjustWallet)),
+        )
+        .route(
+            "/api/admin/customers/{customer_id}",
+            delete(handle).layer(Extension(RemoveCustomer)),
+        )
+        .route(
+            "/api/admin/orders/{order_id}/retry",
+            post(handle).layer(Extension(RetryOrder)),
+        )
+        .route(
+            "/api/admin/orders/{order_id}/mark-delivered",
+            post(handle).layer(Extension(Delivered)),
+        )
+        .route(
             "/api/admin/discounts/bulk",
             post(handle).layer(Extension(BulkDiscount)),
         )
@@ -778,7 +824,29 @@ pub fn routes() -> Router<App> {
             "/api/admin/stock/{item_id}",
             delete(handle).layer(Extension(DeleteStock)),
         )
+        .route(
+            "/api/admin/manual-sales/{item_id}/content",
+            get(handle).layer(Extension(StockContent)),
+        )
+        .route(
+            "/api/admin/manual-sales/bulk",
+            post(handle).layer(Extension(BulkStock)),
+        )
+        .route(
+            "/api/admin/manual-sales/mapping/{plan_id}",
+            put(handle).layer(Extension(StockMapping)),
+        )
+        .route(
+            "/api/admin/manual-sales/national/{panel_id}",
+            put(handle).layer(Extension(NationalSwitch)),
+        )
         .layer(DefaultBodyLimit::max(65536))
+        .route(
+            "/api/admin/manual-sales/import",
+            post(handle)
+                .layer::<_, std::convert::Infallible>(Extension(ImportStock))
+                .layer(DefaultBodyLimit::max(12 * 1024 * 1024)),
+        )
         .route(
             "/api/admin/plans/{plan_id}/stock",
             post(handle)
@@ -877,6 +945,15 @@ async fn handle(
             | AddCard
             | Save(_)
             | Price
+            | ImportStock
+            | BulkStock
+            | StockMapping
+            | NationalSwitch
+            | CreateCustomer
+            | BulkCustomers
+            | BanCustomer
+            | AdjustWallet
+            | Delivered
             | AddStock
             | SavePlan
             | SaveAccountPlan
@@ -983,7 +1060,7 @@ impl Request<'_> {
         self.op == CreatePreset
     }
     pub fn audited_view(self) -> bool {
-        self.op == ShowStock
+        matches!(self.op, ShowStock | StockContent)
     }
     pub fn writes(self) -> bool {
         !matches!(
@@ -1014,6 +1091,7 @@ impl Request<'_> {
                 | Funnel
                 | TopCustomers
                 | ReferralRank
+                | Inventory
                 | ListStock
                 | Lotteries
                 | Standings
@@ -1054,8 +1132,17 @@ impl Request<'_> {
             ResetTrial | TrialPreview => "settings.write",
             ServicePreview | ServiceGift => "services.write",
             Ranking => "resellers.manage",
-            ListStock | ShowStock | AddStock | DeleteStock | PlanPrices | SavePlan
-            | ArchivePlan | ClonePlan => "catalog.write",
+            CreateCustomer => "customers.write",
+            RemoveCustomer | BulkCustomers | BanCustomer => "customers.ban",
+            AdjustWallet => "wallet.adjust",
+            Delivered | RetryOrder => "services.write",
+            Inventory => "catalog.read",
+            StockMapping | NationalSwitch if !permissions.contains(&"panels.write") => {
+                return false;
+            }
+            ImportStock | BulkStock | StockContent | StockMapping | NationalSwitch | ListStock
+            | ShowStock | AddStock | DeleteStock | PlanPrices | SavePlan | ArchivePlan
+            | ClonePlan => "catalog.write",
             SaveAccountPlan | ArchiveAccountPlan => "resellers.manage",
             Sales | SalesCsv | TopCustomers | Funnel => "reports.read",
             ReferralRank => "customers.read",
@@ -1104,7 +1191,16 @@ impl Request<'_> {
             | RejectPay | ApprovePay | PartnerReply | ManualPay | Quota | ResetFeatures
             | PartnerClose | SaveFeatures | SaveDefaults | UpdatePreset | Binding | EditPartner
             | DeletePreset => partners::execute(&mut ctx, self).await,
-            ListStock | ShowStock | AddStock | DeleteStock => stock::execute(&mut ctx, self).await,
+            CreateCustomer | BulkCustomers | BanCustomer | AdjustWallet | RemoveCustomer
+            | RetryOrder | Delivered => {
+                actions::execute(&mut ctx, self, grants.contains(&"customers.write")).await
+            }
+            Inventory | ImportStock | BulkStock | StockMapping | NationalSwitch => {
+                stock::manual::execute(&mut ctx, self).await
+            }
+            ListStock | ShowStock | StockContent | AddStock | DeleteStock => {
+                stock::execute(&mut ctx, self).await
+            }
             SavePlan | ArchivePlan | ClonePlan | SaveAccountPlan | ArchiveAccountPlan => {
                 plans::execute(&mut ctx, self).await
             }

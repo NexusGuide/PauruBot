@@ -230,6 +230,20 @@ async def seed(db):
             ),
         ]
     )
+    db.add_all(
+        [
+            m.Order(id=999, shop_id=1, customer_id=4, kind="purchase", status="paid", amount=100),
+            m.Order(
+                id=998,
+                shop_id=1,
+                customer_id=4,
+                kind="purchase",
+                status="paid",
+                amount=200,
+                params={"queued": True, "queued_until": "2099-01-01T00:00:00+00:00"},
+            ),
+        ]
+    )
     await db.execute(text("update orders set completed_at=now() where id=1"))
     await db.commit()
 
@@ -685,8 +699,47 @@ def exercise(c):
     assert get("tools/service-gift") == {"count": 1, "limit": 1000}
     for mode in ("days", "gb"):
         assert call("POST", "tools/service-gift", dict(mode=mode, value=2, panel_id=1))["queued"] == 1
+    call("DELETE", "customers/1", status=409)
+    call("DELETE", "customers/2", status=404)
+    new = dict(telegram_id=142535, username="@person", first_name="نام")
+    customer = create("customers", **new)
+    call("POST", "customers", new, 409)
+    path = f"customers/{customer}/ban"
+    call("POST", "customers/2/ban", dict(banned=True), 404)
+    out = call("POST", path, dict(banned=True, reason="demo"))["customer"]
+    assert out["username"] == "person" and out["ban_reason"] == "demo" and out["is_banned"]
+    ids = [customer, 2, customer]
+    for action in ("tag", "tag", "unban"):
+        assert call("POST", "customers/bulk", dict(ids=ids, action=action, tag="VIP")) == {"updated": 1}
+    out = call("POST", path, dict(banned=False))["customer"]
+    assert out["tags"] == ["VIP"] and out["ban_reason"] is None
+    assert (
+        call("POST", "customers/bulk", dict(ids=ids, action="message", text="demo", reply=True))["queued"]
+        == 1
+    )
+    assert delete(f"customers/{customer}")["ok"]
+    for banned in (True, True, False):
+        assert call("POST", "customers/1/ban", dict(banned=banned))["customer"]["is_banned"] == banned
+    adjust = "customers/3/adjust"
+    payload = dict(delta=12000, memo="manual", request_id="fixed")
+    call("POST", "customers/2/adjust", payload, 404)
+    for _ in range(2):
+        assert call("POST", adjust, payload) == dict(balance=12000)
+    call("POST", adjust, dict(payload, delta=8000), 409)
+    call("POST", adjust, dict(payload, delta=-12001, request_id="negative"), 400)
+    assert call("POST", adjust, dict(payload, delta=-100, request_id="spend", notify=False)) == dict(
+        balance=11900
+    )
+    for oid in (1, 998):
+        call("POST", f"orders/{oid}/retry", status=409)
+        call("POST", f"orders/{oid}/mark-delivered", {"note": "no"}, 409)
+    call("POST", "orders/3/retry", status=404)
+    assert call("POST", "orders/999/retry")["order"]["status"] == "paid"
+    done = call("POST", "orders/999/mark-delivered", dict(note="ok"))["order"]
+    assert done["completed_at"] and done["status"] == "completed"
+    call("POST", "orders/999/mark-delivered", dict(note="ok"), 409)
     reports = {key: get("reports/" + key) for key in ("sales", "top-customers", "funnel")}
-    assert reports["sales"]["totals"] == dict(orders=2, amount=9500)
+    assert reports["sales"]["totals"] == dict(orders=3, amount=9600)
     assert reports["top-customers"]["items"][0]["spent"] == 9000
     assert reports["funnel"]["steps"][3] == dict(key="first_purchase", count=2)
     reports["referrals"] = get("referrals/leaderboard")
@@ -765,6 +818,46 @@ def exercise(c):
     assert get(f"stock/{item['id']}")["payload"] == contents
     assert delete(f"stock/{long_item['id']}") == {"ok": True}
     assert get(url)["counts"]["available"] == 1
+    manual = "manual-sales"
+    path = manual + "/import"
+    payload = dict(plan_id=ready, name="بسته", parts=[{"text": contents}])
+    assert call("POST", path, payload) == dict(added=0, duplicates=1)
+    call("POST", path, dict(payload, parts=[dict(filename="../x.txt", data="QQ==")]), 422)
+    call(
+        "POST",
+        path,
+        dict(payload, parts=[dict(text="abc", subscription_url="https://u:pw@example.org")]),
+        422,
+    )
+    parts = [
+        dict(text="سرویس", subscription_url="https://example.test/1"),
+        dict(data="AQI=", filename="file.conf", as_file=True),
+    ]
+    assert call("POST", path, dict(payload, mode="bundle", parts=parts))["added"] == 1
+    assert call("POST", path, dict(payload, mode="bundle", parts=parts[::-1]))["duplicates"] == 1
+    bundle = get(manual + "?search=بسته")["items"][0]
+    assert bundle["parts"] == 2
+    iid = bundle["id"]
+    details = get(f"manual-sales/{iid}/content")
+    from paurubot.core.manual_stock import Part
+
+    assert details["parts"] == [Part(**x).model_dump() for x in parts]
+    assert call("POST", path, dict(payload, mode="bulk", parts=parts))["added"] == 2
+    call("POST", manual + "/bulk", dict(ids=[iid, 1], action="delete"), 409)
+    call("POST", manual + "/bulk", dict(ids=[iid, 2], action="disable"), 404)
+    for action in ("disable", "enable", "delete"):
+        assert call("POST", manual + "/bulk", dict(ids=[iid, iid], action=action)) == dict(changed=1)
+    call("GET", f"manual-sales/{iid}/content", status=404)
+    call("PUT", "manual-sales/mapping/1", dict(stock_plan_id=ready), 422)
+    put(f"plans/{ready}", **dict(plan, panel_id=None, delivery="stock", location_id=lid_stock))
+    assert put("manual-sales/mapping/1", stock_plan_id=ready) == {"ok": True}
+    assert put("manual-sales/mapping/1", stock_plan_id=None) == {"ok": True}
+    delete(f"plans/{ready}")
+    for enabled in (True, False):
+        assert put("manual-sales/national/1", enabled=enabled) == dict(enabled=enabled)
+    reports["manual"] = get(manual)
+    assert get(manual + "?offset=100")["items"] == []
+    assert get(manual + "?search=%25")["total"] == 0
     assert expected <= passed, expected - passed
     print(f"{len(expected)} native admin operations exercised successfully")
     return (
@@ -895,7 +988,7 @@ async def main():
 
             async with AsyncSession(conn) as session:
                 staff = SimpleNamespace(shop_id=1, scoped=False, is_acting=False)
-                from paurubot.api.routes.admin import growth, system, tools
+                from paurubot.api.routes.admin import growth, manual_sales, system, tools
 
                 assert reports["sales"] == await system.sales_report(staff, session)
                 assert reports["top-customers"] == await system.top_customers_report(staff, session, limit=20)
@@ -904,6 +997,17 @@ async def main():
                     staff, session, days=0, limit=50
                 )
                 assert reports["ranking"] == await tools.reseller_ranking(staff, session)
+                assert reports["manual"] == await manual_sales.inventory(
+                    staff, session, search="", remaining_days=None, limit=25, offset=0
+                )
+                from paurubot.core.manual_stock import decode
+
+                values = await conn.scalars(
+                    text("select payload_enc from stock_items where name is not null order by id")
+                )
+                text_part, file_part = [decode(secretbox.decrypt("stock", token))[0] for token in values]
+                assert text_part.text == "سرویس" and file_part.content() == bytes([1, 2])
+                print("Manual inventory and encrypted multipart imports match Python")
                 assert reports["csv"] == (await system.sales_csv(staff, session)).body
                 print("Sales, CSV, top customers, funnel and rankings match Python")
                 owner = SimpleNamespace(shop_id=1, can=lambda permission: True)
@@ -947,6 +1051,15 @@ async def main():
             assert await conn.scalar(text("select count(*) from ledger_journals where kind='reward'")) == 1
             assert await conn.scalar(text("select count(*) from jobs where kind='lottery_result'")) == 2
             assert await conn.scalar(text("select sum(amount) from ledger_entries")) == 0
+            assert await conn.scalar(text("select count(*) from jobs where kind='wallet_adjusted'")) == 1
+            assert await conn.scalar(text("select count(*) from jobs where dedupe_key like 'ban:1:%'")) == 1
+            assert (
+                await conn.scalar(text("select count(*) from ledger_journals where kind='adjustment'")) == 2
+            )
+            assert (
+                await conn.scalar(text("select count(*) from jobs where dedupe_key='order:999:provision'"))
+                == 1
+            )
             assert (
                 await conn.scalar(
                     text(
@@ -964,7 +1077,7 @@ async def main():
             assert await conn.scalar(text("select count(*) from jobs where kind='private_code'")) == 1
             ciphertext = await conn.scalar(text("select payload_enc from stock_items where note='test'"))
             assert "کارت تست" not in ciphertext and secretbox.decrypt("stock", ciphertext) == "کارت تست"
-            assert await conn.scalar(text("select count(*) from audit_log where action='stock.view'")) == 2
+            assert await conn.scalar(text("select count(*) from audit_log where action='stock.view'")) == 3
             assert (
                 await conn.scalar(
                     text(

@@ -1,5 +1,7 @@
 //! Ready-made stock. Payloads never enter SQL logs or audit snapshots in clear text.
 use super::*;
+mod import;
+pub(super) mod manual;
 use base64::{Engine, engine::general_purpose::URL_SAFE};
 use fernet::Fernet;
 use hkdf::Hkdf;
@@ -22,10 +24,12 @@ fn cipher() -> Result<Fernet> {
     Fernet::new(&encoded).ok_or(Failure::Unavailable)
 }
 
-#[derive(serde::Deserialize)]
+#[derive(serde::Deserialize, serde::Serialize)]
 struct Part {
     #[serde(default)]
     text: String,
+    #[serde(default)]
+    as_file: bool,
     filename: Option<String>,
     data: Option<String>,
     subscription_url: Option<String>,
@@ -86,10 +90,8 @@ async fn add(c: &mut Context<'_>, plan: i64, v: &Value) -> Result<Value> {
     if items.len() > 2000 {
         return Err(Failure::Rule("stock_too_many"));
     }
-    let key = cipher()?;
-    let (mut duplicates, mut too_long) = (0, 0);
-    let mut seen = HashSet::new();
-    let mut batch = Vec::new();
+    let mut too_long = 0;
+    let mut entries = Vec::new();
     for item in items {
         if item.chars().count() > 8000 {
             too_long += 1;
@@ -98,12 +100,46 @@ async fn add(c: &mut Context<'_>, plan: i64, v: &Value) -> Result<Value> {
         if item.starts_with(ENVELOPE) {
             return Err(Failure::Rule("invalid_stock_payload"));
         }
-        let digest = format!("{:x}", Sha256::digest(format!("{}:{item}", c.shop)));
+        entries.push(Entry {
+            identity: item.clone(),
+            payload: item,
+            name: None,
+            count: 1,
+        });
+    }
+    let (added, duplicates) = insert(c, plan, entries, note).await?;
+    let out = json!({"added":added,"duplicates":duplicates,"too_long":too_long});
+    c.audit("stock.add", "plan", Some(plan), None, Some(out.clone()))
+        .await?;
+    Ok(out)
+}
+
+struct Entry {
+    identity: String,
+    payload: String,
+    name: Option<String>,
+    count: usize,
+}
+async fn insert(
+    c: &mut Context<'_>,
+    plan: i64,
+    entries: Vec<Entry>,
+    note: Option<&str>,
+) -> Result<(u64, usize)> {
+    let key = cipher()?;
+    let mut duplicates = 0;
+    let mut seen = HashSet::new();
+    let mut batch = Vec::new();
+    for entry in entries {
+        let digest = format!(
+            "{:x}",
+            Sha256::digest(format!("{}:{}", c.shop, entry.identity))
+        );
         if !seen.insert(digest.clone()) {
             duplicates += 1;
             continue;
         }
-        batch.push((digest, item))
+        batch.push((digest, entry))
     }
     // Touch the shop row to serialize quota checks even with repeatable-read snapshots.
     sqlx::query("UPDATE shops SET id=id WHERE id=$1")
@@ -122,27 +158,23 @@ async fn add(c: &mut Context<'_>, plan: i64, v: &Value) -> Result<Value> {
     .into_iter()
     .collect();
     let mut rows = Vec::new();
-    for (digest, item) in batch {
+    for (digest, entry) in batch {
         if existing.contains(&digest) {
             duplicates += 1;
             continue;
         }
-        let enc = key.encrypt(item.as_bytes());
+        let enc = key.encrypt(entry.payload.as_bytes());
         used += enc.len() as i64;
         if used > STORAGE_LIMIT {
             return Err(Failure::Rule("stock_storage_full"));
         }
-        rows.push(json!({"digest":digest,"payload":enc}));
+        rows.push(json!({"digest":digest,"payload":enc,"name":entry.name,"parts":entry.count}));
     }
-    let added=sqlx::query("INSERT INTO stock_items(shop_id,plan_id,digest,payload_enc,content_bytes,note,status,created_at)
- SELECT $1,$2,digest,payload,octet_length(payload),$4,'available',now() FROM jsonb_to_recordset($3::jsonb) AS t(digest text,payload text)")
+    let added=sqlx::query("INSERT INTO stock_items(shop_id,plan_id,digest,payload_enc,content_bytes,name,part_count,note,status,created_at)
+ SELECT $1,$2,digest,payload,octet_length(payload),name,parts,$4,'available',now() FROM jsonb_to_recordset($3::jsonb) AS t(digest text,payload text,name text,parts integer)")
  .bind(c.shop).bind(plan).bind(Value::Array(rows)).bind(note).execute(&mut *c.db).await?.rows_affected();
-    let out = json!({"added":added,"duplicates":duplicates,"too_long":too_long});
-    c.audit("stock.add", "plan", Some(plan), None, Some(out.clone()))
-        .await?;
-    Ok(out)
+    Ok((added, duplicates))
 }
-
 async fn list(c: &mut Context<'_>, plan: i64, status: Option<&str>) -> Result<Value> {
     let filter = status.filter(|s| matches!(*s, "available" | "reserved" | "sold" | "disabled"));
     let counts:Value=sqlx::query_scalar("SELECT jsonb_build_object('available',count(*) FILTER(WHERE status='available'),'reserved',count(*) FILTER(WHERE status='reserved'),
@@ -191,7 +223,7 @@ pub(super) async fn execute(c: &mut Context<'_>, r: Request<'_>) -> Result<Value
                 add(c, id, r.body).await
             }
         }
-        ShowStock => {
+        ShowStock | StockContent => {
             let (status, token): (String, String) = sqlx::query_as(
                 "SELECT status,payload_enc FROM stock_items WHERE shop_id=$1 AND id=$2",
             )
@@ -200,9 +232,28 @@ pub(super) async fn execute(c: &mut Context<'_>, r: Request<'_>) -> Result<Value
             .fetch_optional(&mut *c.db)
             .await?
             .ok_or(Failure::NotFound)?;
-            let payload = decrypt(&cipher()?, &token)?;
+            let raw = String::from_utf8(
+                cipher()?
+                    .decrypt(&token)
+                    .map_err(|_| Failure::Unavailable)?,
+            )
+            .map_err(|_| Failure::Unavailable)?;
             c.audit("stock.view", "stock", Some(id), None, None).await?;
-            Ok(json!({"id":id,"status":status,"payload":payload}))
+            if r.op == StockContent {
+                let parts: Vec<Part> = if let Some(value) = raw.strip_prefix(ENVELOPE) {
+                    serde_json::from_str(value).map_err(|_| Failure::Unavailable)?
+                } else {
+                    vec![Part {
+                        text: raw,
+                        filename: None,
+                        data: None,
+                        subscription_url: None,
+                        as_file: false,
+                    }]
+                };
+                return Ok(json!({"id":id,"parts":parts}));
+            }
+            Ok(json!({"id":id,"status":status,"payload":display(raw)?}))
         }
         DeleteStock => {
             let used:bool=sqlx::query_scalar("SELECT status='sold' OR order_id IS NOT NULL FROM stock_items WHERE shop_id=$1 AND id=$2 FOR UPDATE").bind(c.shop).bind(id).fetch_optional(&mut *c.db).await?.ok_or(Failure::NotFound)?;
