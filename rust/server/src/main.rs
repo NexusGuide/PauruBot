@@ -17,6 +17,7 @@ mod readiness;
 mod search;
 mod services;
 mod sessions;
+mod subscription_assets;
 mod tickets;
 mod timestamps;
 
@@ -276,6 +277,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     };
     let router = Router::new()
         .merge(mutations)
+        .route("/s/_/{file}", get(subscription_assets::serve))
         .merge(management::routes())
         .route("/api/admin/search", get(search::get))
         .merge(inbox::routes())
