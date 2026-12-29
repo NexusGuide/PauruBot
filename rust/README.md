@@ -218,7 +218,7 @@ run `pauru-server topup-once` for one page (up to ten jobs), or
 after each sweep. Only provider-confirmed paid wallet top-ups from
 payments/fulfill are eligible. Row locks protect the ledger entries, rewards,
 notification enqueue and job completion in a single transaction. Order payments,
-active leases and monthly debt settlement remain with the existing worker.
+active leases, suspended profiles with monthly debt and partial debt payments remain with the existing worker. Full monthly debt repayment closes the previous UTC period, allocates outstanding statements and records a billing snapshot atomically.
 Conflicts roll back and leave the job available for investigation or retry.
 The command neither verifies payments externally nor delivers Telegram messages.
 No production worker is switched automatically.

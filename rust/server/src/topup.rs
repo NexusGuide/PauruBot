@@ -53,7 +53,11 @@ pub async fn fulfill(pool: &PgPool, shop: i64, id: i64) -> Result<Outcome, Error
         .execute(&mut *tx)
         .await?;
     let result = apply(&mut tx, shop, id, None).await?;
-    tx.commit().await?;
+    if matches!(result, Outcome::Credited { .. }) {
+        tx.commit().await?;
+    } else {
+        tx.rollback().await?;
+    }
     Ok(result)
 }
 
@@ -78,13 +82,13 @@ async fn apply(
     };
     let config: Value = sqlx::query_scalar(
         "SELECT coalesce(jsonb_object_agg(key,value),'{}'::jsonb) FROM shop_settings
-        WHERE shop_id=$1 AND key IN ('credit_monthly','topup_bonus_rules','rebate_topup_percent')",
+        WHERE shop_id=$1 AND key IN ('credit_monthly','credit_due_days','topup_bonus_rules','rebate_topup_percent')",
     )
     .bind(shop)
     .fetch_one(&mut **tx)
     .await?;
     let profile = sqlx::query(
-        "SELECT is_active AND (expires_at IS NULL OR expires_at>now()) AS active,
+        "SELECT id,billing_debt,suspended_at IS NOT NULL AS suspended, floor(extract(epoch from coalesce(last_billed_at,created_at)))::bigint AS start_epoch, is_active AND (expires_at IS NULL OR expires_at>now()) AS active,
         billing_debt>0 AND credit_limit>0 AND billing_mode IN ('usage','hourly') AS has_debt
         FROM reseller_profiles WHERE shop_id=$1 AND customer_id=$2 FOR UPDATE",
     )
@@ -92,9 +96,17 @@ async fn apply(
     .bind(customer)
     .fetch_optional(&mut **tx)
     .await?;
+    let mut settlement = None;
     let reseller = if let Some(row) = profile {
         if config["credit_monthly"] == true && row.try_get::<bool, _>("has_debt")? {
-            return Ok(Outcome::NeedsBilling);
+            if row.try_get::<bool, _>("suspended")? {
+                return Ok(Outcome::NeedsBilling);
+            }
+            settlement = Some((
+                row.try_get::<i64, _>("id")?,
+                row.try_get::<i64, _>("billing_debt")?,
+                row.try_get::<i64, _>("start_epoch")?,
+            ));
         }
         row.try_get::<bool, _>("active")?
     } else {
@@ -138,6 +150,56 @@ async fn apply(
             )
             .await?;
         }
+    }
+    if let Some((profile, debt, start)) = settlement {
+        let days = config["credit_due_days"].as_i64().unwrap_or(7);
+        if !(0..=90).contains(&days) {
+            return Err(Error::InvalidAmount);
+        }
+        if wallet::balance(tx, shop, customer).await? < debt {
+            // Caller must roll back the provisional credit before handing off.
+            return Ok(Outcome::NeedsBilling);
+        }
+        let key = format!("reseller:{profile}:debt:{start}:{debt}");
+        if !wallet::apply(tx, shop, customer, debt, Operation::Usage(&key))
+            .await?
+            .is_some_and(|p| p.created)
+        {
+            return Err(Error::ReplayConflict);
+        }
+        sqlx::query(
+            "WITH period AS (SELECT date_trunc('month',now(),'UTC') AS cutoff),
+          statement_amount AS (
+            SELECT r.id,c.cutoff,greatest(0,r.billing_debt-coalesce((SELECT sum(m.remaining)
+              FROM credit_months m WHERE m.profile_id=r.id AND m.cutoff<c.cutoff),0)) AS amount
+            FROM reseller_profiles r CROSS JOIN period c WHERE r.id=$1 AND r.created_at<c.cutoff
+              AND (r.last_billed_at IS NULL OR r.last_billed_at<c.cutoff))
+          INSERT INTO credit_months(profile_id,cutoff,due,amount,remaining,noticed)
+          SELECT id,cutoff,cutoff+make_interval(days=>$2),amount,amount,-1 FROM statement_amount
+          ON CONFLICT(profile_id,cutoff) DO NOTHING",
+        )
+        .bind(profile)
+        .bind(days as i32)
+        .execute(&mut **tx)
+        .await?;
+        let rows=sqlx::query_as::<_,(i64,i64)>("SELECT id,remaining FROM credit_months WHERE profile_id=$1 AND remaining>0 ORDER BY cutoff FOR UPDATE").bind(profile).fetch_all(&mut **tx).await?;
+        let mut left = debt;
+        for (id, remaining) in rows {
+            if remaining > left {
+                return Err(Error::ReplayConflict);
+            }
+            sqlx::query("UPDATE credit_months SET remaining=0 WHERE id=$1")
+                .bind(id)
+                .execute(&mut **tx)
+                .await?;
+            left -= remaining;
+        }
+        sqlx::query("INSERT INTO reseller_billing_snapshots(shop_id,profile_id,period_start,period_end,used_bytes,service_hours,active_services,amount,charged,debt_after,created_at,updated_at)
+          SELECT shop_id,id,coalesce(last_billed_at,created_at),now(),0,0,0,0,billing_debt,0,now(),now() FROM reseller_profiles WHERE id=$1").bind(profile).execute(&mut **tx).await?;
+        sqlx::query("UPDATE reseller_profiles SET billing_debt=0,updated_at=now() WHERE id=$1")
+            .bind(profile)
+            .execute(&mut **tx)
+            .await?;
     }
     let payload = json!({"payment_id":id,"order_settled":false,"order_error":null,"bonus":bonus});
     let key = format!("payment:{id}:notify");
