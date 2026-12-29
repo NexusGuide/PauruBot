@@ -203,3 +203,9 @@ Inventory supports paginated search, expiry filtering, national fallback mapping
 ## Customer actions and order recovery
 
 Management writes include creating customers, deleting customers without business history, bans, bulk tags and messages, wallet adjustments, order retry and marking manual delivery. Use one nonempty request_id per wallet adjustment and reuse it only for retries. A successful replay does not queue another notification. An adjustment with a different delta and the same key returns HTTP 409. Marking an order delivered records a completion timestamp so the sales report includes it. A paid order waiting for its scheduled start cannot be retried or marked delivered early.
+
+## Customer and bot activity
+
+The customer file combines shop-scoped service and account data, two order histories, payments, tickets, wallet entries and trial state. Rejected receipt counts require payments.review.
+
+Child bot activity is available to staff with resellers.manage. The reseller feed requires an active reseller profile with resellers.bot and selects its child shop from the authenticated profile. The database omits job payloads, actor IDs and audit snapshots for the reseller feed. Each feed samples at most 150 recent rows per source before search and category filtering. Its CSV export contains the same visible columns without the metadata.

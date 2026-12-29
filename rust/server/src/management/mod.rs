@@ -3,6 +3,7 @@
 mod actions;
 pub(crate) mod analytics;
 mod announcements;
+mod bots;
 mod campaigns;
 mod codes;
 mod desk;
@@ -80,6 +81,11 @@ enum Op {
     SendGift,
     ResetTrial,
     PlanPrices,
+    CustomerBots,
+    BotLogs,
+    BotCsv,
+    MyLogs,
+    MyCsv,
     CustomerDetail,
     CreateCustomer,
     BulkCustomers,
@@ -392,6 +398,26 @@ pub fn routes() -> Router<App> {
         .route(
             "/api/admin/customers/{customer_id}",
             get(handle).layer(Extension(CustomerDetail)),
+        )
+        .route(
+            "/api/admin/customer-bots",
+            get(handle).layer(Extension(CustomerBots)),
+        )
+        .route(
+            "/api/admin/customer-bots/{shop_id}/logs",
+            get(handle).layer(Extension(BotLogs)),
+        )
+        .route(
+            "/api/admin/customer-bots/{shop_id}/logs.csv",
+            get(handle).layer(Extension(BotCsv)),
+        )
+        .route(
+            "/api/admin/my-bot/logs",
+            get(handle).layer(Extension(MyLogs)),
+        )
+        .route(
+            "/api/admin/my-bot/logs.csv",
+            get(handle).layer(Extension(MyCsv)),
         )
         .route(
             "/api/admin/broadcasts",
@@ -1048,19 +1074,29 @@ impl Request<'_> {
         )
     }
     pub fn for_reseller(mut self, id: i64) -> Result<Self> {
-        if !matches!(self.op, Sales | SalesCsv | TopCustomers | Funnel) {
+        if !matches!(
+            self.op,
+            Sales | SalesCsv | TopCustomers | Funnel | MyLogs | MyCsv
+        ) {
             return Err(Failure::Forbidden);
         }
         self.report_profile = Some(id);
         Ok(self)
     }
     pub fn csv(self) -> bool {
-        self.op == SalesCsv
+        matches!(self.op, SalesCsv | BotCsv | MyCsv)
     }
     fn number(self, key: &'static str, default: i64) -> Result<i64> {
         self.query.get(key).map_or(Ok(default), |v| {
             v.parse().map_err(|_| Failure::Invalid(vec![key]))
         })
+    }
+    pub fn download(self, body: Value) -> Response {
+        if self.op == SalesCsv {
+            analytics::download(body)
+        } else {
+            bots::download(body, self.op == MyCsv)
+        }
     }
     pub fn created(self) -> bool {
         self.op == CreatePreset
@@ -1097,6 +1133,11 @@ impl Request<'_> {
                 | Funnel
                 | TopCustomers
                 | ReferralRank
+                | CustomerBots
+                | BotLogs
+                | BotCsv
+                | MyLogs
+                | MyCsv
                 | CustomerDetail
                 | Inventory
                 | ListStock
@@ -1143,6 +1184,8 @@ impl Request<'_> {
             RemoveCustomer | BulkCustomers | BanCustomer => "customers.ban",
             AdjustWallet => "wallet.adjust",
             Delivered | RetryOrder => "services.write",
+            CustomerBots | BotLogs | BotCsv => "resellers.manage",
+            MyLogs | MyCsv => "resellers.bot",
             CustomerDetail => "customers.read",
             Inventory => "catalog.read",
             StockMapping | NationalSwitch if !permissions.contains(&"panels.write") => {
@@ -1199,6 +1242,7 @@ impl Request<'_> {
             | RejectPay | ApprovePay | PartnerReply | ManualPay | Quota | ResetFeatures
             | PartnerClose | SaveFeatures | SaveDefaults | UpdatePreset | Binding | EditPartner
             | DeletePreset => partners::execute(&mut ctx, self).await,
+            CustomerBots | BotLogs | BotCsv | MyLogs | MyCsv => bots::execute(&mut ctx, self).await,
             CustomerDetail => {
                 detail::detail(
                     &mut ctx,

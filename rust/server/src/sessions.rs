@@ -233,7 +233,10 @@ pub(crate) async fn response(app: &App, headers: &HeaderMap, action: Action<'_>)
             return super::admin::download(value);
         }
         Ok(Ok(value)) if matches!(action,Action::ManageShop(req) if req.csv()) => {
-            return super::management::analytics::download(value);
+            if let Action::ManageShop(req) = action {
+                return req.download(value);
+            }
+            unreachable!()
         }
         Ok(Ok(value)) if matches!(action,Action::ManageShop(req) if req.created()) => {
             (StatusCode::CREATED, value)

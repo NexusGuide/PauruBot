@@ -192,7 +192,11 @@ async def seed(db):
         ]
     )
     await db.flush()
-    db.add(m.ResellerProfile(shop_id=1, customer_id=3, permissions=["reports.read", "services.write"]))
+    db.add(
+        m.ResellerProfile(
+            shop_id=1, customer_id=3, permissions=["reports.read", "services.write", "resellers.bot"]
+        )
+    )
     await db.flush()
     db.add(m.ResellerProfile(shop_id=1, customer_id=4, parent_id=1))
     db.add(m.Staff(shop_id=1, role="reseller", reseller_profile_id=1))
@@ -246,11 +250,23 @@ async def seed(db):
             ),
         ]
     )
+    db.add(m.Shop(title="Reseller", parent_id=1, reseller_profile_id=1))
+    await db.flush()
+    db.add(
+        m.Job(
+            shop_id=4,
+            queue="notify",
+            kind="sample",
+            payload={"private": "hidden"},
+            status="failed",
+            last_error="timeout",
+        )
+    )
     await db.execute(text("update orders set completed_at=now() where id=1"))
     await db.commit()
 
 
-def exercise(c):
+def exercise(c, login):
     # Every registered operation in this batch must have at least one successful HTTP test.
     src = Path(__file__).resolve().parents[1] / "rust/server/src"
     registry = (src / "management/mod.rs").read_text()
@@ -863,6 +879,24 @@ def exercise(c):
     reports["customers"] = {cid: get(f"customers/{cid}") for cid in (1, 3, 4)}
     assert reports["customers"][3]["balance"] == 11900
     call("GET", "customers/2", status=404)
+    reports["bots"] = get("customer-bots")
+    reports["logs"] = get("customer-bots/3/logs")
+    assert get("customer-bots/4/logs?category=errors&q=TIMEOUT")["items"][0]["meta"]["payload"] == {
+        "private": "hidden"
+    }
+    call("GET", "customer-bots/2/logs", status=404)
+    call("GET", "my-bot/logs", status=403)
+    for endpoint in ("customer-bots/3/logs.csv", "my-bot/logs.csv"):
+        if endpoint.startswith("my"):
+            login(3)
+            call("GET", "customer-bots/3/logs", status=403)
+            reports["mine"] = get("my-bot/logs")
+            assert "payload" not in reports["mine"]["items"][0]["meta"]
+        export = c.get("/api/admin/" + endpoint)
+        assert export.status_code == 200 and export.content.startswith(b"\xef\xbb\xbfat,category")
+        reports[endpoint] = export.content
+        passed.add(("GET", endpoint.replace("/3/", "/{}/")))
+    login(1)
     assert expected <= passed, expected - passed
     print(f"{len(expected)} native admin operations exercised successfully")
     return (
@@ -940,7 +974,7 @@ def probe(env, cache, key, token):
             assert child["languages"] == ["en"] and not child["trial_enabled"]
             assert child["rialit_api_key"] == {"set": False}
             login(1)
-            return exercise(c)
+            return exercise(c, login)
     finally:
         proc.terminate()
         proc.wait(timeout=10)
@@ -1020,6 +1054,21 @@ async def main():
                 from paurubot.api.routes.admin import customers
 
                 owner.scoped = False
+                from paurubot.api.routes.admin import own_bots
+                from paurubot.core import resale
+
+                expected_bots = await own_bots.customer_bots(staff, session)
+                assert reports["bots"] == expected_bots, (reports["bots"], expected_bots)
+                for shop_id, field, endpoint in [
+                    (3, "logs", "customer-bots/3/logs.csv"),
+                    (4, "mine", "my-bot/logs.csv"),
+                ]:
+                    logs = await resale.bot_logs(
+                        session, await session.get(m.Shop, shop_id), staff=shop_id == 3
+                    )
+                    assert reports[field] == logs, field
+                    assert reports[endpoint] == resale.bot_logs_csv(logs)
+                print("Staff and reseller activity feeds and CSV match Python")
                 for cid, result in reports["customers"].items():
                     expected = await customers.customer_detail(cid, owner, session)
                     assert result == expected, (cid, [k for k in expected if result.get(k) != expected[k]])
