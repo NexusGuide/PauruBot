@@ -227,7 +227,7 @@ No production worker is switched automatically.
 
 The Rust library entry point `bulk::process` accepts one queued job ID, a
 PostgreSQL connection, a multiplexed Redis connection and a panel target.
-In development or test, run `pauru-server reseller-job JOB_ID` for one job.
+In development or test, run `pauru-server reseller-job JOB_ID` for one job. Use `pauru-server reseller-worker` for continuous polling of the configured panel in pages of ten. It checks the remote status before writing and stops on ambiguous errors. An already enabled remote user can be reconciled without repeating the update. An unexplained remote disable requires review.
 Set DATABASE_URL, REDIS_URL and MASTER_KEY as for the Python worker. Configure
 PAURU_PANEL_ID, PAURU_PANEL_URL (the exact HTTPS base) and PAURU_PANEL_ADDR
 (an approved IP and port, with brackets for IPv6) independently of the job.

@@ -110,18 +110,19 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     let reconcile = match env::args().nth(1).as_deref() {
         Some("reconcile") => true,
-        Some("reseller-job" | "fulfill-topup" | "topup-worker" | "topup-once")
-            if matches!(
-                env::var("ENVIRONMENT").as_deref(),
-                Ok("test" | "development")
-            ) =>
+        Some(
+            "reseller-job" | "reseller-worker" | "fulfill-topup" | "topup-worker" | "topup-once",
+        ) if matches!(
+            env::var("ENVIRONMENT").as_deref(),
+            Ok("test" | "development")
+        ) =>
         {
             false
         }
         None | Some("api") => false,
         _ => {
             return Err(
-                "expected api, reconcile, reseller-job, topup-worker, topup-once, fulfill-topup (development only) or --version".into(),
+                "expected api, reconcile, reseller-job, reseller-worker, topup-worker, topup-once, fulfill-topup (development only) or --version".into(),
             );
         }
     };
@@ -151,15 +152,19 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         })
         .connect_lazy(&url)
         .map_err(|_| "invalid DATABASE_URL")?;
-    if env::args().nth(1).as_deref() == Some("reseller-job") {
-        let job: i64 = env::args().nth(2).ok_or("missing job id")?.parse()?;
+    if let Some(cmd @ ("reseller-job" | "reseller-worker")) = env::args().nth(1).as_deref() {
+        let job: Option<i64> = if cmd == "reseller-job" {
+            Some(env::args().nth(2).ok_or("missing job id")?.parse()?)
+        } else {
+            None
+        };
         let target = pauru_server::bulk::Target {
             id: env::var("PAURU_PANEL_ID")?.parse()?,
             base: env::var("PAURU_PANEL_URL")?.parse()?,
             address: env::var("PAURU_PANEL_ADDR")?.parse()?,
             master: zeroize::Zeroizing::new(env::var("MASTER_KEY")?),
         };
-        if job <= 0 || target.id <= 0 || target.base.scheme() != "https" {
+        if job.is_some_and(|id| id <= 0) || target.id <= 0 || target.base.scheme() != "https" {
             return Err("invalid reseller job configuration".into());
         }
         let mut redis = redis::Client::open(env::var("REDIS_URL")?)
@@ -167,12 +172,39 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             .get_multiplexed_async_connection()
             .await
             .map_err(|_| "Redis unavailable")?;
-        let mut conn = db.acquire().await.map_err(|_| "database unavailable")?;
-        let done = pauru_server::bulk::process(&mut conn, &mut redis, &target, job)
-            .await
-            .map_err(|_| "reseller operation failed. Check panel state before retrying")?;
-        println!("completed={done}");
-        return Ok(());
+        let mut cursor = 0;
+        loop {
+            let mut conn = db.acquire().await.map_err(|_| "database unavailable")?;
+            let jobs = match job {
+                Some(id) => vec![id],
+                None => pauru_server::bulk::pending(&mut conn, target.id, cursor)
+                    .await
+                    .map_err(|_| "queue scan failed")?,
+            };
+            let full = jobs.len() == 10;
+            for id in jobs {
+                cursor = id;
+                let done = pauru_server::bulk::process(&mut conn, &mut redis, &target, id)
+                    .await
+                    .map_err(|_| {
+                        format!("reseller job {id} failed. Check panel state before retrying")
+                    })?;
+                if done || job.is_some() {
+                    println!("job={id} completed={done}");
+                }
+            }
+            drop(conn);
+            if job.is_some() {
+                return Ok(());
+            }
+            if !full {
+                cursor = 0;
+            }
+            tokio::select! {
+                _=tokio::signal::ctrl_c()=>return Ok(()),
+                _=tokio::time::sleep(Duration::from_millis(if full{10}else{2000}))=>{}
+            }
+        }
     }
     if let Some(cmd @ ("topup-worker" | "topup-once")) = env::args().nth(1).as_deref() {
         let mut cursor = 0;

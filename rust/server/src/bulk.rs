@@ -169,6 +169,20 @@ impl Target {
     }
 }
 
+/// Scan a bounded page without claiming unrelated work. process rechecks the locked rows.
+pub async fn pending(db: &mut PgConnection, panel: i64, after: i64) -> Result<Vec<i64>, Error> {
+    Ok(sqlx::query_scalar("SELECT j.id FROM jobs j
+      JOIN services s ON s.shop_id=j.shop_id AND s.id=CASE WHEN pg_input_is_valid(j.payload->>'service_id','bigint')
+       THEN (j.payload->>'service_id')::bigint END
+      JOIN panels p ON p.id=s.panel_id AND p.shop_id=s.shop_id
+      WHERE j.id>$1 AND s.panel_id=$2 AND p.is_active AND NOT p.national_mode
+      AND p.kind IN ('marzban','pasarguard') AND p.tls_cert_pem IS NULL
+      AND j.queue='bulk' AND j.kind='service' AND j.status='queued' AND j.run_at<=now()
+      AND j.payload->>'reason'='reseller' AND j.payload->>'action' IN ('enable','disable')
+      AND j.payload->>'gift_target' IS NULL AND j.payload->>'staff_id' IS NULL AND j.payload->>'notify' IS NULL
+      ORDER BY j.id LIMIT 10").bind(after).bind(panel).fetch_all(db).await?)
+}
+
 /// Bounded operation: service lease outlives the HTTP budget, then is checked
 /// again before commit. No automatic retry of an ambiguous transport failure.
 pub async fn process(
@@ -212,7 +226,20 @@ pub async fn process(
         let eligible=if enable{status=="disabled" && reason.as_deref()==Some("reseller")}else{matches!(status.as_str(),"active"|"on_hold"|"limited") && reason.is_none()};
         if suspended!=enable && eligible {
             let panel=target.connect(&mut tx,shop).await?;
-            let response=panel.user(&name,Some(enable)).await.map_err(Error::Panel)?;
+            let current=panel.user(&name,None).await.map_err(Error::Panel)?;
+            let response=match (enable,current["status"].as_str()){
+                (true,Some("active"|"limited"|"expired"|"on_hold"))=>current,
+                (true,Some("disabled"))|(false,Some("active"|"limited"|"on_hold"))=>{
+                    if !owner(redis,&key,&token,false).await?{return Err(Error::Lost);}
+                    panel.user(&name,Some(enable)).await.map_err(Error::Panel)?
+                }
+                // An existing remote disable may belong to a different operator.
+                _=>return Err(Error::Invalid)
+            };
+            if !matches!((enable,response["status"].as_str()),
+                (false,Some("disabled"))|(true,Some("active"|"limited"|"expired"|"on_hold"))){
+                return Err(Error::Invalid);
+            }
             let expiry=date(&mut tx,&response["expire"]).await?;
             let online=date(&mut tx,&response["online_at"]).await?;
             let url=response["subscription_url"].as_str().filter(|s|!s.is_empty()).map(|s|{
@@ -313,11 +340,14 @@ mod tests {
         }
         let count = Arc::new(AtomicUsize::new(0));
         let calls = count.clone();
+        let reads = count.clone();
         let router=Router::new().route("/api/admin/token",post(||async{Json(json!({"access_token":"test"}))}))
       .route("/api/user/alice",put(move|Json(data):Json<Value>|async move{
         calls.fetch_add(1,Ordering::SeqCst);
         Json(json!({"username":"alice","status":data["status"],"data_limit":100,"used_traffic":"32","expire":1893456000000i64,"online_at":"2025-01-01T00:00:00Z","subscription_url":"/sub/test"}))
-      }));
+      }).get(move || {let n=reads.load(Ordering::SeqCst);async move {
+        Json(json!({"username":"alice","status":if n==1{"disabled"}else{"active"},"used_traffic":32,"data_limit":100,"expire":0}))
+      }}));
         let socket = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = socket.local_addr().unwrap();
         let server = tokio::spawn(async move { axum::serve(socket, router).await.unwrap() });
@@ -330,6 +360,9 @@ mod tests {
         // Fixture encrypted with the Python secretbox panel purpose.
         sqlx::query("INSERT INTO panels VALUES(3,1,'marzban',$1,'test',$2,'{}',true,false,NULL,true)")
             .bind(target.base.as_str()).bind("gAAAAABrM9ZW5js6FuZIVbHimtDqC9_r6d_dwCG89v25ykCD0-I92NVYBUejqevMUIJ_JkuanR5ITkHgay1N9ixss1ZiLqfz7A==").execute(&mut db).await.unwrap();
+        assert_eq!(pending(&mut db, 3, 0).await.unwrap(), vec![1, 2, 3]);
+        assert_eq!(pending(&mut db, 3, 2).await.unwrap(), vec![3]);
+        assert!(pending(&mut db, 4, 0).await.unwrap().is_empty());
         let ok: Option<String> = redis::cmd("SET")
             .arg(&key)
             .arg("python")
@@ -383,6 +416,25 @@ mod tests {
             .fetch_one(&mut db)
             .await
             .unwrap()
+        );
+        assert!(pending(&mut db, 3, 0).await.unwrap().is_empty());
+        // Simulate a committed remote enable with a lost local acknowledgement.
+        sqlx::query("UPDATE services SET status='disabled',disabled_reason='reseller'")
+            .execute(&mut db)
+            .await
+            .unwrap();
+        sqlx::query("UPDATE jobs SET status='queued' WHERE id=3")
+            .execute(&mut db)
+            .await
+            .unwrap();
+        assert!(process(&mut db, &mut redis, &target, 3).await.unwrap());
+        assert_eq!(count.load(Ordering::SeqCst), 2);
+        assert_eq!(
+            sqlx::query_scalar::<_, String>("SELECT status FROM services")
+                .fetch_one(&mut db)
+                .await
+                .unwrap(),
+            "active"
         );
         server.abort();
     }
