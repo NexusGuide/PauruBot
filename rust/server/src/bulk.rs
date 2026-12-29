@@ -3,10 +3,12 @@ use crate::{
     panel::{self, Change, Snapshot},
     token_api::Panel,
 };
+use base64::{Engine, engine::general_purpose::URL_SAFE};
 use redis::aio::MultiplexedConnection;
 use serde_json::{Value, json};
 use sqlx::{Connection, PgConnection};
 use std::time::Duration;
+use zeroize::Zeroizing;
 #[derive(Debug)]
 pub enum Error {
     Db(sqlx::Error),
@@ -85,13 +87,94 @@ async fn owner(
         .await?)
 }
 
+/// Operator-approved route, independent of the database and job payload.
+pub struct Target {
+    pub id: i64,
+    pub base: reqwest::Url,
+    pub address: std::net::SocketAddr,
+    pub master: Zeroizing<String>,
+}
+fn allowed(ip: std::net::IpAddr, private: bool) -> bool {
+    use std::net::{IpAddr, Ipv4Addr};
+    match ip {
+        IpAddr::V4(v) => {
+            !matches!(
+                v.octets(),
+                [0 | 224..=255, ..]
+                    | [169, 254, ..]
+                    | [100, 64..=127, ..]
+                    | [192, 0, 0, _]
+                    | [198, 18 | 19, ..]
+            ) && (private || !(v.is_private() || v.is_loopback()))
+        }
+        IpAddr::V6(v) => {
+            let embedded = match v.segments() {
+                [0x2002, a, b, ..] => Some(Ipv4Addr::from((u32::from(a) << 16) | u32::from(b))),
+                [0x64, 0xff9b, 0, 0, 0, 0, _, _] | [0x64, 0xff9b, 1, ..] => {
+                    Some(Ipv4Addr::from(u128::from(v) as u32))
+                }
+                _ => v.to_ipv4_mapped(),
+            };
+            if let Some(addr) = embedded {
+                return allowed(addr.into(), private);
+            }
+            !(v.is_unspecified()
+                || v.is_multicast()
+                || v.is_unicast_link_local()
+                || v.segments() == [0xfd00, 0xec2, 0, 0, 0, 0, 0, 0x254])
+                && (private || !(v.is_unique_local() || v.is_loopback()))
+        }
+    }
+}
+impl Target {
+    async fn connect(&self, db: &mut PgConnection, shop: i64) -> Result<Panel, Error> {
+        use crate::token_api::Driver;
+        let (kind, base, user, cipher, options, private) = sqlx::query_as::<
+            _,
+            (String, String, String, String, Value, bool),
+        >(
+            "SELECT kind,base_url,username,password_enc,options,allow_private_address FROM panels
+          WHERE id=$1 AND shop_id=$2 AND is_active AND NOT national_mode
+          AND tls_cert_pem IS NULL FOR SHARE SKIP LOCKED",
+        )
+        .bind(self.id)
+        .bind(shop)
+        .fetch_optional(db)
+        .await?
+        .ok_or(Error::Invalid)?;
+        if !allowed(self.address.ip(), private)
+            || reqwest::Url::parse(&base).map_err(|_| Error::Invalid)? != self.base
+            || self.master.chars().count() < 32
+        {
+            return Err(Error::Invalid);
+        }
+        let driver = match kind.as_str() {
+            "marzban" => Driver::Marzban,
+            "pasarguard" => Driver::Pasarguard {
+                legacy: options["legacy_paths"] == true,
+            },
+            _ => return Err(Error::Invalid),
+        };
+        let mut key = Zeroizing::new([0u8; 32]);
+        hkdf::Hkdf::<sha2::Sha256>::new(Some(b"paurubot/secretbox/v1"), self.master.as_bytes())
+            .expand(b"panel", key.as_mut())
+            .map_err(|_| Error::Invalid)?;
+        let encoded = Zeroizing::new(URL_SAFE.encode(key.as_slice()));
+        let secret = fernet::Fernet::new(&encoded)
+            .ok_or(Error::Invalid)?
+            .decrypt(&cipher)
+            .map_err(|_| Error::Invalid)?;
+        let password = String::from_utf8(secret).map_err(|_| Error::Invalid)?;
+        Panel::new(self.base.clone(), self.address, driver, user, password).map_err(Error::Panel)
+    }
+}
+
 /// Bounded operation: service lease outlives the HTTP budget, then is checked
 /// again before commit. No automatic retry of an ambiguous transport failure.
 pub async fn process(
     db: &mut PgConnection,
     redis: &mut MultiplexedConnection,
-    panel_id: i64,
-    panel: &Panel,
+    target: &Target,
     job: i64,
 ) -> Result<bool, Error> {
     let mut tx = db.begin().await?;
@@ -124,10 +207,11 @@ pub async fn process(
             "SELECT s.panel_username,s.status,s.disabled_reason,r.suspended_at IS NOT NULL FROM services s
              JOIN reseller_profiles r ON r.shop_id=s.shop_id AND r.customer_id=s.customer_id
              WHERE s.id=$1 AND s.shop_id=$2 AND s.panel_id=$3 FOR UPDATE OF s,r SKIP LOCKED")
-            .bind(id).bind(shop).bind(panel_id).fetch_optional(&mut *tx).await? else{return Ok(false)};
+            .bind(id).bind(shop).bind(target.id).fetch_optional(&mut *tx).await? else{return Ok(false)};
         let enable=data["action"]=="enable";
         let eligible=if enable{status=="disabled" && reason.as_deref()==Some("reseller")}else{matches!(status.as_str(),"active"|"on_hold"|"limited") && reason.is_none()};
         if suspended!=enable && eligible {
+            let panel=target.connect(&mut tx,shop).await?;
             let response=panel.user(&name,Some(enable)).await.map_err(Error::Panel)?;
             let expiry=date(&mut tx,&response["expire"]).await?;
             let online=date(&mut tx,&response["online_at"]).await?;
@@ -161,6 +245,31 @@ mod tests {
         Arc,
         atomic::{AtomicUsize, Ordering},
     };
+    #[test]
+    fn address_policy() {
+        for value in [
+            "169.254.169.254",
+            "::ffff:169.254.169.254",
+            "64:ff9b::a9fe:a9fe",
+            "2002:a9fe:a9fe::",
+            "fd00:ec2::254",
+            "100.64.0.1",
+            "224.0.0.1",
+        ] {
+            assert!(!allowed(value.parse().unwrap(), true));
+        }
+        for value in [
+            "127.0.0.1",
+            "::1",
+            "fc00::1",
+            "10.1.1.1",
+            "::ffff:192.168.0.2",
+        ] {
+            assert!(!allowed(value.parse().unwrap(), false));
+            assert!(allowed(value.parse().unwrap(), true));
+        }
+        assert!(allowed("203.0.113.1".parse().unwrap(), false));
+    }
     #[tokio::test]
     #[ignore = "requires local test PostgreSQL and Redis"]
     async fn reseller_worker() {
@@ -182,6 +291,7 @@ mod tests {
             .as_micros() as i64;
         let key = format!("lock:service:modify:{id}");
         sqlx::raw_sql("SET search_path=pg_temp;
+    CREATE TEMP TABLE panels(id bigint,shop_id bigint,kind text,base_url text,username text,password_enc text,options json,is_active boolean,national_mode boolean,tls_cert_pem text,allow_private_address bool);
     CREATE TEMP TABLE jobs(id bigint,shop_id bigint,payload json,queue text,kind text,status text,run_at timestamptz,attempts int,finished_at timestamptz,updated_at timestamptz,claim_token text,lease_until timestamptz,last_error text);
     CREATE TEMP TABLE services(id bigint,shop_id bigint,panel_id bigint,customer_id bigint,panel_username text,status text,disabled_reason text,used_bytes bigint,data_limit bigint,expire_at timestamptz,online_at timestamptz,subscription_url text,panel_data json,alerts_sent json,sub_client text,sub_fetched_at timestamptz,pause_state json,synced_at timestamptz,updated_at timestamptz);
     CREATE TEMP TABLE reseller_profiles(shop_id bigint,customer_id bigint,suspended_at timestamptz);
@@ -211,14 +321,15 @@ mod tests {
         let socket = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = socket.local_addr().unwrap();
         let server = tokio::spawn(async move { axum::serve(socket, router).await.unwrap() });
-        let panel = Panel::new(
-            format!("http://{addr}").parse().unwrap(),
-            addr,
-            crate::token_api::Driver::Marzban,
-            "test".into(),
-            "test".into(),
-        )
-        .unwrap();
+        let mut target = Target {
+            id: 3,
+            base: format!("http://{addr}").parse().unwrap(),
+            address: addr,
+            master: Zeroizing::new("x".repeat(32)),
+        };
+        // Fixture encrypted with the Python secretbox panel purpose.
+        sqlx::query("INSERT INTO panels VALUES(3,1,'marzban',$1,'test',$2,'{}',true,false,NULL,true)")
+            .bind(target.base.as_str()).bind("gAAAAABrM9ZW5js6FuZIVbHimtDqC9_r6d_dwCG89v25ykCD0-I92NVYBUejqevMUIJ_JkuanR5ITkHgay1N9ixss1ZiLqfz7A==").execute(&mut db).await.unwrap();
         let ok: Option<String> = redis::cmd("SET")
             .arg(&key)
             .arg("python")
@@ -229,19 +340,34 @@ mod tests {
             .await
             .unwrap();
         assert!(ok.is_some());
-        assert!(!process(&mut db, &mut redis, 3, &panel, 1).await.unwrap());
+        assert!(!process(&mut db, &mut redis, &target, 1).await.unwrap());
         assert!(owner(&mut redis, &key, "python", true).await.unwrap());
-        assert!(!process(&mut db, &mut redis, 4, &panel, 1).await.unwrap());
-        assert!(process(&mut db, &mut redis, 3, &panel, 1).await.unwrap());
-        assert!(!process(&mut db, &mut redis, 3, &panel, 1).await.unwrap());
-        assert!(process(&mut db, &mut redis, 3, &panel, 2).await.unwrap());
+        target.id = 4;
+        assert!(!process(&mut db, &mut redis, &target, 1).await.unwrap());
+        target.id = 3;
+        target.base.set_path("/wrong");
+        assert!(matches!(
+            process(&mut db, &mut redis, &target, 1).await,
+            Err(Error::Invalid)
+        ));
+        target.base.set_path("/");
+        target.master = Zeroizing::new("y".repeat(32));
+        assert!(matches!(
+            process(&mut db, &mut redis, &target, 1).await,
+            Err(Error::Invalid)
+        ));
+        target.master = Zeroizing::new("x".repeat(32));
+        assert_eq!(count.load(Ordering::SeqCst), 0);
+        assert!(process(&mut db, &mut redis, &target, 1).await.unwrap());
+        assert!(!process(&mut db, &mut redis, &target, 1).await.unwrap());
+        assert!(process(&mut db, &mut redis, &target, 2).await.unwrap());
         assert_eq!(count.load(Ordering::SeqCst), 1);
         assert!(sqlx::query_scalar::<_,bool>("SELECT status='disabled' AND disabled_reason='reseller' AND used_bytes=32 AND extract(epoch from expire_at)=1893456000 FROM services").fetch_one(&mut db).await.unwrap());
         sqlx::query("UPDATE reseller_profiles SET suspended_at=NULL")
             .execute(&mut db)
             .await
             .unwrap();
-        assert!(process(&mut db, &mut redis, 3, &panel, 3).await.unwrap());
+        assert!(process(&mut db, &mut redis, &target, 3).await.unwrap());
         assert_eq!(count.load(Ordering::SeqCst), 2);
         assert_eq!(
             sqlx::query_scalar::<_, i64>("SELECT count(*) FROM audit_log")

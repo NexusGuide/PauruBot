@@ -110,7 +110,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     let reconcile = match env::args().nth(1).as_deref() {
         Some("reconcile") => true,
-        Some("fulfill-topup" | "topup-worker" | "topup-once")
+        Some("reseller-job" | "fulfill-topup" | "topup-worker" | "topup-once")
             if matches!(
                 env::var("ENVIRONMENT").as_deref(),
                 Ok("test" | "development")
@@ -121,7 +121,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         None | Some("api") => false,
         _ => {
             return Err(
-                "expected api, reconcile, topup-worker, topup-once, fulfill-topup (development only) or --version".into(),
+                "expected api, reconcile, reseller-job, topup-worker, topup-once, fulfill-topup (development only) or --version".into(),
             );
         }
     };
@@ -151,6 +151,29 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         })
         .connect_lazy(&url)
         .map_err(|_| "invalid DATABASE_URL")?;
+    if env::args().nth(1).as_deref() == Some("reseller-job") {
+        let job: i64 = env::args().nth(2).ok_or("missing job id")?.parse()?;
+        let target = pauru_server::bulk::Target {
+            id: env::var("PAURU_PANEL_ID")?.parse()?,
+            base: env::var("PAURU_PANEL_URL")?.parse()?,
+            address: env::var("PAURU_PANEL_ADDR")?.parse()?,
+            master: zeroize::Zeroizing::new(env::var("MASTER_KEY")?),
+        };
+        if job <= 0 || target.id <= 0 || target.base.scheme() != "https" {
+            return Err("invalid reseller job configuration".into());
+        }
+        let mut redis = redis::Client::open(env::var("REDIS_URL")?)
+            .map_err(|_| "invalid Redis configuration")?
+            .get_multiplexed_async_connection()
+            .await
+            .map_err(|_| "Redis unavailable")?;
+        let mut conn = db.acquire().await.map_err(|_| "database unavailable")?;
+        let done = pauru_server::bulk::process(&mut conn, &mut redis, &target, job)
+            .await
+            .map_err(|_| "reseller operation failed. Check panel state before retrying")?;
+        println!("completed={done}");
+        return Ok(());
+    }
     if let Some(cmd @ ("topup-worker" | "topup-once")) = env::args().nth(1).as_deref() {
         let mut cursor = 0;
         loop {

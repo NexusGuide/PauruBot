@@ -226,8 +226,16 @@ No production worker is switched automatically.
 ### Reseller service changes
 
 The Rust library entry point `bulk::process` accepts one queued job ID, a
-PostgreSQL connection, a multiplexed Redis connection and an approved panel
-transport paired with its panel ID. It handles reseller enable/disable only.
+PostgreSQL connection, a multiplexed Redis connection and a panel target.
+In development or test, run `pauru-server reseller-job JOB_ID` for one job.
+Set DATABASE_URL, REDIS_URL and MASTER_KEY as for the Python worker. Configure
+PAURU_PANEL_ID, PAURU_PANEL_URL (the exact HTTPS base) and PAURU_PANEL_ADDR
+(an approved IP and port, with brackets for IPv6) independently of the job.
+The worker checks the tenant and locked panel record, honors per-panel private
+address approval, and decrypts the password using the existing panel key.
+Only active Marzban and PasarGuard panels using standard TLS trust outside
+national mode are supported. Panels with custom certificate pins are left
+for the existing worker. A completed stale job can be a no-op. It handles reseller enable/disable only.
 It uses the Python service lock key, a 60-second lease and a 45-second work
 deadline. The database row locks cover the panel call. A stale instruction is
 completed without sending a mutation. A busy service or mismatched panel
