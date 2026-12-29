@@ -229,6 +229,9 @@ pub(crate) async fn response(app: &App, headers: &HeaderMap, action: Action<'_>)
         Ok(Ok(value)) if matches!(action, Action::Report(super::admin::Report::Export(_))) => {
             return super::admin::download(value);
         }
+        Ok(Ok(value)) if matches!(action,Action::ManageShop(req) if req.csv()) => {
+            return super::management::analytics::download(value);
+        }
         Ok(Ok(value)) if matches!(action,Action::ManageShop(req) if req.created()) => {
             (StatusCode::CREATED, value)
         }
@@ -411,8 +414,16 @@ async fn identity(app: &App, data: Session, action: Action<'_>) -> Result<Value,
         return Ok(response);
     }
     if let Action::ManageShop(req) = action {
-        if role == "reseller"
-            || data.acting_shop_id.is_some_and(|id| id != shop)
+        let req = if role == "reseller" {
+            req.for_reseller(
+                staff
+                    .try_get::<Option<i64>, _>("reseller_profile_id")?
+                    .ok_or(Failure::Forbidden)?,
+            )?
+        } else {
+            req
+        };
+        if data.acting_shop_id.is_some_and(|id| id != shop)
             || (req.parent_only() && (data.acting_shop_id.is_some() || parent.is_some()))
             || !req.allowed(&grants)
         {

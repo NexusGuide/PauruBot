@@ -181,3 +181,13 @@ The management API exposes the lottery list, creation, prize editing, paginated 
 A draw locks the lottery and posts rewards, creates paid service orders, enqueues jobs, saves the result and records the audit event in one transaction. A competing write can return HTTP 409 with `lottery_changed` or `lottery_closed`. Refresh the list before taking another action. Python workers still deliver notifications and provision services. The Mini App join and customer lottery endpoints remain in Python.
 
 The list returns at most 50 lotteries. Standings are paginated in PostgreSQL, but a draw loads all eligible scores in memory for selection without replacement. Test resource usage separately before using a large pool.
+
+## Campaigns, shop tools and analytics on dev
+
+The management listener counts broadcast recipients, accepts regular and targeted drafts, and snapshots eligible failed or uncertain deliveries for retry. Retry marks the source and queues one run in the same transaction. Audience counts exclude marketing opt-outs for broadcasts. Wallet gifts use the same segments without the advertising filters.
+
+The listener also handles trial reset previews and resets, plan price changes, bulk unpin, reseller rankings and wallet and service gifts. A service gift saves the previous and target quota or expiry in each job. The existing worker checks those values before delivery. A second HTTP submission creates a separate batch. Check the audit log before resubmitting after a timeout. Python processes may cache the trial generation for up to 15 seconds.
+
+Sales JSON and CSV, the acquisition funnel and top customers use TIMEZONE (Asia/Tehran by default). A reseller with reports.read sees only their own customer and direct children. Payment provider totals are omitted for these sessions. The referral leaderboard is shop-wide. Writes still require PAURU_RUST_MANAGEMENT_WRITES=1, CSRF and the corresponding staff permissions.
+
+The management smoke test compares sales, CSV bytes, the funnel, top customers and both rankings with Python. It uses synthetic data and checks the queued payloads. It does not send Telegram messages or connect to a production panel.

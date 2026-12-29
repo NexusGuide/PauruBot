@@ -168,7 +168,7 @@ pub async fn export(
     sessions::response(&app, &headers, Action::Report(Report::Export(&filter))).await
 }
 
-fn csv_field(out: &mut String, value: &Value) {
+pub(crate) fn csv_field(out: &mut String, value: &Value) {
     let text = match value {
         Value::Null => return,
         Value::String(s) => std::borrow::Cow::Borrowed(s.as_str()),

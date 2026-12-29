@@ -1,6 +1,8 @@
 //! Shop administration. Each route is paired with an operation at registration time.
 //! Table names, projections and write columns are all static allowlists.
+pub(crate) mod analytics;
 mod announcements;
+mod campaigns;
 mod codes;
 mod desk;
 mod foxima;
@@ -10,6 +12,7 @@ mod messages;
 mod partners;
 mod records;
 mod reports;
+mod tools;
 use super::{
     App,
     sessions::{self, Action, Failure},
@@ -66,6 +69,25 @@ enum Op {
     CreateLottery,
     LotteryPrizes,
     LotteryAction,
+    GiftPreview,
+    TrialPreview,
+    Ranking,
+    ServicePreview,
+    SendGift,
+    ResetTrial,
+    PlanPrices,
+    Unpin,
+    ServiceGift,
+    Audience,
+    TargetAudience,
+    SendBroadcast,
+    SendTargeted,
+    RetryBroadcast,
+    Sales,
+    SalesCsv,
+    Funnel,
+    TopCustomers,
+    ReferralRank,
     Announcements,
     ResetTexts,
     SaveTemp,
@@ -133,6 +155,8 @@ enum Op {
 }
 #[derive(Clone, Copy)]
 pub struct Request<'a> {
+    report_profile: Option<i64>,
+    query: &'a HashMap<String, String>,
     op: Op,
     id: Option<i64>,
     body: &'a Value,
@@ -293,6 +317,50 @@ pub fn routes() -> Router<App> {
         .route(
             "/api/admin/lotteries/{lottery_id}/standings",
             get(handle).layer(Extension(Standings)),
+        )
+        .route(
+            "/api/admin/tools/gift",
+            get(handle).layer(Extension(GiftPreview)),
+        )
+        .route(
+            "/api/admin/tools/trial-reset/preview",
+            get(handle).layer(Extension(TrialPreview)),
+        )
+        .route(
+            "/api/admin/tools/reseller-ranking",
+            get(handle).layer(Extension(Ranking)),
+        )
+        .route(
+            "/api/admin/tools/service-gift",
+            get(handle).layer(Extension(ServicePreview)),
+        )
+        .route(
+            "/api/admin/broadcasts/audience",
+            get(handle).layer(Extension(Audience)),
+        )
+        .route(
+            "/api/admin/broadcasts/targeted/audience",
+            get(handle).layer(Extension(TargetAudience)),
+        )
+        .route(
+            "/api/admin/reports/sales",
+            get(handle).layer(Extension(Sales)),
+        )
+        .route(
+            "/api/admin/reports/sales.csv",
+            get(handle).layer(Extension(SalesCsv)),
+        )
+        .route(
+            "/api/admin/reports/funnel",
+            get(handle).layer(Extension(Funnel)),
+        )
+        .route(
+            "/api/admin/reports/top-customers",
+            get(handle).layer(Extension(TopCustomers)),
+        )
+        .route(
+            "/api/admin/referrals/leaderboard",
+            get(handle).layer(Extension(ReferralRank)),
         )
         .route(
             "/api/admin/broadcasts",
@@ -587,6 +655,38 @@ pub fn routes() -> Router<App> {
             post(handle).layer(Extension(LotteryAction)),
         )
         .route(
+            "/api/admin/tools/gift",
+            post(handle).layer(Extension(SendGift)),
+        )
+        .route(
+            "/api/admin/tools/trial-reset",
+            post(handle).layer(Extension(ResetTrial)),
+        )
+        .route(
+            "/api/admin/tools/plan-prices",
+            post(handle).layer(Extension(PlanPrices)),
+        )
+        .route(
+            "/api/admin/tools/unpin-all",
+            post(handle).layer(Extension(Unpin)),
+        )
+        .route(
+            "/api/admin/tools/service-gift",
+            post(handle).layer(Extension(ServiceGift)),
+        )
+        .route(
+            "/api/admin/broadcasts",
+            post(handle).layer(Extension(SendBroadcast)),
+        )
+        .route(
+            "/api/admin/broadcasts/targeted",
+            post(handle).layer(Extension(SendTargeted)),
+        )
+        .route(
+            "/api/admin/broadcasts/{broadcast_id}/retry",
+            post(handle).layer(Extension(RetryBroadcast)),
+        )
+        .route(
             "/api/admin/discounts/bulk",
             post(handle).layer(Extension(BulkDiscount)),
         )
@@ -693,7 +793,9 @@ async fn handle(
         }
     }
     let mut body = Value::Null;
-    if matches!(
+    if op == ResetTrial && (bytes.is_empty() || bytes.as_ref() == b"null") {
+        body = json!({});
+    } else if matches!(
         op,
         CreatePreset
             | RejectApp
@@ -721,6 +823,12 @@ async fn handle(
             | AddCard
             | Save(_)
             | Price
+            | SendGift
+            | ResetTrial
+            | PlanPrices
+            | ServiceGift
+            | SendBroadcast
+            | SendTargeted
             | CreateLottery
             | LotteryPrizes
             | BulkGift
@@ -748,6 +856,8 @@ async fn handle(
         }
     }
     let req = Request {
+        report_profile: None,
+        query: &query,
         op,
         id,
         body: &body,
@@ -797,6 +907,21 @@ impl Request<'_> {
                 | DeletePreset
         )
     }
+    pub fn for_reseller(mut self, id: i64) -> Result<Self> {
+        if !matches!(self.op, Sales | SalesCsv | TopCustomers | Funnel) {
+            return Err(Failure::Forbidden);
+        }
+        self.report_profile = Some(id);
+        Ok(self)
+    }
+    pub fn csv(self) -> bool {
+        self.op == SalesCsv
+    }
+    fn number(self, key: &'static str, default: i64) -> Result<i64> {
+        self.query.get(key).map_or(Ok(default), |v| {
+            v.parse().map_err(|_| Failure::Invalid(vec![key]))
+        })
+    }
     pub fn created(self) -> bool {
         self.op == CreatePreset
     }
@@ -818,6 +943,17 @@ impl Request<'_> {
                 | Variables
                 | Looks
                 | Links
+                | GiftPreview
+                | TrialPreview
+                | Ranking
+                | ServicePreview
+                | Audience
+                | TargetAudience
+                | Sales
+                | SalesCsv
+                | Funnel
+                | TopCustomers
+                | ReferralRank
                 | Lotteries
                 | Standings
                 | Announcements
@@ -853,6 +989,13 @@ impl Request<'_> {
         }
         let key = match self.op {
             Texts | SaveText | ResetTexts | ResetText => "texts.write",
+            GiftPreview | SendGift => "wallet.adjust",
+            ResetTrial | TrialPreview => "settings.write",
+            ServicePreview | ServiceGift => "services.write",
+            Ranking => "resellers.manage",
+            PlanPrices => "catalog.write",
+            Sales | SalesCsv | TopCustomers | Funnel => "reports.read",
+            ReferralRank => "customers.read",
             TempTexts | Variables | Looks | Links | PreviewTable => "settings.read",
             SaveTemp | RevertTemp => "settings.write",
             Announcements | Publish | Revoke => "broadcast.send",
@@ -898,6 +1041,14 @@ impl Request<'_> {
             | RejectPay | ApprovePay | PartnerReply | ManualPay | Quota | ResetFeatures
             | PartnerClose | SaveFeatures | SaveDefaults | UpdatePreset | Binding | EditPartner
             | DeletePreset => partners::execute(&mut ctx, self).await,
+            GiftPreview | TrialPreview | Ranking | ServicePreview | SendGift | ResetTrial
+            | PlanPrices | Unpin | ServiceGift => tools::execute(&mut ctx, self).await,
+            Audience | TargetAudience | SendBroadcast | SendTargeted | RetryBroadcast => {
+                campaigns::execute(&mut ctx, self).await
+            }
+            Sales | SalesCsv | Funnel | TopCustomers | ReferralRank => {
+                analytics::execute(&mut ctx, self).await
+            }
             Lotteries | Standings | CreateLottery | LotteryPrizes | LotteryAction => {
                 lotteries::execute(&mut ctx, self, grants.contains(&"customers.read")).await
             }

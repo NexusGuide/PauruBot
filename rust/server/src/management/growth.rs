@@ -1,5 +1,5 @@
 use super::*;
-const FIELDS: &str = "id,text,audience,status,total,sent,failed,blocked,deleted,skipped,scheduled_at,created_at,finished_at";
+pub(super) const FIELDS: &str = "id,text,audience,status,total,sent,failed,blocked,deleted,skipped,scheduled_at,created_at,finished_at";
 const FINISHED: &str = "('done','canceled','failed','dead')";
 pub(super) async fn execute(
     ctx: &mut Context<'_>,
@@ -205,7 +205,7 @@ async fn broadcast(ctx: &mut Context<'_>, id: i64, op: Op) -> Result<Value> {
     Ok(row)
 }
 
-fn valid_button(v: &Value) -> bool {
+pub(super) fn valid_button(v: &Value) -> bool {
     let Some(obj) = v.as_object() else {
         return false;
     };

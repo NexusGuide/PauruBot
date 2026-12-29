@@ -6,6 +6,7 @@ import os
 import re
 import subprocess
 import sys
+from datetime import UTC, datetime, timedelta
 from hashlib import sha256
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -22,6 +23,7 @@ from paurubot.db.models.ops import BroadcastRecipient
 
 
 async def seed(db):
+
     db.add_all([m.Shop(title="Test", bot_username="demo"), m.Shop(title="Foreign")])
     await db.flush()
     db.add_all(
@@ -50,8 +52,16 @@ async def seed(db):
     await db.flush()
     db.add_all(
         [
-            m.Order(shop_id=1, customer_id=1, kind="purchase", status="completed", amount=9000),
+            m.Order(
+                shop_id=1,
+                customer_id=1,
+                kind="purchase",
+                status="completed",
+                completed_at=datetime.now(UTC),
+                amount=9000,
+            ),
             m.Plan(shop_id=1, panel_id=1, title="test", price=10000, days=30, data_gb=1),
+            BroadcastRecipient(broadcast_id=2, customer_id=1, reason="failed"),
             BroadcastRecipient(broadcast_id=1, customer_id=1, reason="blocked"),
         ]
     )
@@ -64,7 +74,15 @@ async def seed(db):
     )
     db.add_all(
         [
-            m.Service(shop_id=1, customer_id=1, panel_id=1, panel_username="demo"),
+            m.Service(
+                shop_id=1,
+                customer_id=1,
+                panel_id=1,
+                panel_username="demo",
+                status="active",
+                data_limit=100,
+                expire_at=datetime.now(UTC) + timedelta(days=1),
+            ),
             m.ShopDomain(shop_id=1, host="shop.test"),
             m.Ticket(shop_id=1, customer_id=1, subject="demo support", status="closed"),
             m.ServiceClaim(shop_id=1, customer_id=1, panel_id=1, panel_username="claim"),
@@ -99,7 +117,6 @@ async def seed(db):
             fx.PublicTrustQueue(shop_id=1, event_kind="new_sub", text="آ" * 300),
         ]
     )
-    from datetime import UTC, datetime, timedelta
 
     from paurubot.db.models import partner as pm
 
@@ -152,7 +169,6 @@ async def seed(db):
                 matures_at=datetime.now(UTC) + timedelta(days=delay),
             )
         )
-    from datetime import UTC, datetime
 
     for shop in (1, 2):
         lottery = m.Lottery(
@@ -166,6 +182,29 @@ async def seed(db):
         await db.flush()
         if shop == 1:
             db.add(m.LotteryEntry(lottery_id=lottery.id, customer_id=1, tickets=5))
+    db.add_all(
+        [
+            m.Customer(shop_id=1, telegram_id=103, username="agent", marketing_opt_out=True),
+            m.Customer(shop_id=1, telegram_id=104, username="child", referrer_id=3, marketing_opt_out=True),
+        ]
+    )
+    await db.flush()
+    db.add(m.ResellerProfile(shop_id=1, customer_id=3, permissions=["reports.read", "services.write"]))
+    await db.flush()
+    db.add(m.ResellerProfile(shop_id=1, customer_id=4, parent_id=1))
+    db.add(m.Staff(shop_id=1, role="reseller", reseller_profile_id=1))
+    db.add(m.TrialGrant(shop_id=1, customer_id=3, panel_id=1, status="issued"))
+    db.add(m.TrialGrant(shop_id=1, customer_id=1, panel_id=1, status="issued"))
+    db.add(
+        m.Order(
+            shop_id=1,
+            customer_id=4,
+            kind="purchase",
+            status="completed",
+            amount=500,
+            completed_at=datetime.now(UTC),
+        )
+    )
     await db.execute(text("update orders set completed_at=now() where id=1"))
     await db.commit()
 
@@ -323,6 +362,13 @@ def exercise(c):
     for op, state in [("pause", "paused"), ("resume", "queued"), ("cancel", "canceled")]:
         assert call("POST", "broadcasts/1/" + op)["status"] == state
         call("POST", "broadcasts/1/" + op, status=409)
+    call("POST", "broadcasts/3/retry?group=both", status=404)
+    call("POST", "broadcasts/2/retry?group=unknown", status=409)
+    retry = call("POST", "broadcasts/2/retry?group=failed")["id"]
+    call("POST", "broadcasts/2/retry?group=both", status=409)
+    assert get("broadcasts")["items"][0]["audience"]["retry_of"] == 2
+    call("POST", f"broadcasts/{retry}/cancel")
+    delete(f"broadcasts/{retry}")
     delete("broadcasts/1")
     assert call("POST", "broadcasts/clear") == {"deleted": 1}
     assert get("broadcasts")["total"] == 0
@@ -573,9 +619,72 @@ def exercise(c):
     assert get(f"lotteries/{other}/standings")["items"][0]["points"] == 1
     assert call("POST", f"lotteries/{other}/cancel")["status"] == "canceled"
     call("POST", f"lotteries/{other}/draw", status=409)
+    for kind, n in {
+        "all": 1,
+        "buyers": 1,
+        "active": 1,
+        "never_bought": 0,
+        "account_buyers": 0,
+        "inactive": 1,
+        "resellers": 0,
+    }.items():
+        extra = 2 if kind in {"all", "resellers", "never_bought"} else 0
+        assert get(f"tools/gift?audience={kind}") == {"count": n + extra}, kind
+        assert get(f"broadcasts/audience?kind={kind}") == {"reachable": n}
+    assert get("broadcasts/targeted/audience?kind=panel&panel_id=1") == {"reachable": 1}
+    assert get("broadcasts/targeted/audience?kind=panel&panel_id=2") == {"reachable": 0}
+    assert get("broadcasts/targeted/audience?kind=idle&idle_days=5") == {"reachable": 0}
+    call("POST", "broadcasts/targeted", dict(kind="panel", panel_id=2, text="foreign"), 422)
+    call("POST", "broadcasts/targeted", dict(kind="all", buyers_only=True, text="conflict"), 422)
+    call("POST", "broadcasts", dict(scheduled_at="2000-01-01T00:00:00Z", text="past"), 422)
+    assert call("POST", "broadcasts", dict(text="hello"))["status"] == "queued"
+    later = (datetime.now(UTC) + timedelta(days=1)).isoformat()
+    out = call(
+        "POST",
+        "broadcasts/targeted",
+        dict(kind="idle", idle_days=5, pin=True, pin_hours=2, text="hello", scheduled_at=later),
+    )
+    assert out["scheduled_at"] == later and out["audience"]["pin_hours"] == 2
+    call("POST", "tools/gift", dict(amount=999, audience="all"), 422)
+    assert len(call("POST", "tools/gift", dict(amount=2000, audience="buyers"))["batch"]) == 12
+    assert call("POST", "tools/unpin-all") == {"ok": True}
+    assert get("tools/trial-reset/preview") == {"all": 2, "generation": 1, "non_buyers": 1}
+    assert call("POST", "tools/trial-reset", {"scope": "non_buyers"})["reset_count"] == 1
+    assert get("tools/trial-reset/preview")["non_buyers"] == 0
+    assert call("POST", "tools/trial-reset")["generation"] == 2
+    assert call("POST", "tools/trial-reset", {})["generation"] == 3
+    assert get("tools/reseller-ranking?days=0")["items"][0]["revenue"] == 500
+    call("POST", "tools/plan-prices", {"percent": 0}, 422)
+    assert call("POST", "tools/plan-prices", {"percent": 10}) == {"plans": 1}
+    call("GET", "tools/service-gift?panel_id=2", status=404)
+    assert get("tools/service-gift") == {"count": 1, "limit": 1000}
+    for mode in ("days", "gb"):
+        assert call("POST", "tools/service-gift", dict(mode=mode, value=2, panel_id=1))["queued"] == 1
+    reports = {key: get("reports/" + key) for key in ("sales", "top-customers", "funnel")}
+    assert reports["sales"]["totals"] == dict(orders=2, amount=9500)
+    assert reports["top-customers"]["items"][0]["spent"] == 9000
+    assert reports["funnel"]["steps"][3] == dict(key="first_purchase", count=2)
+    reports["referrals"] = get("referrals/leaderboard")
+    reports["ranking"] = get("tools/reseller-ranking")
+    call("GET", "reports/sales?start=2025-02-29", status=422)
+    call("GET", "reports/sales?start=2026-01-02&end=2026-01-01", status=422)
+    call("GET", "reports/sales?start=2023-01-01&end=2026-01-01", status=422)
+    call("GET", "reports/top-customers?limit=101", status=422)
+    csv = c.get("/api/admin/reports/sales.csv")
+    assert csv.status_code == 200 and csv.content.startswith(b"\xef\xbb\xbfday,orders,amount\r\n")
+    reports["csv"] = csv.content
+    passed.add(("GET", "reports/sales.csv"))
     assert expected <= passed, expected - passed
     print(f"{len(expected)} native admin operations exercised successfully")
-    return board, get(partner), get("partner-bots"), get("lotteries"), get(f"lotteries/{lid}/standings"), lid
+    return (
+        board,
+        get(partner),
+        get("partner-bots"),
+        get("lotteries"),
+        get(f"lotteries/{lid}/standings"),
+        lid,
+        reports,
+    )
 
 
 def probe(env, cache, key, token):
@@ -604,7 +713,19 @@ def probe(env, cache, key, token):
                     ex=120,
                 )
 
+            login(3)
+            assert c.get("/api/admin/tools/service-gift").status_code == 403
+            assert c.get("/api/admin/referrals/leaderboard").status_code == 403
+            scoped = c.get("/api/admin/reports/sales").json()
+            assert "providers" not in scoped and scoped["totals"] == dict(orders=1, amount=500), scoped
+            export = c.get("/api/admin/reports/sales.csv")
+            assert export.status_code == 200 and "provider" not in export.text and "9000" not in export.text
+            assert c.get("/api/admin/reports/funnel").json()["steps"][0]["count"] == 2
+            assert [v["customer_id"] for v in c.get("/api/admin/reports/top-customers").json()["items"]] == [
+                4
+            ]
             login(2)
+            assert c.get("/api/admin/reports/sales").status_code == 403
             assert c.get("/api/admin/lotteries").status_code == 403
             for path in ("discounts/bulk", "gift-codes/bulk"):
                 denied = c.post(
@@ -664,7 +785,7 @@ async def main():
                 PAURU_RUST_PORT="0",
                 PUBLIC_URL="http://127.0.0.1",
             )
-            board, detail, directory, lotteries, ranking, lid = await asyncio.to_thread(
+            board, detail, directory, lotteries, ranking, lid, reports = await asyncio.to_thread(
                 probe, env, cache, key, token
             )
             from types import SimpleNamespace
@@ -674,8 +795,17 @@ async def main():
 
             async with AsyncSession(conn) as session:
                 staff = SimpleNamespace(shop_id=1, scoped=False, is_acting=False)
-                from paurubot.api.routes.admin import growth
+                from paurubot.api.routes.admin import growth, system, tools
 
+                assert reports["sales"] == await system.sales_report(staff, session)
+                assert reports["top-customers"] == await system.top_customers_report(staff, session, limit=20)
+                assert reports["funnel"] == await system.funnel_report(staff, session)
+                assert reports["referrals"] == await growth.referral_leaderboard(
+                    staff, session, days=0, limit=50
+                )
+                assert reports["ranking"] == await tools.reseller_ranking(staff, session)
+                assert reports["csv"] == (await system.sales_csv(staff, session)).body
+                print("Sales, CSV, top customers, funnel and rankings match Python")
                 owner = SimpleNamespace(shop_id=1, can=lambda permission: True)
                 assert lotteries == await growth.list_lotteries(owner, session)
                 assert ranking == await growth.lottery_standings(lid, owner, session, offset=0, limit=50)
@@ -732,6 +862,29 @@ async def main():
             assert await conn.scalar(text("select count(*) from ticket_messages where is_internal")) == 1
             assert await conn.scalar(text("select count(*) from audit_log where action='ticket.reopen'")) == 1
             assert await conn.scalar(text("select count(*) from jobs where kind='private_code'")) == 1
+            assert await conn.scalar(text("select price from plans where id=1")) == 11000
+            assert (
+                await conn.scalar(
+                    text("select count(*) from jobs where kind='gift' and payload->>'audience'='buyers'")
+                )
+                == 1
+            )
+            assert (
+                await conn.scalar(
+                    text(
+                        "select count(*) from jobs where kind='service' and payload->'gift_target'->>'target'='2147483748'"
+                    )
+                )
+                == 1
+            )
+            assert (
+                await conn.scalar(
+                    text(
+                        "select count(*) from jobs j join broadcasts b on j.dedupe_key='broadcast:'||b.id where b.scheduled_at=j.run_at"
+                    )
+                )
+                == 1
+            )
             assert await conn.scalar(text("select count(*) from broadcasts where shop_id=2")) == 1
             assert (
                 await conn.scalar(text("select count(*) from jobs where dedupe_key='broadcast:1:run:1'")) == 1
