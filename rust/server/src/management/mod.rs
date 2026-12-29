@@ -10,8 +10,10 @@ mod growth;
 mod lotteries;
 mod messages;
 mod partners;
+mod plans;
 mod records;
 mod reports;
+mod stock;
 mod tools;
 use super::{
     App,
@@ -76,6 +78,15 @@ enum Op {
     SendGift,
     ResetTrial,
     PlanPrices,
+    ListStock,
+    ShowStock,
+    AddStock,
+    DeleteStock,
+    SavePlan,
+    ArchivePlan,
+    ClonePlan,
+    SaveAccountPlan,
+    ArchiveAccountPlan,
     Unpin,
     ServiceGift,
     Audience,
@@ -374,6 +385,10 @@ pub fn routes() -> Router<App> {
             "/api/admin/broadcast-button-sets",
             get(handle).layer(Extension(Buttons)),
         );
+    let router = router.route(
+        "/api/admin/plans/{plan_id}/stock",
+        get(handle).layer(Extension(ListStock)),
+    );
     if !matches!(
         std::env::var("ENVIRONMENT").as_deref(),
         Ok("test" | "development")
@@ -686,6 +701,31 @@ pub fn routes() -> Router<App> {
             "/api/admin/broadcasts/{broadcast_id}/retry",
             post(handle).layer(Extension(RetryBroadcast)),
         )
+        .route("/api/admin/plans", post(handle).layer(Extension(SavePlan)))
+        .route(
+            "/api/admin/plans/{row_id}",
+            put(handle).layer(Extension(SavePlan)),
+        )
+        .route(
+            "/api/admin/plans/{row_id}",
+            delete(handle).layer(Extension(ArchivePlan)),
+        )
+        .route(
+            "/api/admin/account-plans",
+            post(handle).layer(Extension(SaveAccountPlan)),
+        )
+        .route(
+            "/api/admin/account-plans/{row_id}",
+            put(handle).layer(Extension(SaveAccountPlan)),
+        )
+        .route(
+            "/api/admin/account-plans/{row_id}",
+            delete(handle).layer(Extension(ArchiveAccountPlan)),
+        )
+        .route(
+            "/api/admin/plans/{row_id}/clone",
+            post(handle).layer(Extension(ClonePlan)),
+        )
         .route(
             "/api/admin/discounts/bulk",
             post(handle).layer(Extension(BulkDiscount)),
@@ -730,7 +770,21 @@ pub fn routes() -> Router<App> {
             "/api/admin/broadcast-button-sets/{set_id}",
             delete(handle).layer(Extension(DeleteButtons)),
         )
+        .route(
+            "/api/admin/stock/{item_id}",
+            get(handle).layer(Extension(ShowStock)),
+        )
+        .route(
+            "/api/admin/stock/{item_id}",
+            delete(handle).layer(Extension(DeleteStock)),
+        )
         .layer(DefaultBodyLimit::max(65536))
+        .route(
+            "/api/admin/plans/{plan_id}/stock",
+            post(handle)
+                .layer::<_, std::convert::Infallible>(Extension(AddStock))
+                .layer(DefaultBodyLimit::max(12_001_024)),
+        )
 }
 async fn handle(
     State(app): State<App>,
@@ -823,6 +877,9 @@ async fn handle(
             | AddCard
             | Save(_)
             | Price
+            | AddStock
+            | SavePlan
+            | SaveAccountPlan
             | SendGift
             | ResetTrial
             | PlanPrices
@@ -925,6 +982,9 @@ impl Request<'_> {
     pub fn created(self) -> bool {
         self.op == CreatePreset
     }
+    pub fn audited_view(self) -> bool {
+        self.op == ShowStock
+    }
     pub fn writes(self) -> bool {
         !matches!(
             self.op,
@@ -954,6 +1014,7 @@ impl Request<'_> {
                 | Funnel
                 | TopCustomers
                 | ReferralRank
+                | ListStock
                 | Lotteries
                 | Standings
                 | Announcements
@@ -993,7 +1054,9 @@ impl Request<'_> {
             ResetTrial | TrialPreview => "settings.write",
             ServicePreview | ServiceGift => "services.write",
             Ranking => "resellers.manage",
-            PlanPrices => "catalog.write",
+            ListStock | ShowStock | AddStock | DeleteStock | PlanPrices | SavePlan
+            | ArchivePlan | ClonePlan => "catalog.write",
+            SaveAccountPlan | ArchiveAccountPlan => "resellers.manage",
             Sales | SalesCsv | TopCustomers | Funnel => "reports.read",
             ReferralRank => "customers.read",
             TempTexts | Variables | Looks | Links | PreviewTable => "settings.read",
@@ -1041,6 +1104,10 @@ impl Request<'_> {
             | RejectPay | ApprovePay | PartnerReply | ManualPay | Quota | ResetFeatures
             | PartnerClose | SaveFeatures | SaveDefaults | UpdatePreset | Binding | EditPartner
             | DeletePreset => partners::execute(&mut ctx, self).await,
+            ListStock | ShowStock | AddStock | DeleteStock => stock::execute(&mut ctx, self).await,
+            SavePlan | ArchivePlan | ClonePlan | SaveAccountPlan | ArchiveAccountPlan => {
+                plans::execute(&mut ctx, self).await
+            }
             GiftPreview | TrialPreview | Ranking | ServicePreview | SendGift | ResetTrial
             | PlanPrices | Unpin | ServiceGift => tools::execute(&mut ctx, self).await,
             Audience | TargetAudience | SendBroadcast | SendTargeted | RetryBroadcast => {

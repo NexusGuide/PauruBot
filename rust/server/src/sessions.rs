@@ -133,7 +133,9 @@ async fn read(app: &App, headers: &HeaderMap, action: Action<'_>) -> Result<Valu
     ) {
         return Err(Failure::Revoked);
     }
-    if matches!(action, Action::Logout | Action::Manage(_)) || action.writes() {
+    // Viewing stock records an audit event but does not mutate inventory.
+    let audited_get = matches!(action,Action::ManageShop(req) if req.audited_view());
+    if matches!(action, Action::Logout | Action::Manage(_)) || (action.writes() && !audited_get) {
         use subtle::ConstantTimeEq;
         let supplied = headers.get("x-csrf-token").ok_or(Failure::Csrf)?;
         if data.csrf.is_empty() || !bool::from(data.csrf.as_bytes().ct_eq(supplied.as_bytes())) {

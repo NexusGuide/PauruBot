@@ -23,6 +23,7 @@ from paurubot.db.models.ops import BroadcastRecipient
 
 
 async def seed(db):
+    from paurubot.security import secretbox
 
     db.add_all([m.Shop(title="Test", bot_username="demo"), m.Shop(title="Foreign")])
     await db.flush()
@@ -193,6 +194,16 @@ async def seed(db):
     await db.flush()
     db.add(m.ResellerProfile(shop_id=1, customer_id=4, parent_id=1))
     db.add(m.Staff(shop_id=1, role="reseller", reseller_profile_id=1))
+    db.add(
+        m.Panel(
+            shop_id=1,
+            kind="pasarguard",
+            name="Accounts",
+            base_url="https://example.org",
+            username="test",
+            password_enc="test",
+        )
+    )
     db.add(m.TrialGrant(shop_id=1, customer_id=3, panel_id=1, status="issued"))
     db.add(m.TrialGrant(shop_id=1, customer_id=1, panel_id=1, status="issued"))
     db.add(
@@ -204,6 +215,20 @@ async def seed(db):
             amount=500,
             completed_at=datetime.now(UTC),
         )
+    )
+    db.add_all(
+        [
+            m.StockItem(
+                shop_id=1,
+                plan_id=1,
+                digest="old",
+                status="sold",
+                payload_enc=secretbox.encrypt("stock", "legacy"),
+            ),
+            m.StockItem(
+                shop_id=3, plan_id=2, digest="foreign", payload_enc=secretbox.encrypt("stock", "other")
+            ),
+        ]
     )
     await db.execute(text("update orders set completed_at=now() where id=1"))
     await db.commit()
@@ -674,6 +699,72 @@ def exercise(c):
     assert csv.status_code == 200 and csv.content.startswith(b"\xef\xbb\xbfday,orders,amount\r\n")
     reports["csv"] = csv.content
     passed.add(("GET", "reports/sales.csv"))
+    from paurubot.api.routes.admin.accounts import AccountPlanBody
+    from paurubot.api.routes.admin.catalog import PlanBody
+
+    plan = dict(
+        title="سرویس",
+        price=5000,
+        days=30,
+        data_gb=25,
+        panel_id=1,
+        button_style=dict(emoji="🎁", badge="new", style="primary"),
+        panel_options=dict(group_ids=[3, 4], limit_ip=0),
+        addons=dict(extras=False, extra_day_price=0),
+    )
+    call("POST", "plans", dict(plan, panel_id=2), 404)
+    call("POST", "plans", dict(plan, panel_id=None), 422)
+    call("POST", "plans", dict(plan, delivery="stock"), 422)
+    call("POST", "plans", dict(plan, panel_options={"group": "bad&group"}), 422)
+    call("POST", "plans", dict(plan, username_prefix="Invalid"), 422)
+    call("POST", "plans/2/clone", status=404)
+    call("DELETE", "plans/2", status=404)
+    pid = create("plans", **plan, shop_id=2)
+    assert put(f"plans/{pid}", **plan) == dict(PlanBody(**plan).values(), id=pid)
+    clone = call("POST", f"plans/{pid}/clone")
+    assert clone == dict(PlanBody(**plan).values(), id=clone["id"], title="سرویس (2)", is_active=False)
+    assert not delete(f"plans/{pid}")["is_active"]
+    account = dict(
+        title="اکانت",
+        role_id=1,
+        panel_id=3,
+        price=4000,
+        renew_packages_enabled=True,
+        renew_packages=[dict(days=5, gb=10, price=5000, users=0)],
+    )
+    call("POST", "account-plans", dict(account, panel_id=1), 422)
+    call("POST", "account-plans", dict(account, panel_id=2), 404)
+    call("POST", "account-plans", dict(account, days_min=7, days_max=5), 422)
+    call("POST", "account-plans", dict(account, renew_packages=[{"days": True, "price": 0, "gb": 10}]), 422)
+    aid = create("account-plans", **account)
+    account.update(renew_mode="extend_carry", max_users=30)
+    assert put(f"account-plans/{aid}", **account) == dict(
+        AccountPlanBody(**account).model_dump(mode="json"), id=aid
+    )
+    assert not delete(f"account-plans/{aid}")["is_active"]
+    call("GET", "plans/1/stock", status=409)
+    call("GET", "stock/2", status=404)
+    call("DELETE", "stock/1", status=409)
+    assert get("stock/1") == dict(id=1, status="sold", payload="legacy")
+    lid_stock = create("locations", title="manual")
+    ready = create(
+        "plans", **dict(plan, panel_id=None, delivery="stock", location_id=lid_stock, is_active=False)
+    )
+    url = f"plans/{ready}/stock"
+    call("POST", url, {"text": "a\n" * 2001}, 422)
+    contents = "کارت تست"
+    out = call(
+        "POST", url, dict(text=contents + "\n" + contents + "\n" + "x" * 70000 + "\n" + "y" * 40, note="test")
+    )
+    assert out == dict(added=2, duplicates=1, too_long=1), out
+    assert call("POST", url, dict(text=contents))["duplicates"] == 1
+    stock = get(url + "?status=available")
+    assert stock["counts"] == dict(available=2, disabled=0, reserved=0, sold=0)
+    long_item, item = stock["items"]
+    assert long_item["preview"] == "y" * 24 + "…" + "y" * 6
+    assert get(f"stock/{item['id']}")["payload"] == contents
+    assert delete(f"stock/{long_item['id']}") == {"ok": True}
+    assert get(url)["counts"]["available"] == 1
     assert expected <= passed, expected - passed
     print(f"{len(expected)} native admin operations exercised successfully")
     return (
@@ -726,6 +817,10 @@ def probe(env, cache, key, token):
             ]
             login(2)
             assert c.get("/api/admin/reports/sales").status_code == 403
+            for path in ("plans", "account-plans"):
+                assert (
+                    c.post("/api/admin/" + path, headers={"x-csrf-token": "test"}, json={}).status_code == 403
+                )
             assert c.get("/api/admin/lotteries").status_code == 403
             for path in ("discounts/bulk", "gift-codes/bulk"):
                 denied = c.post(
@@ -763,6 +858,11 @@ async def main():
         or urlsplit(redis).hostname not in ("127.0.0.1", "localhost")
     ):
         raise ValueError("Local disposable services required")
+    from paurubot.config import get_settings
+    from paurubot.security import secretbox
+
+    os.environ["MASTER_KEY"] = secretbox.generate_master_key()
+    get_settings.cache_clear()
     schema = "native_" + uuid4().hex
     engine = create_async_engine(url.replace("postgresql://", "postgresql+asyncpg://"))
     cache = Redis.from_url(redis)
@@ -862,6 +962,17 @@ async def main():
             assert await conn.scalar(text("select count(*) from ticket_messages where is_internal")) == 1
             assert await conn.scalar(text("select count(*) from audit_log where action='ticket.reopen'")) == 1
             assert await conn.scalar(text("select count(*) from jobs where kind='private_code'")) == 1
+            ciphertext = await conn.scalar(text("select payload_enc from stock_items where note='test'"))
+            assert "کارت تست" not in ciphertext and secretbox.decrypt("stock", ciphertext) == "کارت تست"
+            assert await conn.scalar(text("select count(*) from audit_log where action='stock.view'")) == 2
+            assert (
+                await conn.scalar(
+                    text(
+                        "select count(*) from audit_log where action like 'stock.%' and after::text like '%کارت تست%'"
+                    )
+                )
+                == 0
+            )
             assert await conn.scalar(text("select price from plans where id=1")) == 11000
             assert (
                 await conn.scalar(

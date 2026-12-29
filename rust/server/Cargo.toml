@@ -21,3 +21,6 @@ getrandom = "0.2"
 fs2 = "0.4.3"
 argon2 = "0.5.3"
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json"] }
+fernet = { version = "0.2.2", default-features = false, features = ["rustcrypto"] }
+hkdf = "0.12"
+zeroize = "1"
