@@ -88,7 +88,7 @@ async fn apply(
     .fetch_one(&mut **tx)
     .await?;
     let profile = sqlx::query(
-        "SELECT id,billing_debt,suspended_at IS NOT NULL AS suspended, floor(extract(epoch from coalesce(last_billed_at,created_at)))::bigint AS start_epoch, is_active AND (expires_at IS NULL OR expires_at>now()) AS active,
+        "SELECT id,billing_debt,credit_limit,suspended_at IS NOT NULL AS suspended, floor(extract(epoch from coalesce(last_billed_at,created_at)))::bigint AS start_epoch, is_active AND (expires_at IS NULL OR expires_at>now()) AS active,
         billing_debt>0 AND credit_limit>0 AND billing_mode IN ('usage','hourly') AS has_debt
         FROM reseller_profiles WHERE shop_id=$1 AND customer_id=$2 FOR UPDATE",
     )
@@ -106,6 +106,7 @@ async fn apply(
                 row.try_get::<i64, _>("id")?,
                 row.try_get::<i64, _>("billing_debt")?,
                 row.try_get::<i64, _>("start_epoch")?,
+                row.try_get::<i64, _>("credit_limit")?,
             ));
         }
         row.try_get::<bool, _>("active")?
@@ -151,17 +152,19 @@ async fn apply(
             .await?;
         }
     }
-    if let Some((profile, debt, start)) = settlement {
+    if let Some((profile, debt, start, limit)) = settlement {
         let days = config["credit_due_days"].as_i64().unwrap_or(7);
         if !(0..=90).contains(&days) {
             return Err(Error::InvalidAmount);
         }
-        if wallet::balance(tx, shop, customer).await? < debt {
+        let charged = wallet::balance(tx, shop, customer).await?.clamp(0, debt);
+        let after = debt - charged;
+        if charged == 0 || after > limit {
             // Caller must roll back the provisional credit before handing off.
             return Ok(Outcome::NeedsBilling);
         }
         let key = format!("reseller:{profile}:debt:{start}:{debt}");
-        if !wallet::apply(tx, shop, customer, debt, Operation::Usage(&key))
+        if !wallet::apply(tx, shop, customer, charged, Operation::Usage(&key))
             .await?
             .is_some_and(|p| p.created)
         {
@@ -182,22 +185,68 @@ async fn apply(
         .bind(days as i32)
         .execute(&mut **tx)
         .await?;
-        let rows=sqlx::query_as::<_,(i64,i64)>("SELECT id,remaining FROM credit_months WHERE profile_id=$1 AND remaining>0 ORDER BY cutoff FOR UPDATE").bind(profile).fetch_all(&mut **tx).await?;
-        let mut left = debt;
-        for (id, remaining) in rows {
-            if remaining > left {
+        let rows = sqlx::query_as::<_, (i64, i64, i32, i32)>(
+            "SELECT id,remaining,noticed,CASE WHEN now()<due THEN 0
+            WHEN now()-due>=interval '14 days' THEN 4 WHEN now()-due>=interval '7 days' THEN 3
+            WHEN now()-due>=interval '3 days' THEN 2 ELSE 1 END
+            FROM credit_months WHERE profile_id=$1 AND remaining>0 ORDER BY cutoff FOR UPDATE",
+        )
+        .bind(profile)
+        .fetch_all(&mut **tx)
+        .await?;
+        let mut left = charged;
+        let mut outstanding = 0;
+        let mut level = 0;
+        for (id, remaining, noticed, step) in rows {
+            let paid = remaining.min(left);
+            left -= paid;
+            let rest = remaining - paid;
+            if rest > after - outstanding {
                 return Err(Error::ReplayConflict);
             }
-            sqlx::query("UPDATE credit_months SET remaining=0 WHERE id=$1")
-                .bind(id)
-                .execute(&mut **tx)
-                .await?;
-            left -= remaining;
+            outstanding += rest;
+            let mut next = noticed;
+            if rest > 0 {
+                level = level.max(step);
+                if step > noticed {
+                    let notice =
+                        json!({"profile_id":profile,"notice":"credit","statement":id,"level":step});
+                    let key = format!("credit:{id}:{step}");
+                    queue::enqueue(
+                        tx,
+                        queue::Job {
+                            shop: Some(shop),
+                            queue: "notify",
+                            kind: "reseller_notice",
+                            payload: &notice,
+                            dedupe: Some(&key),
+                            maximum: 8,
+                            delay_seconds: 0.,
+                        },
+                        cid,
+                    )
+                    .await?;
+                    next = step;
+                }
+            }
+            if paid > 0 || next != noticed {
+                sqlx::query("UPDATE credit_months SET remaining=$2,noticed=$3 WHERE id=$1")
+                    .bind(id)
+                    .bind(rest)
+                    .bind(next)
+                    .execute(&mut **tx)
+                    .await?;
+            }
+        }
+        // Suspension also changes panel services. Hand the entire transaction back.
+        if level == 4 || (level > 0 && after > outstanding) {
+            return Ok(Outcome::NeedsBilling);
         }
         sqlx::query("INSERT INTO reseller_billing_snapshots(shop_id,profile_id,period_start,period_end,used_bytes,service_hours,active_services,amount,charged,debt_after,created_at,updated_at)
-          SELECT shop_id,id,coalesce(last_billed_at,created_at),now(),0,0,0,0,billing_debt,0,now(),now() FROM reseller_profiles WHERE id=$1").bind(profile).execute(&mut **tx).await?;
-        sqlx::query("UPDATE reseller_profiles SET billing_debt=0,updated_at=now() WHERE id=$1")
+          SELECT shop_id,id,coalesce(last_billed_at,created_at),now(),0,0,0,0,$2,$3,now(),now() FROM reseller_profiles WHERE id=$1").bind(profile).bind(charged).bind(after).execute(&mut **tx).await?;
+        sqlx::query("UPDATE reseller_profiles SET billing_debt=$2,updated_at=now() WHERE id=$1")
             .bind(profile)
+            .bind(after)
             .execute(&mut **tx)
             .await?;
     }

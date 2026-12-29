@@ -444,7 +444,7 @@ async fn topup_checks(pool: &PgPool) {
           claim_token text,attempts int DEFAULT 0,updated_at timestamptz)",
         "CREATE TABLE shop_settings(shop_id bigint,key text,value json)",
         "CREATE TABLE reseller_profiles(shop_id bigint,customer_id bigint,is_active bool,expires_at timestamptz,billing_debt bigint,credit_limit bigint,billing_mode text,id bigserial,suspended_at timestamptz,created_at timestamptz DEFAULT now()-interval '2 months',last_billed_at timestamptz,updated_at timestamptz)",
-        "CREATE TABLE credit_months(id bigserial,profile_id bigint,cutoff timestamptz,due timestamptz,amount bigint,remaining bigint,noticed int,UNIQUE(profile_id,cutoff))",
+        "CREATE TABLE credit_months(id bigserial,profile_id bigint,cutoff timestamptz,due timestamptz,amount bigint,remaining bigint,noticed int DEFAULT -1,UNIQUE(profile_id,cutoff))",
         "CREATE TABLE reseller_billing_snapshots(shop_id bigint,profile_id bigint,period_start timestamptz,period_end timestamptz,used_bytes bigint,service_hours bigint,active_services int,amount bigint,charged bigint,debt_after bigint,created_at timestamptz,updated_at timestamptz)",
         r#"INSERT INTO shop_settings VALUES(1,'topup_bonus_rules','[{"provider":"card","percent":10}]'),(1,'rebate_topup_percent','5'),(1,'credit_monthly','true')"#,
         "INSERT INTO payments(id,shop_id,customer_id,provider,amount) SELECT i,1,22,'card',1000 FROM generate_series(200,205) i",
@@ -538,7 +538,7 @@ async fn topup_checks(pool: &PgPool) {
         12
     );
     assert_eq!(drain(pool, 0).await.unwrap().failed, 1);
-    sqlx::query("INSERT INTO reseller_profiles VALUES(1,22,true,NULL,20000,21000,'usage')")
+    sqlx::query("INSERT INTO reseller_profiles VALUES(1,22,true,NULL,20000,1000,'usage')")
         .execute(&mut *db)
         .await
         .unwrap();
@@ -591,6 +591,58 @@ async fn topup_checks(pool: &PgPool) {
         .await
         .unwrap(),
         vec![(500, 0), (800, 0)]
+    );
+    for sql in [
+        "UPDATE reseller_profiles SET billing_debt=20000,credit_limit=21000",
+        "UPDATE credit_months SET amount=3000,remaining=3000,due=now()-interval '15 days' WHERE amount=800",
+        "UPDATE credit_months SET amount=17000,remaining=17000,due=now()-interval '15 days' WHERE amount=500",
+        "INSERT INTO payments(id,shop_id,customer_id,provider,amount) VALUES(223,1,22,'card',1000)",
+    ] {
+        sqlx::query(sql).execute(&mut *db).await.unwrap();
+    }
+    assert_eq!(fulfill(pool, 1, 223).await.unwrap(), Outcome::NeedsBilling);
+    assert_eq!(balance(&mut db, 1, 22).await.unwrap(), 14850);
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM jobs WHERE kind='reseller_notice'")
+            .fetch_one(&mut *db)
+            .await
+            .unwrap(),
+        0
+    );
+    sqlx::query("UPDATE credit_months SET due=now()-interval '4 days'")
+        .execute(&mut *db)
+        .await
+        .unwrap();
+    assert!(matches!(
+        fulfill(pool, 1, 223).await.unwrap(),
+        Outcome::Credited { .. }
+    ));
+    assert_eq!(fulfill(pool, 1, 223).await.unwrap(), Outcome::Skipped);
+    assert_eq!(balance(&mut db, 1, 22).await.unwrap(), 0);
+    assert_eq!(
+        sqlx::query_as::<_, (i64, i32)>(
+            "SELECT remaining,noticed FROM credit_months ORDER BY cutoff"
+        )
+        .fetch_all(&mut *db)
+        .await
+        .unwrap(),
+        vec![(1050, 2), (3000, 2)]
+    );
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>(
+            "SELECT count(*) FROM jobs WHERE kind='reseller_notice' AND payload->>'level'='2'"
+        )
+        .fetch_one(&mut *db)
+        .await
+        .unwrap(),
+        2
+    );
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>("SELECT billing_debt FROM reseller_profiles")
+            .fetch_one(&mut *db)
+            .await
+            .unwrap(),
+        4050
     );
     assert!(reconcile(pool).await.unwrap().is_empty());
 }
