@@ -3,6 +3,7 @@
 
 pub mod access;
 pub mod alerts;
+pub mod client_app;
 pub mod display;
 pub mod fulfillment;
 pub mod keyboards;

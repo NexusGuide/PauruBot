@@ -242,12 +242,14 @@ pub async fn process(
             }
             let expiry=date(&mut tx,&response["expire"]).await?;
             let online=date(&mut tx,&response["online_at"]).await?;
+            let app=response["sub_last_user_agent"].as_str().and_then(pauru_core::client_app::client_app);
+            let fetched=if app.is_some(){date(&mut tx,&response["sub_updated_at"]).await?}else{None};
             let url=response["subscription_url"].as_str().filter(|s|!s.is_empty()).map(|s|{
                 if s.starts_with("https://") || s.starts_with("http://"){s.to_owned()}else{format!("{}/{}",panel.base.as_str().trim_end_matches('/'),s.trim_start_matches('/'))}
             });
             let meta=if response["id"].is_null(){json!({})}else{json!({"id":response["id"]})};
             let snapshot=Snapshot{used:number(&response["used_traffic"])?,status:response["status"].as_str().ok_or(Error::Invalid)?,
-                limits:Some((number(&response["data_limit"])?,expiry.as_deref())),online:online.as_deref(),url:url.as_deref(),data:&meta,client:None};
+                limits:Some((number(&response["data_limit"])?,expiry.as_deref())),online:online.as_deref(),url:url.as_deref(),data:&meta,client:app.as_deref().zip(fetched.as_deref())};
             if !panel::apply(&mut tx,shop,id,snapshot,if enable{Change::Enable}else{Change::Disable("reseller")}).await?{return Err(Error::Lost);}
             sqlx::query("INSERT INTO audit_log(shop_id,actor_type,action,entity,entity_id,after,created_at,correlation_id) VALUES($1,'system',$2,'service',$3,$4,now(),$5)")
              .bind(shop).bind(if enable{"service.enable"}else{"service.disable"}).bind(id).bind(json!({"reason":"reseller"})).bind(data["_cid"].as_str()).execute(&mut *tx).await?;
@@ -344,7 +346,7 @@ mod tests {
         let router=Router::new().route("/api/admin/token",post(||async{Json(json!({"access_token":"test"}))}))
       .route("/api/user/alice",put(move|Json(data):Json<Value>|async move{
         calls.fetch_add(1,Ordering::SeqCst);
-        Json(json!({"username":"alice","status":data["status"],"data_limit":100,"used_traffic":"32","expire":1893456000000i64,"online_at":"2025-01-01T00:00:00Z","subscription_url":"/sub/test"}))
+        Json(json!({"username":"alice","status":data["status"],"data_limit":100,"used_traffic":"32","expire":1893456000000i64,"online_at":"2025-01-01T00:00:00Z","subscription_url":"/sub/test","sub_updated_at":1700000000,"sub_last_user_agent":"Happ/3.2.1/Android/12/PrivateDevice"}))
       }).get(move || {let n=reads.load(Ordering::SeqCst);async move {
         Json(json!({"username":"alice","status":if n==1{"disabled"}else{"active"},"used_traffic":32,"data_limit":100,"expire":0}))
       }}));
@@ -395,7 +397,7 @@ mod tests {
         assert!(!process(&mut db, &mut redis, &target, 1).await.unwrap());
         assert!(process(&mut db, &mut redis, &target, 2).await.unwrap());
         assert_eq!(count.load(Ordering::SeqCst), 1);
-        assert!(sqlx::query_scalar::<_,bool>("SELECT status='disabled' AND disabled_reason='reseller' AND used_bytes=32 AND extract(epoch from expire_at)=1893456000 FROM services").fetch_one(&mut db).await.unwrap());
+        assert!(sqlx::query_scalar::<_,bool>("SELECT status='disabled' AND disabled_reason='reseller' AND used_bytes=32 AND sub_client='Happ 3.2.1' AND extract(epoch from sub_fetched_at)=1700000000 AND extract(epoch from expire_at)=1893456000 FROM services").fetch_one(&mut db).await.unwrap());
         sqlx::query("UPDATE reseller_profiles SET suspended_at=NULL")
             .execute(&mut db)
             .await
