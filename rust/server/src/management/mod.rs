@@ -101,6 +101,8 @@ enum Op {
     Claims,
     Cancellations,
     Stuck,
+    BulkGift,
+    BulkDiscount,
     SaveGift,
     SaveDiscount,
     Discounts,
@@ -559,6 +561,14 @@ pub fn routes() -> Router<App> {
             delete(handle).layer(Extension(RemoveBroadcast)),
         )
         .route(
+            "/api/admin/discounts/bulk",
+            post(handle).layer(Extension(BulkDiscount)),
+        )
+        .route(
+            "/api/admin/gift-codes/bulk",
+            post(handle).layer(Extension(BulkGift)),
+        )
+        .route(
             "/api/admin/discounts",
             post(handle).layer(Extension(SaveDiscount)),
         )
@@ -684,6 +694,8 @@ async fn handle(
             | AddCard
             | Save(_)
             | Price
+            | BulkGift
+            | BulkDiscount
             | SaveGift
             | SaveDiscount
             | Update
@@ -824,9 +836,11 @@ impl Request<'_> {
             Claims | Cancellations => "services.write",
             Stuck => "orders.read",
             Note | Reopen | Update => "tickets.reply",
-            SaveGift | RemoveGift if !permissions.contains(&"wallet.adjust") => return false,
-            SaveGift | SaveDiscount | Discounts | Gifts | DiscountUses | GiftUses
-            | RemoveDiscount | RemoveGift => "discounts.write",
+            BulkGift | SaveGift | RemoveGift if !permissions.contains(&"wallet.adjust") => {
+                return false;
+            }
+            BulkGift | BulkDiscount | SaveGift | SaveDiscount | Discounts | Gifts
+            | DiscountUses | GiftUses | RemoveDiscount | RemoveGift => "discounts.write",
             _ => "broadcast.send",
         };
         permissions.contains(&key)
@@ -868,7 +882,7 @@ impl Request<'_> {
             SaveButtons | DeleteButtons => growth::buttons(&mut ctx, self).await,
             Save(Forced) if locked => Err(Failure::Forbidden),
             Save(k) | Remove(k) => records::change(&mut ctx, self, k).await,
-            SaveGift | SaveDiscount => codes::save(&mut ctx, self).await,
+            BulkGift | BulkDiscount | SaveGift | SaveDiscount => codes::save(&mut ctx, self).await,
             Channels | Domains | Claims | Cancellations | Stuck => {
                 reports::read(&mut ctx, self).await
             }

@@ -167,7 +167,7 @@ def exercise(c):
     }
     expected.add(("GET", "search"))
     passed = set()
-    assert len(expected) >= 115
+    assert len(expected) >= 117
 
     def call(method, path, body=None, status=200):
         r = c.request(method, "/api/admin/" + path, json=body)
@@ -191,6 +191,8 @@ def exercise(c):
         return call("GET", path)
 
     call("POST", "categories", {"title": "no"}, 403)
+    for path in ("discounts/bulk", "gift-codes/bulk"):
+        call("POST", path, {"count": 2, "amount": 1, "value": 10}, 403)
     c.headers["x-csrf-token"] = "test"
     call("DELETE", "categories/1", status=404)
     results = get("search?q=demo")["items"]
@@ -267,6 +269,27 @@ def exercise(c):
     assert out["plan_ids"] == [1] and out["customer_telegram_id"] == 101 and "customer_id" not in out
     gift = create("gift-codes", code="HELLO", amount=1000, expires_at="2032-01-02T03:04:05Z")
     assert put(f"gift-codes/{gift}", code="HELLO", amount=3000)["amount"] == 3000
+    for path, fields in (("discounts/bulk", {"value": 15}), ("gift-codes/bulk", {"amount": 1})):
+        for invalid in ({"count": 1}, {"count": 101}, {"prefix": "!"}, {"prefix": "a" * 13}, {"max_uses": 0}):
+            call("POST", path, {"count": 2, **fields, **invalid}, 422)
+        gift_batch = path.startswith("gift")
+        options = (
+            {"new_customers_only": True, "max_uses": None}
+            if gift_batch
+            else {"plan_ids": [1, 1], "customer_telegram_id": 101}
+        )
+        result = call("POST", path, {"count": 100, "prefix": "test_", "used_count": 99, **fields, **options})
+        assert len(set(result["codes"])) == 100
+        assert result["codes"] == [row["code"] for row in result["items"]]
+        for row in result["items"]:
+            assert re.fullmatch("TEST_[A-HJ-NP-Z2-9]{8}", row["code"])
+            assert row["used_count"] == 0 and "shop_id" not in row
+            if gift_batch:
+                assert row["max_uses"] is None and row["new_customers_only"]
+            else:
+                assert row["plan_ids"] == [1] and row["max_uses"] == 1 and row["customer_telegram_id"] is None
+    call("POST", "discounts/bulk", {"count": 2, "value": 101}, 422)
+    call("POST", "discounts/bulk", {"count": 2, "value": 1, "plan_ids": [1234]}, 422)
     assert get("broadcast-button-sets") == []
     buttons = {
         "name": "Test",
@@ -536,6 +559,13 @@ def probe(env, cache, key, token):
                 )
 
             login(2)
+            for path in ("discounts/bulk", "gift-codes/bulk"):
+                denied = c.post(
+                    "/api/admin/" + path,
+                    headers={"x-csrf-token": "test"},
+                    json={"count": 2, "amount": 1, "value": 10},
+                )
+                assert denied.status_code == 403
             assert c.get("/api/admin/discounts").status_code == 403
             assert c.get("/api/admin/foxima/settings").status_code == 403
             assert c.get("/api/admin/partner-bots").status_code == 403
@@ -630,6 +660,14 @@ async def main():
                 == 200
             )
             assert await conn.scalar(text("select sum(amount) from ledger_entries")) == 0
+            assert (
+                await conn.scalar(
+                    text(
+                        "select count(*) from audit_log where action in ('discount.bulk_create','gift.bulk_create') and shop_id=1"
+                    )
+                )
+                == 2
+            )
             assert await conn.scalar(text("select count(*) from plans where shop_id=1 and is_active")) == 1
             assert await conn.scalar(text("select options->'allowed_group_ids' from panels where id=2")) == [
                 "a"

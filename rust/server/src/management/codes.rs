@@ -90,7 +90,34 @@ async fn plans(
     Ok(())
 }
 pub(super) async fn save(ctx: &mut Context<'_>, r: Request<'_>) -> Result<Value> {
-    let gift = r.op == SaveGift;
+    let gift = matches!(r.op, SaveGift | BulkGift);
+    let mut body = r.body.clone();
+    let batch = if matches!(r.op, BulkGift | BulkDiscount) {
+        let count = body["count"]
+            .as_u64()
+            .filter(|n| (2..=100).contains(n))
+            .ok_or_else(|| invalid("count"))?;
+        let prefix = match body.get("prefix") {
+            None => String::new(),
+            Some(Value::String(s))
+                if s.len() <= 12
+                    && s.bytes()
+                        .all(|c| c.is_ascii_alphanumeric() || b"_-".contains(&c)) =>
+            {
+                s.to_ascii_uppercase()
+            }
+            _ => return Err(invalid("prefix")),
+        };
+        // Private assignment is supported only by single-code creation.
+        body["customer_telegram_id"] = Value::Null;
+        if body.get("max_uses").is_none() {
+            body["max_uses"] = json!(1)
+        }
+        body["code"] = json!("");
+        Some((count as usize, prefix))
+    } else {
+        None
+    };
     let (table, entity, extra) = if gift {
         ("gift_codes", "gift", "amount,new_customers_only")
     } else {
@@ -100,12 +127,13 @@ pub(super) async fn save(ctx: &mut Context<'_>, r: Request<'_>) -> Result<Value>
             "kind,value,max_discount,min_amount,per_customer_limit,plan_ids,account_plan_ids,first_purchase_only,sticky,starts_at,customer_id",
         )
     };
-    let common: Common = serde_json::from_value(r.body.clone()).map_err(|_| invalid("code"))?;
+    let common: Common = serde_json::from_value(body.clone()).map_err(|_| invalid("code"))?;
     let code = &common.code;
-    if !(if gift { 4 } else { 2 }..=32).contains(&code.len())
-        || !code
-            .bytes()
-            .all(|c| c.is_ascii_alphanumeric() || b"_-".contains(&c))
+    if batch.is_none()
+        && (!(if gift { 4 } else { 2 }..=32).contains(&code.len())
+            || !code
+                .bytes()
+                .all(|c| c.is_ascii_alphanumeric() || b"_-".contains(&c)))
     {
         return Err(invalid("code"));
     }
@@ -120,6 +148,11 @@ pub(super) async fn save(ctx: &mut Context<'_>, r: Request<'_>) -> Result<Value>
         return Err(invalid("max_uses"));
     }
     date(ctx, "expires_at", common.expires_at.as_deref()).await?;
+    // Serialize case-insensitive checks between native writers in this shop.
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))")
+        .bind(format!("codes:{table}:{}", ctx.shop))
+        .execute(&mut *ctx.db)
+        .await?;
     let mut prior = None;
     if let Some(id) = r.id {
         let sql =
@@ -136,25 +169,25 @@ pub(super) async fn save(ctx: &mut Context<'_>, r: Request<'_>) -> Result<Value>
     let exists = format!(
         "SELECT EXISTS(SELECT FROM {table} WHERE shop_id=$1 AND lower(code)=lower($2) AND id IS DISTINCT FROM $3)"
     );
-    if sqlx::query_scalar::<_, bool>(&exists)
-        .bind(ctx.shop)
-        .bind(code)
-        .bind(r.id)
-        .fetch_one(&mut *ctx.db)
-        .await?
+    if batch.is_none()
+        && sqlx::query_scalar::<_, bool>(&exists)
+            .bind(ctx.shop)
+            .bind(code)
+            .bind(r.id)
+            .fetch_one(&mut *ctx.db)
+            .await?
     {
         return Err(Failure::Conflict("code_exists"));
     }
     let mut telegram = None;
     let mut values = if gift {
-        let g: Gift = serde_json::from_value(r.body.clone()).map_err(|_| invalid("amount"))?;
-        if !(1000..=10_000_000_000).contains(&g.amount) {
+        let g: Gift = serde_json::from_value(body.clone()).map_err(|_| invalid("amount"))?;
+        if !(if batch.is_some() { 1 } else { 1000 }..=10_000_000_000).contains(&g.amount) {
             return Err(invalid("amount"));
         }
         json!(g)
     } else {
-        let mut d: Discount =
-            serde_json::from_value(r.body.clone()).map_err(|_| invalid("value"))?;
+        let mut d: Discount = serde_json::from_value(body.clone()).map_err(|_| invalid("value"))?;
         if !(1..=10_000_000_000).contains(&d.value)
             || d.max_discount.is_some_and(|n| n < 1)
             || d.min_amount < 0
@@ -201,6 +234,9 @@ pub(super) async fn save(ctx: &mut Context<'_>, r: Request<'_>) -> Result<Value>
         .unwrap()
         .extend(json!(&common).as_object().unwrap().clone());
     let cols = format!("code,max_uses,expires_at,note,is_active,{extra}");
+    if let Some((count, prefix)) = batch {
+        return bulk(ctx, table, entity, &cols, values, count, prefix).await;
+    }
     let src = format!("jsonb_populate_record(NULL::{table},$2::jsonb)");
     let sql = if r.id.is_some() {
         format!(
@@ -253,6 +289,9 @@ pub(super) async fn save(ctx: &mut Context<'_>, r: Request<'_>) -> Result<Value>
         Some(row.clone()),
     )
     .await?;
+    Ok(project(&row, &cols, gift, telegram))
+}
+fn project(row: &Value, cols: &str, gift: bool, telegram: Option<i64>) -> Value {
     let mut out = json!({});
     for key in cols.split(',').chain(["id", "created_at", "used_count"]) {
         if key != "customer_id" {
@@ -262,5 +301,71 @@ pub(super) async fn save(ctx: &mut Context<'_>, r: Request<'_>) -> Result<Value>
     if !gift {
         out["customer_telegram_id"] = json!(telegram)
     }
-    Ok(out)
+    out
+}
+
+const ALPHABET: &[u8; 32] = b"ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+
+async fn bulk(
+    ctx: &mut Context<'_>,
+    table: &str,
+    entity: &str,
+    cols: &str,
+    values: Value,
+    count: usize,
+    prefix: String,
+) -> Result<Value> {
+    let mut rows = Vec::with_capacity(count);
+    let mut seen = std::collections::HashSet::new();
+    let mut random = vec![0u8; count * 8];
+    getrandom::getrandom(&mut random).map_err(|_| Failure::Unavailable)?;
+    for bytes in random.chunks_exact(8) {
+        let mut code = prefix.clone();
+        code.extend(bytes.iter().map(|b| ALPHABET[usize::from(b & 31)] as char));
+        if !seen.insert(code.clone()) {
+            return Err(Failure::Conflict("code_exists"));
+        }
+        let mut row = values.clone();
+        row["code"] = json!(code);
+        rows.push(row);
+    }
+    // Only static table and column lists from save() are interpolated. The transaction
+    // rolls back every insert on collision, including differently cased legacy codes.
+    let sql=format!("INSERT INTO {table} AS t(shop_id,created_at,used_count,{cols})
+      SELECT $1,now(),0,{cols} FROM jsonb_populate_recordset(NULL::{table},$2::jsonb) candidate
+      WHERE NOT EXISTS(SELECT 1 FROM {table} old WHERE old.shop_id=$1 AND lower(old.code)=lower(candidate.code))
+      ON CONFLICT DO NOTHING RETURNING to_jsonb(t)");
+    let mut saved: Vec<Value> = sqlx::query_scalar(&sql)
+        .bind(ctx.shop)
+        .bind(json!(rows))
+        .fetch_all(&mut *ctx.db)
+        .await?;
+    if saved.len() != count {
+        return Err(Failure::Conflict("code_exists"));
+    }
+    let gift = entity == "gift";
+    let mut items = Vec::with_capacity(count);
+    let mut codes = Vec::with_capacity(count);
+    for row in &mut saved {
+        timestamps::row(row);
+        codes.push(row["code"].clone());
+        items.push(project(row, cols, gift, None));
+    }
+    let mut summary = json!({"count":count,"prefix":prefix});
+    for field in if gift {
+        &["amount"][..]
+    } else {
+        &["kind", "value"][..]
+    } {
+        summary[*field] = values[*field].clone()
+    }
+    ctx.audit(
+        &format!("{entity}.bulk_create"),
+        entity,
+        None,
+        None,
+        Some(summary),
+    )
+    .await?;
+    Ok(json!({"items":items,"codes":codes}))
 }
