@@ -3,6 +3,7 @@
 mod actions;
 pub(crate) mod analytics;
 mod announcements;
+mod billing;
 mod bots;
 mod campaigns;
 mod codes;
@@ -86,6 +87,14 @@ enum Op {
     BotCsv,
     MyLogs,
     MyCsv,
+    Billing,
+    BillingCsv,
+    OwnBilling,
+    OwnBillingCsv,
+    ResellerDirectory,
+    Hub,
+    OwnHub,
+    SubResellers,
     CustomerDetail,
     CreateCustomer,
     BulkCustomers,
@@ -204,6 +213,35 @@ pub struct Request<'a> {
 }
 pub fn routes() -> Router<App> {
     let router = Router::new()
+        .route(
+            "/api/admin/resellers",
+            get(handle).layer(Extension(ResellerDirectory)),
+        )
+        .route(
+            "/api/admin/resellers/{profile_id}/hub",
+            get(handle).layer(Extension(Hub)),
+        )
+        .route("/api/admin/my/hub", get(handle).layer(Extension(OwnHub)))
+        .route(
+            "/api/admin/sub-resellers",
+            get(handle).layer(Extension(SubResellers)),
+        )
+        .route(
+            "/api/admin/resellers/{profile_id}/billing",
+            get(handle).layer(Extension(Billing)),
+        )
+        .route(
+            "/api/admin/resellers/{profile_id}/billing.csv",
+            get(handle).layer(Extension(BillingCsv)),
+        )
+        .route(
+            "/api/admin/my/billing",
+            get(handle).layer(Extension(OwnBilling)),
+        )
+        .route(
+            "/api/admin/my/billing.csv",
+            get(handle).layer(Extension(OwnBillingCsv)),
+        )
         .route(
             "/api/admin/partner-bots/network/leaderboard",
             get(handle).layer(Extension(Leaderboard)),
@@ -1076,7 +1114,16 @@ impl Request<'_> {
     pub fn for_reseller(mut self, id: i64) -> Result<Self> {
         if !matches!(
             self.op,
-            Sales | SalesCsv | TopCustomers | Funnel | MyLogs | MyCsv
+            Sales
+                | SalesCsv
+                | TopCustomers
+                | Funnel
+                | MyLogs
+                | MyCsv
+                | OwnBilling
+                | OwnBillingCsv
+                | OwnHub
+                | SubResellers
         ) {
             return Err(Failure::Forbidden);
         }
@@ -1084,7 +1131,10 @@ impl Request<'_> {
         Ok(self)
     }
     pub fn csv(self) -> bool {
-        matches!(self.op, SalesCsv | BotCsv | MyCsv)
+        matches!(
+            self.op,
+            SalesCsv | BotCsv | MyCsv | BillingCsv | OwnBillingCsv
+        )
     }
     fn number(self, key: &'static str, default: i64) -> Result<i64> {
         self.query.get(key).map_or(Ok(default), |v| {
@@ -1092,7 +1142,9 @@ impl Request<'_> {
         })
     }
     pub fn download(self, body: Value) -> Response {
-        if self.op == SalesCsv {
+        if matches!(self.op, BillingCsv | OwnBillingCsv) {
+            billing::download(body)
+        } else if self.op == SalesCsv {
             analytics::download(body)
         } else {
             bots::download(body, self.op == MyCsv)
@@ -1138,6 +1190,14 @@ impl Request<'_> {
                 | BotCsv
                 | MyLogs
                 | MyCsv
+                | ResellerDirectory
+                | Billing
+                | BillingCsv
+                | OwnBilling
+                | OwnBillingCsv
+                | Hub
+                | OwnHub
+                | SubResellers
                 | CustomerDetail
                 | Inventory
                 | ListStock
@@ -1184,7 +1244,11 @@ impl Request<'_> {
             RemoveCustomer | BulkCustomers | BanCustomer => "customers.ban",
             AdjustWallet => "wallet.adjust",
             Delivered | RetryOrder => "services.write",
-            CustomerBots | BotLogs | BotCsv => "resellers.manage",
+            CustomerBots | BotLogs | BotCsv | Billing | BillingCsv | Hub | ResellerDirectory => {
+                "resellers.manage"
+            }
+            OwnBilling | OwnBillingCsv | OwnHub => "dashboard.view",
+            SubResellers => "resellers.sub",
             MyLogs | MyCsv => "resellers.bot",
             CustomerDetail => "customers.read",
             Inventory => "catalog.read",
@@ -1242,6 +1306,8 @@ impl Request<'_> {
             | RejectPay | ApprovePay | PartnerReply | ManualPay | Quota | ResetFeatures
             | PartnerClose | SaveFeatures | SaveDefaults | UpdatePreset | Binding | EditPartner
             | DeletePreset => partners::execute(&mut ctx, self).await,
+            ResellerDirectory | Billing | BillingCsv | OwnBilling | OwnBillingCsv | Hub
+            | OwnHub | SubResellers => billing::execute(&mut ctx, self).await,
             CustomerBots | BotLogs | BotCsv | MyLogs | MyCsv => bots::execute(&mut ctx, self).await,
             CustomerDetail => {
                 detail::detail(

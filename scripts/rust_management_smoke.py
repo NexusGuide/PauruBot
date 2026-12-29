@@ -194,10 +194,33 @@ async def seed(db):
     await db.flush()
     db.add(
         m.ResellerProfile(
-            shop_id=1, customer_id=3, permissions=["reports.read", "services.write", "resellers.bot"]
+            shop_id=1,
+            customer_id=3,
+            permissions=[
+                "reports.read",
+                "services.write",
+                "resellers.bot",
+                "dashboard.view",
+                "resellers.sub",
+            ],
         )
     )
     await db.flush()
+    start = datetime(2025, 1, 1, 12, 0, 0, 123000, tzinfo=UTC)
+    db.add_all(
+        m.ResellerBillingSnapshot(
+            shop_id=1,
+            profile_id=1,
+            period_start=start,
+            period_end=start + timedelta(hours=i),
+            used_bytes=i * 10_000_000_000,
+            service_hours=i,
+            amount=i,
+            charged=i,
+            debt_after=0,
+        )
+        for i in range(1, 503)
+    )
     db.add(m.ResellerProfile(shop_id=1, customer_id=4, parent_id=1))
     db.add(m.Staff(shop_id=1, role="reseller", reseller_profile_id=1))
     db.add(
@@ -886,6 +909,31 @@ def exercise(c, login):
     }
     call("GET", "customer-bots/2/logs", status=404)
     call("GET", "my-bot/logs", status=403)
+    call("GET", "my/billing", status=404)
+    call("GET", "resellers/999999/billing", status=404)
+    reports["resellers"] = get("resellers")
+    reports["staff_hub"] = get("resellers/1/hub")
+    call("GET", "my/hub", status=404)
+    login(3)
+    call("GET", "resellers", status=403)
+    call("GET", "resellers/1/hub", status=403)
+    reports["own_hub"] = get("my/hub")
+    reports["subs"] = get("sub-resellers")
+    assert len(reports["subs"]["items"]) == 1
+    login(1)
+    reports["billing"] = get("resellers/1/billing")
+    assert len(reports["billing"]["items"]) == 100
+    for endpoint in ("resellers/1/billing.csv", "my/billing.csv"):
+        if endpoint.startswith("my"):
+            login(3)
+            call("GET", "resellers/1/billing", status=403)
+            assert get("my/billing?profile_id=2") == reports["billing"]
+        export = c.get("/api/admin/" + endpoint)
+        assert export.status_code == 200 and len(export.content.splitlines()) == 501
+        assert export.headers["content-disposition"] == 'attachment; filename="reseller-1-billing.csv"'
+        assert reports.setdefault("billing_csv", export.content) == export.content
+        passed.add(("GET", endpoint.replace("/1/", "/{}/")))
+    login(1)
     for endpoint in ("customer-bots/3/logs.csv", "my-bot/logs.csv"):
         if endpoint.startswith("my"):
             login(3)
@@ -1028,8 +1076,18 @@ async def main():
 
             async with AsyncSession(conn) as session:
                 staff = SimpleNamespace(shop_id=1, scoped=False, is_acting=False)
-                from paurubot.api.routes.admin import growth, manual_sales, system, tools
+                from paurubot.api.routes.admin import growth, manual_sales, people, system, tools
 
+                profile = await session.get(m.ResellerProfile, 1)
+                assert reports["resellers"] == await people.resellers(staff, session)
+                assert reports["staff_hub"] == await people._hub_view(session, profile, staff=True)
+                assert reports["own_hub"] == await people._hub_view(session, profile, staff=False)
+                reseller = SimpleNamespace(
+                    shop_id=1, scoped=True, staff=SimpleNamespace(reseller_profile_id=1)
+                )
+                assert reports["subs"] == await people.sub_resellers(reseller, session)
+                assert reports["billing"] == await people._billing_view(session, profile)
+                assert reports["billing_csv"] == (await people._billing_csv(session, profile)).body
                 assert reports["sales"] == await system.sales_report(staff, session)
                 assert reports["top-customers"] == await system.top_customers_report(staff, session, limit=20)
                 assert reports["funnel"] == await system.funnel_report(staff, session)
