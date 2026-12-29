@@ -159,6 +159,7 @@ async fn exercise(pool: PgPool) {
     assert!(reconcile(&pool).await.unwrap().is_empty());
     wallet_checks(&pool).await;
     topup_checks(&pool).await;
+    panel_checks(&pool).await;
     sqlx::query("UPDATE ledger_accounts SET balance=9 WHERE id=2")
         .execute(&pool)
         .await
@@ -697,4 +698,53 @@ async fn topup_checks(pool: &PgPool) {
         2
     );
     assert!(reconcile(pool).await.unwrap().is_empty());
+}
+
+async fn panel_checks(pool: &PgPool) {
+    use pauru_server::panel::{Change, Snapshot, apply};
+    let mut tx = pool.begin().await.unwrap();
+    for sql in [
+        "ALTER TABLE services ADD used_bytes bigint DEFAULT 0, ADD data_limit bigint DEFAULT 100, ADD expire_at timestamptz, ADD online_at timestamptz, ADD subscription_url text, ADD panel_data json DEFAULT '{\"old\":1}', ADD alerts_sent json DEFAULT '{}', ADD sub_client text, ADD sub_fetched_at timestamptz, ADD pause_state json DEFAULT '{\"until\":42}', ADD synced_at timestamptz, ADD updated_at timestamptz",
+        "INSERT INTO shop_settings VALUES(1,'usage_coefficient','\"1.5\"')",
+        "UPDATE services SET status='on_hold' WHERE id=1",
+        "UPDATE services SET status='deleted' WHERE id=2",
+    ] {
+        sqlx::query(sql).execute(&mut *tx).await.unwrap();
+    }
+    let data = serde_json::json!({"new":2});
+    let snapshot = || Snapshot {
+        used: 80,
+        status: "active",
+        limits: None,
+        online: None,
+        url: None,
+        data: &data,
+        client: Some(("Hiddify", "2025-01-01T00:00:00Z")),
+    };
+    assert!(
+        !apply(&mut tx, 2, 1, snapshot(), Change::Sync)
+            .await
+            .unwrap()
+    );
+    assert!(
+        !apply(&mut tx, 1, 2, snapshot(), Change::Enable)
+            .await
+            .unwrap()
+    );
+    assert!(
+        apply(&mut tx, 1, 1, snapshot(), Change::Disable("reseller"))
+            .await
+            .unwrap()
+    );
+    assert!(sqlx::query_scalar::<_,bool>("SELECT used_bytes=120 AND status='disabled' AND disabled_reason='reseller' AND pause_state IS NULL AND (alerts_sent->>'_waiting_connection')::bool AND panel_data::jsonb='{\"old\":1,\"new\":2}'::jsonb FROM services WHERE id=1").fetch_one(&mut *tx).await.unwrap());
+    apply(&mut tx, 1, 1, snapshot(), Change::Enable)
+        .await
+        .unwrap();
+    assert!(sqlx::query_scalar::<_,bool>("SELECT status='limited' AND data_limit=100 AND disabled_reason IS NULL FROM services WHERE id=1").fetch_one(&mut *tx).await.unwrap());
+    let mut update = snapshot();
+    update.limits = Some((0, Some("2020-01-01T00:00:00Z")));
+    update.client = Some(("Hiddify", "2025-01-01T00:09:59Z"));
+    apply(&mut tx, 1, 1, update, Change::Sync).await.unwrap();
+    assert!(sqlx::query_scalar::<_,bool>("SELECT status='expired' AND sub_fetched_at='2025-01-01T00:00:00Z' FROM services WHERE id=1").fetch_one(&mut *tx).await.unwrap());
+    tx.rollback().await.unwrap();
 }
