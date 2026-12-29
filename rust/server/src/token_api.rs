@@ -19,7 +19,7 @@ pub enum Driver {
 }
 pub struct Panel {
     client: Client,
-    base: Url,
+    pub(crate) base: Url,
     driver: Driver,
     login: String,
     password: Zeroizing<String>,

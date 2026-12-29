@@ -222,3 +222,19 @@ active leases and zero collectible balances remain with the existing worker. Deb
 Conflicts roll back and leave the job available for investigation or retry.
 The command neither verifies payments externally nor delivers Telegram messages.
 No production worker is switched automatically.
+
+### Reseller service changes
+
+The Rust library entry point `bulk::process` accepts one queued job ID, a
+PostgreSQL connection, a multiplexed Redis connection and an approved panel
+transport paired with its panel ID. It handles reseller enable/disable only.
+It uses the Python service lock key, a 60-second lease and a 45-second work
+deadline. The database row locks cover the panel call. A stale instruction is
+completed without sending a mutation. A busy service or mismatched panel
+leaves the job queued. The caller must reconcile ambiguous remote errors
+before retrying. This is not registered as a production queue consumer yet.
+
+The ignored `bulk::tests::reseller_worker` test needs PAURU_TEST_DATABASE_URL
+(pointing to a disposable local database ending in _test) and
+PAURU_TEST_REDIS_URL (a local Redis test database). It uses temporary tables,
+an expiring service key and an ephemeral HTTP listener on loopback.
