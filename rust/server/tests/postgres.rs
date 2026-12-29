@@ -494,6 +494,15 @@ async fn topup_checks(pool: &PgPool) {
     sqlx::query("INSERT INTO jobs(shop_id,queue,kind,payload,status,attempts,run_at)
         SELECT 1,'payments','fulfill',json_build_object('payment_id',id,'_cid','test-worker'),'queued',0,now()
         FROM payments WHERE id<>205 ORDER BY id").execute(&mut *db).await.unwrap();
+    for sql in [
+        "UPDATE jobs SET status='running', claim_token='abandoned', lease_until=now()-interval '1 minute', attempts=1,last_error='expired' WHERE payload->>'payment_id'='210'",
+        "INSERT INTO payments(id,shop_id,customer_id,provider,amount) VALUES(222,1,22,'card',1000)",
+        "INSERT INTO jobs(shop_id,queue,kind,payload,status,attempts,run_at,lease_until,claim_token)
+         SELECT shop,'payments','fulfill',json_build_object('payment_id',pid),state,0,now()+delay,now()+interval '1 hour','protected'
+         FROM (VALUES(1,'222','running',interval '0'),(2,'222','queued',interval '0'),
+         (1,'222','queued',interval '1 hour'),(1,'999999999999999999999999','queued',interval '0'),
+         (1,'invalid','queued',interval '0')) AS cases(shop,pid,state,delay)"
+    ] {sqlx::query(sql).execute(&mut *db).await.unwrap();}
     let mut group = JoinSet::new();
     for _ in 0..4 {
         let pool = pool.clone();
@@ -506,7 +515,17 @@ async fn topup_checks(pool: &PgPool) {
     total += drain(pool, 0).await.unwrap().credited;
     assert_eq!(total, 12);
     assert_eq!(balance(&mut db, 1, 22).await.unwrap(), 1150 * 13);
-    assert_eq!(sqlx::query_scalar::<_,i64>("SELECT count(*) FROM jobs WHERE queue='payments' AND kind='fulfill' AND status='done' AND attempts=1").fetch_one(&mut *db).await.unwrap(),12);
+    assert_eq!(sqlx::query_scalar::<_,i64>("SELECT count(*) FROM jobs WHERE queue='payments' AND kind='fulfill' AND status='done' AND attempts=1").fetch_one(&mut *db).await.unwrap(),11);
+    assert_eq!(sqlx::query_scalar::<_,i64>("SELECT count(*) FROM jobs WHERE status='done' AND attempts=2 AND payload->>'payment_id'='210' AND claim_token IS NULL AND lease_until IS NULL AND last_error IS NULL AND finished_at IS NOT NULL").fetch_one(&mut *db).await.unwrap(),1);
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>(
+            "SELECT count(*) FROM jobs WHERE claim_token='protected' AND attempts=0"
+        )
+        .fetch_one(&mut *db)
+        .await
+        .unwrap(),
+        5
+    );
     assert_eq!(
         sqlx::query_scalar::<_, i64>(
             "SELECT count(*) FROM jobs WHERE queue='notify' AND payload->>'_cid'='test-worker'"
