@@ -210,6 +210,7 @@ fn payment_review(
 fn _pauru(m: &Bound<'_, PyModule>) -> PyResult<()> {
     operations::register(m)?;
     fulfillment::register(m)?;
+    keyboards::register(m)?;
     m.add_function(wrap_pyfunction!(partner_floor, m)?)?;
     m.add_function(wrap_pyfunction!(partner_starter, m)?)?;
     m.add_function(wrap_pyfunction!(partner_percent, m)?)?;
@@ -491,4 +492,5 @@ fn partner_pause(trials: i64, paid: i64, min: i64, max: i64) -> bool {
 }
 
 mod fulfillment;
+mod keyboards;
 mod operations;

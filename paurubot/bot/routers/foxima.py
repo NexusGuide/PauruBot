@@ -6,7 +6,6 @@ from collections.abc import Awaitable, Callable
 from typing import Any
 
 from aiogram import BaseMiddleware, F, Router
-from aiogram.filters.callback_data import CallbackData
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
 from aiogram.types import CallbackQuery, Message, TelegramObject
@@ -14,6 +13,7 @@ from aiogram.utils.keyboard import InlineKeyboardBuilder
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from paurubot.bot.callbacks import BotCallback
 from paurubot.db.models import Customer, Panel, Service
 from paurubot.foxima import security as fx_sec
 from paurubot.foxima import services_ext as fx_svc
@@ -27,7 +27,7 @@ from paurubot.payments.providers.foxima_gateways import extract_tx_hash
 router = Router(name="foxima")
 
 
-class FoximaCb(CallbackData, prefix="fx"):
+class FoximaCb(BotCallback, prefix="fx"):
     action: str
     id: int = 0
 

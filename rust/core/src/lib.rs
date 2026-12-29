@@ -5,6 +5,7 @@ pub mod access;
 pub mod alerts;
 pub mod display;
 pub mod fulfillment;
+pub mod keyboards;
 pub mod ledger;
 pub mod menu;
 pub mod messages;

@@ -6,13 +6,13 @@ from typing import Any
 
 from aiogram import F, Router
 from aiogram.filters import Command
-from aiogram.filters.callback_data import CallbackData
 from aiogram.fsm.context import FSMContext
 from aiogram.types import CallbackQuery, InlineKeyboardMarkup, Message
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from paurubot.bot.callbacks import BotCallback
 from paurubot.bot.utils import Btn, show
 from paurubot.core import growth
 from paurubot.core.formatting import esc, jdate, money
@@ -24,7 +24,7 @@ router = Router(name="growth")
 DICE_ANIMATION = 3.5  # seconds Telegram's dice and slot machine take to settle
 
 
-class Fun(CallbackData, prefix="g"):
+class Fun(BotCallback, prefix="g"):
     action: str
     id: int = 0
 

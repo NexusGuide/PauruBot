@@ -163,3 +163,9 @@ Run `PYTHONPATH=. python scripts/rust_operations.py` after building the extensio
 The development extension handles creation and renewal state changes on detached order records. Python still commits transactions and calls providers. Record updates keep the latest 20 history entries. The attempt time and event time use a single clock reading in the Rust path. An unanswered create request remains in the attempted state and does not authorize a refund.
 
 Run `PYTHONPATH=. python scripts/rust_fulfillment.py` against the matching extension to compare state transitions, refusal paths, repeated reconciliation, access rules, payment amounts, prices, trial limits and delivery decisions. The test uses a fixed clock and synthetic records. Live gateways and Telegram are outside its scope.
+
+## Telegram keyboards on dev
+
+With the matching extension and `PAURU_RUST_CORE=1`, Rust assembles the button rows for the customer keyboards, including service lists, checkout, wallet, tickets and the layout editor. Python resolves localized dynamic labels, materializes aiogram objects and keeps handler authorization, model validation and Telegram delivery. The 16 callback families share a colon-delimited codec for their existing integer and string fields. Extend the codec and parity cases before introducing nullable or custom field types.
+
+After building and copying the extension as in `scripts/check_rust.sh`, run `PYTHONPATH=. python scripts/rust_keyboards.py` for offline parity. It compares serialized keyboards in Persian and English, the service grid bounds, and valid and invalid callback payloads. Run `PYTHONPATH=. python scripts/bench_keyboards.py` with the release extension for local timings. Leave the environment flag unset during benchmarking to keep unrelated helpers identical. The benchmark alternates the two paths and prints median time per call over seven rounds. It excludes transport, Telegram, database calls and concurrent users.

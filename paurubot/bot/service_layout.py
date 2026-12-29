@@ -7,8 +7,10 @@ from aiogram.utils.keyboard import InlineKeyboardBuilder
 
 from paurubot import kv
 from paurubot.bot.callbacks import Svc
+from paurubot.bot.keyboards import _markup
 from paurubot.db.models import Customer
 from paurubot.i18n import Texts
+from paurubot.native import core as native
 
 DEFAULTS = {"name": 1, "panel": 0, "volume": 0, "prefix": 0, "columns": 1, "rows": 8}
 MAXIMUM = {"rows": 20, "columns": 8}
@@ -26,6 +28,13 @@ async def layout(
 
 
 def controls(t: Texts, prefs: dict[str, int], active: bool) -> InlineKeyboardMarkup:
+    if native is not None:
+        return _markup(
+            t,
+            native.kb_controls(
+                [(field, t(f"layout_{field}"), v) for field, v in prefs.items()] if active else []
+            ),
+        )
     kb = InlineKeyboardBuilder()
     if active:
         for field, v in prefs.items():
@@ -48,5 +57,8 @@ def controls(t: Texts, prefs: dict[str, int], active: bool) -> InlineKeyboardMar
 
 def page_shape(prefs: dict[str, int]) -> tuple[int, int]:
     """Prioritize the selected row count and leave room for navigation."""
+    if native is not None:
+        rows, columns = native.kb_page_shape(prefs["rows"], prefs["columns"])
+        return rows, columns
     rows = max(1, min(20, prefs["rows"]))
     return rows, max(1, min(8, prefs["columns"], 90 // rows))
