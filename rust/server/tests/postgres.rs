@@ -443,9 +443,12 @@ async fn topup_checks(pool: &PgPool) {
           purpose text DEFAULT 'topup',order_id bigint,status text DEFAULT 'paid',fulfilled_at timestamptz,lease_until timestamptz,
           claim_token text,attempts int DEFAULT 0,updated_at timestamptz)",
         "CREATE TABLE shop_settings(shop_id bigint,key text,value json)",
-        "CREATE TABLE reseller_profiles(shop_id bigint,customer_id bigint,is_active bool,expires_at timestamptz,billing_debt bigint,credit_limit bigint,billing_mode text,id bigserial,suspended_at timestamptz,created_at timestamptz DEFAULT now()-interval '2 months',last_billed_at timestamptz,updated_at timestamptz)",
+        "CREATE TABLE reseller_profiles(shop_id bigint,customer_id bigint,is_active bool,expires_at timestamptz,billing_debt bigint,credit_limit bigint,billing_mode text,id bigserial,suspended_at timestamptz,suspend_reason text,created_at timestamptz DEFAULT now()-interval '2 months',last_billed_at timestamptz)",
+        "CREATE TABLE services(id bigint,shop_id bigint,customer_id bigint,status text,disabled_reason text)",
+        "CREATE TABLE audit_log(shop_id bigint,actor_type text,action text,entity text,entity_id bigint,after json,created_at timestamptz,correlation_id text)",
+        "INSERT INTO services VALUES(1,1,22,'active',NULL),(2,1,22,'limited',NULL),(3,1,22,'on_hold',NULL),(4,1,22,'disabled','manual'),(5,2,22,'active',NULL),(6,1,23,'active',NULL)",
         "CREATE TABLE credit_months(id bigserial,profile_id bigint,cutoff timestamptz,due timestamptz,amount bigint,remaining bigint,noticed int DEFAULT -1,UNIQUE(profile_id,cutoff))",
-        "CREATE TABLE reseller_billing_snapshots(shop_id bigint,profile_id bigint,period_start timestamptz,period_end timestamptz,used_bytes bigint,service_hours bigint,active_services int,amount bigint,charged bigint,debt_after bigint,created_at timestamptz,updated_at timestamptz)",
+        "CREATE TABLE reseller_billing_snapshots(shop_id bigint,profile_id bigint,period_start timestamptz,period_end timestamptz,used_bytes bigint,service_hours bigint,active_services int,amount bigint,charged bigint,debt_after bigint,created_at timestamptz)",
         r#"INSERT INTO shop_settings VALUES(1,'topup_bonus_rules','[{"provider":"card","percent":10}]'),(1,'rebate_topup_percent','5'),(1,'credit_monthly','true')"#,
         "INSERT INTO payments(id,shop_id,customer_id,provider,amount) SELECT i,1,22,'card',1000 FROM generate_series(200,205) i",
         "UPDATE payments SET order_id=7 WHERE id=201",
@@ -542,7 +545,17 @@ async fn topup_checks(pool: &PgPool) {
         .execute(&mut *db)
         .await
         .unwrap();
-    assert_eq!(fulfill(pool, 1, 205).await.unwrap(), Outcome::NeedsBilling);
+    assert!(matches!(
+        fulfill(pool, 1, 204).await,
+        Err(Error::ReplayConflict)
+    ));
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM audit_log")
+            .fetch_one(&mut *db)
+            .await
+            .unwrap(),
+        0
+    );
     sqlx::query(
         "INSERT INTO jobs(shop_id,queue,kind,payload,status,attempts,run_at)
         VALUES(1,'payments','fulfill',json_build_object('payment_id',205),'queued',0,now())",
@@ -550,11 +563,6 @@ async fn topup_checks(pool: &PgPool) {
     .execute(&mut *db)
     .await
     .unwrap();
-    // Both 204 (rolled back on notification conflict) and 205 belong to customer 22.
-    let batch = drain(pool, 0).await.unwrap();
-    assert_eq!((batch.deferred, batch.failed, batch.credited), (2, 0, 0));
-    assert_eq!(sqlx::query_scalar::<_,i64>("SELECT count(*) FROM payments WHERE id IN (204,205) AND fulfilled_at IS NULL AND attempts=0").fetch_one(&mut *db).await.unwrap(),2);
-    assert_eq!(balance(&mut db, 1, 22).await.unwrap(), 1150 * 13);
     sqlx::query("UPDATE reseller_profiles SET billing_debt=1200")
         .execute(&mut *db)
         .await
@@ -600,15 +608,6 @@ async fn topup_checks(pool: &PgPool) {
     ] {
         sqlx::query(sql).execute(&mut *db).await.unwrap();
     }
-    assert_eq!(fulfill(pool, 1, 223).await.unwrap(), Outcome::NeedsBilling);
-    assert_eq!(balance(&mut db, 1, 22).await.unwrap(), 14850);
-    assert_eq!(
-        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM jobs WHERE kind='reseller_notice'")
-            .fetch_one(&mut *db)
-            .await
-            .unwrap(),
-        0
-    );
     sqlx::query("UPDATE credit_months SET due=now()-interval '4 days'")
         .execute(&mut *db)
         .await
@@ -643,6 +642,59 @@ async fn topup_checks(pool: &PgPool) {
             .await
             .unwrap(),
         4050
+    );
+    for sql in [
+        "UPDATE credit_months SET due=now()-interval '15 days'",
+        "INSERT INTO payments(id,shop_id,customer_id,provider,amount) VALUES(224,1,22,'card',1000),(225,1,22,'card',3000),(226,1,22,'card',1000)",
+    ] {
+        sqlx::query(sql).execute(&mut *db).await.unwrap();
+    }
+    assert!(matches!(
+        fulfill(pool, 1, 224).await.unwrap(),
+        Outcome::Credited { .. }
+    ));
+    assert_eq!(
+        sqlx::query_scalar::<_, String>("SELECT suspend_reason FROM reseller_profiles")
+            .fetch_one(&mut *db)
+            .await
+            .unwrap(),
+        "debt"
+    );
+    assert_eq!(sqlx::query_scalar::<_,String>("SELECT payload->>'service_id' FROM jobs WHERE queue='bulk' AND payload->>'action'='disable' ORDER BY 1").fetch_all(&mut *db).await.unwrap(),vec!["1","2","3"]);
+    sqlx::query(
+        "UPDATE services SET status='disabled',disabled_reason='reseller' WHERE id IN (1,2,3,5,6)",
+    )
+    .execute(&mut *db)
+    .await
+    .unwrap();
+    assert!(matches!(
+        fulfill(pool, 1, 225).await.unwrap(),
+        Outcome::Credited { .. }
+    ));
+    assert_eq!(sqlx::query_scalar::<_,String>("SELECT payload->>'service_id' FROM jobs WHERE queue='bulk' AND payload->>'action'='enable' ORDER BY 1").fetch_all(&mut *db).await.unwrap(),vec!["1","2","3"]);
+    sqlx::query(
+        "UPDATE reseller_profiles SET suspended_at=now(),suspend_reason='manual',billing_debt=100",
+    )
+    .execute(&mut *db)
+    .await
+    .unwrap();
+    assert!(matches!(
+        fulfill(pool, 1, 226).await.unwrap(),
+        Outcome::Credited { .. }
+    ));
+    assert_eq!(
+        sqlx::query_scalar::<_, String>("SELECT suspend_reason FROM reseller_profiles")
+            .fetch_one(&mut *db)
+            .await
+            .unwrap(),
+        "manual"
+    );
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM audit_log")
+            .fetch_one(&mut *db)
+            .await
+            .unwrap(),
+        2
     );
     assert!(reconcile(pool).await.unwrap().is_empty());
 }

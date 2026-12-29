@@ -88,7 +88,7 @@ async fn apply(
     .fetch_one(&mut **tx)
     .await?;
     let profile = sqlx::query(
-        "SELECT id,billing_debt,credit_limit,suspended_at IS NOT NULL AS suspended, floor(extract(epoch from coalesce(last_billed_at,created_at)))::bigint AS start_epoch, is_active AND (expires_at IS NULL OR expires_at>now()) AS active,
+        "SELECT id,billing_debt,credit_limit,floor(extract(epoch from coalesce(last_billed_at,created_at)))::bigint AS start_epoch, is_active AND (expires_at IS NULL OR expires_at>now()) AS active,
         billing_debt>0 AND credit_limit>0 AND billing_mode IN ('usage','hourly') AS has_debt
         FROM reseller_profiles WHERE shop_id=$1 AND customer_id=$2 FOR UPDATE",
     )
@@ -99,9 +99,6 @@ async fn apply(
     let mut settlement = None;
     let reseller = if let Some(row) = profile {
         if config["credit_monthly"] == true && row.try_get::<bool, _>("has_debt")? {
-            if row.try_get::<bool, _>("suspended")? {
-                return Ok(Outcome::NeedsBilling);
-            }
             settlement = Some((
                 row.try_get::<i64, _>("id")?,
                 row.try_get::<i64, _>("billing_debt")?,
@@ -159,7 +156,7 @@ async fn apply(
         }
         let charged = wallet::balance(tx, shop, customer).await?.clamp(0, debt);
         let after = debt - charged;
-        if charged == 0 || after > limit {
+        if charged == 0 {
             // Caller must roll back the provisional credit before handing off.
             return Ok(Outcome::NeedsBilling);
         }
@@ -238,15 +235,19 @@ async fn apply(
                     .await?;
             }
         }
-        // Suspension also changes panel services. Hand the entire transaction back.
-        if level == 4 || (level > 0 && after > outstanding) {
-            return Ok(Outcome::NeedsBilling);
-        }
-        sqlx::query("INSERT INTO reseller_billing_snapshots(shop_id,profile_id,period_start,period_end,used_bytes,service_hours,active_services,amount,charged,debt_after,created_at,updated_at)
-          SELECT shop_id,id,coalesce(last_billed_at,created_at),now(),0,0,0,0,$2,$3,now(),now() FROM reseller_profiles WHERE id=$1").bind(profile).bind(charged).bind(after).execute(&mut **tx).await?;
-        sqlx::query("UPDATE reseller_profiles SET billing_debt=$2,updated_at=now() WHERE id=$1")
+        let over = after > limit || level == 4 || (level > 0 && after > outstanding);
+        sqlx::query("INSERT INTO reseller_billing_snapshots(shop_id,profile_id,period_start,period_end,used_bytes,service_hours,active_services,amount,charged,debt_after,created_at)
+          SELECT shop_id,id,coalesce(last_billed_at,created_at),now(),0,0,0,0,$2,$3,now() FROM reseller_profiles WHERE id=$1").bind(profile).bind(charged).bind(after).execute(&mut **tx).await?;
+        sqlx::query("UPDATE reseller_profiles SET billing_debt=$2 WHERE id=$1")
             .bind(profile)
             .bind(after)
+            .execute(&mut **tx)
+            .await?;
+        sqlx::query(include_str!("debt_transition.sql"))
+            .bind(profile)
+            .bind(over)
+            .bind(cid)
+            .bind(id)
             .execute(&mut **tx)
             .await?;
     }
