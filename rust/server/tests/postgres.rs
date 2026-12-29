@@ -489,10 +489,50 @@ async fn topup_checks(pool: &PgPool) {
             .await
             .unwrap()
     );
+    use pauru_server::topup::drain;
+    sqlx::query("INSERT INTO payments(id,shop_id,customer_id,provider,amount) SELECT i,1,22,'card',1000 FROM generate_series(210,221) i").execute(&mut *db).await.unwrap();
+    sqlx::query("INSERT INTO jobs(shop_id,queue,kind,payload,status,attempts,run_at)
+        SELECT 1,'payments','fulfill',json_build_object('payment_id',id,'_cid','test-worker'),'queued',0,now()
+        FROM payments WHERE id<>205 ORDER BY id").execute(&mut *db).await.unwrap();
+    let mut group = JoinSet::new();
+    for _ in 0..4 {
+        let pool = pool.clone();
+        group.spawn(async move { drain(&pool, 0).await.unwrap().credited });
+    }
+    let mut total = 0;
+    while let Some(n) = group.join_next().await {
+        total += n.unwrap()
+    }
+    total += drain(pool, 0).await.unwrap().credited;
+    assert_eq!(total, 12);
+    assert_eq!(balance(&mut db, 1, 22).await.unwrap(), 1150 * 13);
+    assert_eq!(sqlx::query_scalar::<_,i64>("SELECT count(*) FROM jobs WHERE queue='payments' AND kind='fulfill' AND status='done' AND attempts=1").fetch_one(&mut *db).await.unwrap(),12);
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>(
+            "SELECT count(*) FROM jobs WHERE queue='notify' AND payload->>'_cid'='test-worker'"
+        )
+        .fetch_one(&mut *db)
+        .await
+        .unwrap(),
+        12
+    );
+    assert_eq!(drain(pool, 0).await.unwrap().failed, 1);
     sqlx::query("INSERT INTO reseller_profiles VALUES(1,22,true,NULL,100,1000,'usage')")
         .execute(&mut *db)
         .await
         .unwrap();
     assert_eq!(fulfill(pool, 1, 205).await.unwrap(), Outcome::NeedsBilling);
+    sqlx::query(
+        "INSERT INTO jobs(shop_id,queue,kind,payload,status,attempts,run_at)
+        VALUES(1,'payments','fulfill',json_build_object('payment_id',205),'queued',0,now())",
+    )
+    .execute(&mut *db)
+    .await
+    .unwrap();
+    // Both 204 (rolled back on notification conflict) and 205 belong to customer 22.
+    let batch = drain(pool, 0).await.unwrap();
+    assert_eq!((batch.deferred, batch.failed, batch.credited), (2, 0, 0));
+    assert_eq!(sqlx::query_scalar::<_,i64>("SELECT count(*) FROM payments WHERE id IN (204,205) AND fulfilled_at IS NULL AND attempts=0").fetch_one(&mut *db).await.unwrap(),2);
+    assert_eq!(balance(&mut db, 1, 22).await.unwrap(), 1150 * 13);
     assert!(reconcile(pool).await.unwrap().is_empty());
 }

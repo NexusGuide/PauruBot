@@ -52,6 +52,17 @@ pub async fn fulfill(pool: &PgPool, shop: i64, id: i64) -> Result<Outcome, Error
     sqlx::query("SET TRANSACTION READ WRITE")
         .execute(&mut *tx)
         .await?;
+    let result = apply(&mut tx, shop, id, None).await?;
+    tx.commit().await?;
+    Ok(result)
+}
+
+async fn apply(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    shop: i64,
+    id: i64,
+    cid: Option<&str>,
+) -> Result<Outcome, Error> {
     let Some((customer, provider, amount)) = sqlx::query_as::<_, (i64, String, i64)>(
         "SELECT customer_id,provider,amount FROM payments
          WHERE id=$1 AND shop_id=$2 AND purpose='topup' AND order_id IS NULL AND status='paid'
@@ -60,7 +71,7 @@ pub async fn fulfill(pool: &PgPool, shop: i64, id: i64) -> Result<Outcome, Error
     )
     .bind(id)
     .bind(shop)
-    .fetch_optional(&mut *tx)
+    .fetch_optional(&mut **tx)
     .await?
     else {
         return Ok(Outcome::Skipped);
@@ -70,7 +81,7 @@ pub async fn fulfill(pool: &PgPool, shop: i64, id: i64) -> Result<Outcome, Error
         WHERE shop_id=$1 AND key IN ('credit_monthly','topup_bonus_rules','rebate_topup_percent')",
     )
     .bind(shop)
-    .fetch_one(&mut *tx)
+    .fetch_one(&mut **tx)
     .await?;
     let profile = sqlx::query(
         "SELECT is_active AND (expires_at IS NULL OR expires_at>now()) AS active,
@@ -79,7 +90,7 @@ pub async fn fulfill(pool: &PgPool, shop: i64, id: i64) -> Result<Outcome, Error
     )
     .bind(shop)
     .bind(customer)
-    .fetch_optional(&mut *tx)
+    .fetch_optional(&mut **tx)
     .await?;
     let reseller = if let Some(row) = profile {
         if config["credit_monthly"] == true && row.try_get::<bool, _>("has_debt")? {
@@ -99,7 +110,7 @@ pub async fn fulfill(pool: &PgPool, shop: i64, id: i64) -> Result<Outcome, Error
     let cashback = i64::try_from(i128::from(amount) * i128::from(rate) / 100)
         .map_err(|_| Error::InvalidAmount)?;
     wallet::apply(
-        &mut tx,
+        tx,
         shop,
         customer,
         amount,
@@ -115,7 +126,7 @@ pub async fn fulfill(pool: &PgPool, shop: i64, id: i64) -> Result<Outcome, Error
     ] {
         if value > 0 {
             wallet::apply(
-                &mut tx,
+                tx,
                 shop,
                 customer,
                 value,
@@ -139,19 +150,76 @@ pub async fn fulfill(pool: &PgPool, shop: i64, id: i64) -> Result<Outcome, Error
         maximum: 8,
         delay_seconds: 0.,
     };
-    if queue::enqueue(&mut tx, job, None).await?.is_none() {
+    if queue::enqueue(tx, job, cid).await?.is_none() {
         return Err(Error::ReplayConflict);
     }
     let result=sqlx::query("UPDATE payments SET fulfilled_at=now(),updated_at=now(),claim_token=NULL,
         lease_until=NULL,attempts=attempts+1 WHERE id=$1 AND shop_id=$2 AND status='paid' AND fulfilled_at IS NULL")
-        .bind(id).bind(shop).execute(&mut *tx).await?;
+        .bind(id).bind(shop).execute(&mut **tx).await?;
     if result.rows_affected() != 1 {
         return Err(Error::ReplayConflict);
     }
-    tx.commit().await?;
+
     Ok(Outcome::Credited {
         amount,
         bonus,
         cashback,
     })
+}
+
+/// Drain a bounded page of the shared payments queue. The row locks are the
+/// lease: a crash releases them and rolls back both the credit and completion.
+/// A cursor lets other payments progress past rows needing metered settlement.
+#[derive(Default, Debug)]
+pub struct Batch {
+    pub credited: usize,
+    pub deferred: usize,
+    pub failed: usize,
+    pub next: i64,
+}
+pub async fn drain(pool: &PgPool, after: i64) -> Result<Batch, Error> {
+    let mut batch = Batch {
+        next: after,
+        ..Batch::default()
+    };
+    for _ in 0..10 {
+        let mut tx = pool.begin().await?;
+        sqlx::query("SET TRANSACTION READ WRITE")
+            .execute(&mut *tx)
+            .await?;
+        let next=sqlx::query_as::<_,(i64,i64,i64,Option<String>)>(
+ "SELECT j.id,p.shop_id,p.id,j.payload->>'_cid' FROM jobs j JOIN payments p
+ ON p.id=CASE WHEN pg_input_is_valid(j.payload->>'payment_id','bigint') THEN (j.payload->>'payment_id')::bigint END
+ AND p.shop_id=j.shop_id
+ WHERE j.id>$1 AND j.queue='payments' AND j.kind='fulfill'
+ AND j.run_at<=now() AND (j.status='queued' OR (j.status='running' AND j.lease_until<now()))
+ AND p.status='paid' AND p.purpose='topup' AND p.order_id IS NULL AND p.fulfilled_at IS NULL
+ AND (p.lease_until IS NULL OR p.lease_until<now())
+ ORDER BY j.id LIMIT 1 FOR UPDATE OF j,p SKIP LOCKED")
+ .bind(batch.next).fetch_optional(&mut *tx).await?;
+        let Some((job, shop, payment, cid)) = next else {
+            batch.next = 0;
+            tx.rollback().await?;
+            break;
+        };
+        batch.next = job;
+        match apply(&mut tx, shop, payment, cid.as_deref()).await {
+            Ok(Outcome::Credited { .. }) => {
+                sqlx::query("UPDATE jobs SET status='done',attempts=attempts+1,finished_at=now(),updated_at=now(),claim_token=NULL,lease_until=NULL,last_error=NULL WHERE id=$1")
+ .bind(job).execute(&mut *tx).await?;
+                tx.commit().await?;
+                batch.credited += 1;
+            }
+            Ok(Outcome::NeedsBilling | Outcome::Skipped) => {
+                tx.rollback().await?;
+                batch.deferred += 1;
+            }
+            Err(Error::Database(e)) => return Err(Error::Database(e)),
+            Err(_) => {
+                tx.rollback().await?;
+                batch.failed += 1;
+            }
+        }
+    }
+    Ok(batch)
 }

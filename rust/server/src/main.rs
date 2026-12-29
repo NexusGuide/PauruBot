@@ -110,7 +110,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     let reconcile = match env::args().nth(1).as_deref() {
         Some("reconcile") => true,
-        Some("fulfill-topup")
+        Some("fulfill-topup" | "topup-worker" | "topup-once")
             if matches!(
                 env::var("ENVIRONMENT").as_deref(),
                 Ok("test" | "development")
@@ -121,7 +121,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         None | Some("api") => false,
         _ => {
             return Err(
-                "expected api, reconcile, fulfill-topup (development only) or --version".into(),
+                "expected api, reconcile, topup-worker, topup-once, fulfill-topup (development only) or --version".into(),
             );
         }
     };
@@ -151,6 +151,34 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         })
         .connect_lazy(&url)
         .map_err(|_| "invalid DATABASE_URL")?;
+    if let Some(cmd @ ("topup-worker" | "topup-once")) = env::args().nth(1).as_deref() {
+        let mut cursor = 0;
+        loop {
+            let batch = pauru_server::topup::drain(&db, cursor)
+                .await
+                .map_err(|_| "topup queue transaction failed")?;
+            cursor = batch.next;
+            if batch.credited + batch.deferred + batch.failed > 0 || cmd == "topup-once" {
+                println!(
+                    "credited={} deferred={} failed={}",
+                    batch.credited, batch.deferred, batch.failed
+                );
+            }
+            if cmd == "topup-once" {
+                return if batch.failed > 0 {
+                    Err("topup processing failed".into())
+                } else {
+                    Ok(())
+                };
+            }
+            if cursor == 0 {
+                tokio::select! {
+                    _=tokio::signal::ctrl_c()=>return Ok(()),
+                    _=tokio::time::sleep(Duration::from_secs(2))=>{}
+                }
+            }
+        }
+    }
     if env::args().nth(1).as_deref() == Some("fulfill-topup") {
         let args: Vec<_> = env::args().skip(2).collect();
         let [shop, payment] = args.as_slice() else {

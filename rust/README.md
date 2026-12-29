@@ -209,3 +209,16 @@ Management writes include creating customers, deleting customers without busines
 The customer file combines shop-scoped service and account data, two order histories, payments, tickets, wallet entries and trial state. Rejected receipt counts require payments.review.
 
 Child bot activity is available to staff with resellers.manage. The reseller feed requires an active reseller profile with resellers.bot and selects its child shop from the authenticated profile. The database omits job payloads, actor IDs and audit snapshots for the reseller feed. Each feed samples at most 150 recent rows per source before search and category filtering. Its CSV export contains the same visible columns without the metadata.
+
+### Wallet queue in development
+
+With ENVIRONMENT=test or development and a disposable PostgreSQL 16 DATABASE_URL,
+run `pauru-server topup-once` for one page (up to ten jobs), or
+`pauru-server topup-worker` for continuous polling with a two-second pause
+after each sweep. Only provider-confirmed paid wallet top-ups from
+payments/fulfill are eligible. Row locks protect the ledger entries, rewards,
+notification enqueue and job completion in a single transaction. Order payments,
+active leases and monthly debt settlement remain with the existing worker.
+Conflicts roll back and leave the job available for investigation or retry.
+The command neither verifies payments externally nor delivers Telegram messages.
+No production worker is switched automatically.
