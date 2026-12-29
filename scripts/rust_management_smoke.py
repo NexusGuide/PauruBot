@@ -106,7 +106,9 @@ async def seed(db):
 
     db.add_all(
         [
-            m.ShopSetting(shop_id=1, key="rialit_api_key", value={"enc": "secret_fixture"}),
+            m.ShopSetting(
+                shop_id=1, key="rialit_api_key", value={"enc": secretbox.encrypt("payment", "secret_fixture")}
+            ),
             m.ShopSetting(shop_id=1, key="ticket_body_max", value=5100),
             m.ShopSetting(shop_id=1, key="account_keyboard_layout", value=[["back", "back", "invalid"]]),
             fx.CardSmsDeposit(shop_id=1, fingerprint="test"),
@@ -858,6 +860,9 @@ def exercise(c):
     reports["manual"] = get(manual)
     assert get(manual + "?offset=100")["items"] == []
     assert get(manual + "?search=%25")["total"] == 0
+    reports["customers"] = {cid: get(f"customers/{cid}") for cid in (1, 3, 4)}
+    assert reports["customers"][3]["balance"] == 11900
+    call("GET", "customers/2", status=404)
     assert expected <= passed, expected - passed
     print(f"{len(expected)} native admin operations exercised successfully")
     return (
@@ -909,6 +914,7 @@ def probe(env, cache, key, token):
                 4
             ]
             login(2)
+            assert c.get("/api/admin/customers/1").json()["indicators"] is None
             assert c.get("/api/admin/reports/sales").status_code == 403
             for path in ("plans", "account-plans"):
                 assert (
@@ -1011,6 +1017,13 @@ async def main():
                 assert reports["csv"] == (await system.sales_csv(staff, session)).body
                 print("Sales, CSV, top customers, funnel and rankings match Python")
                 owner = SimpleNamespace(shop_id=1, can=lambda permission: True)
+                from paurubot.api.routes.admin import customers
+
+                owner.scoped = False
+                for cid, result in reports["customers"].items():
+                    expected = await customers.customer_detail(cid, owner, session)
+                    assert result == expected, (cid, [k for k in expected if result.get(k) != expected[k]])
+                print("Customer files and wallet history match Python")
                 assert lotteries == await growth.list_lotteries(owner, session)
                 assert ranking == await growth.lottery_standings(lid, owner, session, offset=0, limit=50)
                 print("Lottery list, awards and standings match Python")

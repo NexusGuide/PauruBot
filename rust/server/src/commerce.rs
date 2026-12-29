@@ -160,6 +160,47 @@ impl Report<'_> {
         Ok(timestamps::normalize(json!({"items":items,"total":total})))
     }
 }
+pub(super) async fn customer_orders(
+    db: &mut PgConnection,
+    shop: i64,
+    id: i64,
+    accounts: bool,
+) -> Result<Value, Failure> {
+    let filters = Filters {
+        limit: Some(50),
+        offset: None,
+        sort: None,
+        id: None,
+        customer_id: Some(id),
+        status: None,
+        provider: None,
+        group: accounts.then(|| "accounts".to_owned()),
+    };
+    let mut page = Report::Orders(&filters).fetch(db, shop, None).await?;
+    for item in page["items"].as_array_mut().ok_or(Failure::Unavailable)? {
+        if let Some(fields) = item.as_object_mut() {
+            fields.retain(|key, _| {
+                matches!(
+                    key.as_str(),
+                    "id" | "kind"
+                        | "status"
+                        | "service_id"
+                        | "amount"
+                        | "created_at"
+                        | "completed_at"
+                        | "error"
+                        | "plan"
+                        | "account_id"
+                        | "account_username"
+                        | "service_username"
+                        | "panel"
+                        | "details"
+                )
+            });
+        }
+    }
+    Ok(page)
+}
 fn positive(v: &Value) -> Option<i64> {
     v.as_i64()
         .or_else(|| v.as_str()?.trim().parse().ok())

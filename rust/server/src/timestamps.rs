@@ -9,6 +9,7 @@ pub(crate) fn row(record: &mut Value) {
         "target",
         "paid_at",
         "sold_at",
+        "suspended_at",
         "completed_at",
         "fulfilled_at",
         "reviewed_at",

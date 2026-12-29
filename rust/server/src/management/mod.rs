@@ -6,6 +6,7 @@ mod announcements;
 mod campaigns;
 mod codes;
 mod desk;
+mod detail;
 mod foxima;
 mod growth;
 mod lotteries;
@@ -79,6 +80,7 @@ enum Op {
     SendGift,
     ResetTrial,
     PlanPrices,
+    CustomerDetail,
     CreateCustomer,
     BulkCustomers,
     BanCustomer,
@@ -386,6 +388,10 @@ pub fn routes() -> Router<App> {
         .route(
             "/api/admin/referrals/leaderboard",
             get(handle).layer(Extension(ReferralRank)),
+        )
+        .route(
+            "/api/admin/customers/{customer_id}",
+            get(handle).layer(Extension(CustomerDetail)),
         )
         .route(
             "/api/admin/broadcasts",
@@ -1091,6 +1097,7 @@ impl Request<'_> {
                 | Funnel
                 | TopCustomers
                 | ReferralRank
+                | CustomerDetail
                 | Inventory
                 | ListStock
                 | Lotteries
@@ -1136,6 +1143,7 @@ impl Request<'_> {
             RemoveCustomer | BulkCustomers | BanCustomer => "customers.ban",
             AdjustWallet => "wallet.adjust",
             Delivered | RetryOrder => "services.write",
+            CustomerDetail => "customers.read",
             Inventory => "catalog.read",
             StockMapping | NationalSwitch if !permissions.contains(&"panels.write") => {
                 return false;
@@ -1191,6 +1199,14 @@ impl Request<'_> {
             | RejectPay | ApprovePay | PartnerReply | ManualPay | Quota | ResetFeatures
             | PartnerClose | SaveFeatures | SaveDefaults | UpdatePreset | Binding | EditPartner
             | DeletePreset => partners::execute(&mut ctx, self).await,
+            CustomerDetail => {
+                detail::detail(
+                    &mut ctx,
+                    self.id.ok_or(Failure::NotFound)?,
+                    grants.contains(&"payments.review"),
+                )
+                .await
+            }
             CreateCustomer | BulkCustomers | BanCustomer | AdjustWallet | RemoveCustomer
             | RetryOrder | Delivered => {
                 actions::execute(&mut ctx, self, grants.contains(&"customers.write")).await
