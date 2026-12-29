@@ -1,0 +1,456 @@
+//! Development Mini App routes. Use the same signed Telegram identity for every gate.
+mod preferences;
+use crate::App;
+use axum::{
+    Extension, Json, Router,
+    body::Bytes,
+    extract::{DefaultBodyLimit, Query, State},
+    http::{HeaderMap, StatusCode},
+    response::{IntoResponse, Response},
+    routing::{get, post},
+};
+use pauru_server::webapp::{
+    self, BotKeys, Identity, Signed,
+    customer::{self, Account, Admission},
+};
+use redis::aio::MultiplexedConnection;
+use serde_json::{Value, json};
+use sqlx::{Postgres, Transaction};
+use std::{
+    collections::HashMap,
+    env,
+    time::{Duration, SystemTime, UNIX_EPOCH},
+};
+use zeroize::Zeroizing;
+
+#[derive(Clone, Copy, PartialEq)]
+enum Op {
+    Join,
+    Check,
+    Gate,
+    Terms,
+    Phone,
+    Marketing,
+    Alerts,
+    Locale,
+    History,
+    Groups,
+}
+pub fn routes() -> Router<App> {
+    if !matches!(
+        env::var("ENVIRONMENT").as_deref(),
+        Ok("test" | "development")
+    ) || env::var("PAURU_RUST_WEBAPP").as_deref() != Ok("1")
+    {
+        return Router::new();
+    }
+    Router::new()
+        .route(
+            "/api/webapp/services/groups",
+            get(handle).layer(Extension(Op::Groups)),
+        )
+        .route(
+            "/api/webapp/me/marketing",
+            post(handle).layer(Extension(Op::Marketing)),
+        )
+        .route(
+            "/api/webapp/me/alerts",
+            post(handle).layer(Extension(Op::Alerts)),
+        )
+        .route(
+            "/api/webapp/me/locale",
+            post(handle).layer(Extension(Op::Locale)),
+        )
+        .route(
+            "/api/webapp/wallet/history",
+            get(handle).layer(Extension(Op::History)),
+        )
+        .route("/api/webapp/join", get(handle).layer(Extension(Op::Join)))
+        .route(
+            "/api/webapp/join/check",
+            post(handle).layer(Extension(Op::Check)),
+        )
+        .route("/api/webapp/gate", get(handle).layer(Extension(Op::Gate)))
+        .route(
+            "/api/webapp/gate/terms",
+            post(handle).layer(Extension(Op::Terms)),
+        )
+        .route(
+            "/api/webapp/gate/phone",
+            post(handle).layer(Extension(Op::Phone)),
+        )
+        .layer(DefaultBodyLimit::max(16384))
+}
+#[derive(Debug)]
+struct Fail(u16, &'static str);
+const DOWN: Fail = Fail(503, "unavailable");
+const BAD: Fail = Fail(422, "invalid_body");
+type Result<T> = std::result::Result<T, Fail>;
+impl From<sqlx::Error> for Fail {
+    fn from(_: sqlx::Error) -> Self {
+        DOWN
+    }
+}
+impl From<redis::RedisError> for Fail {
+    fn from(_: redis::RedisError) -> Self {
+        DOWN
+    }
+}
+async fn handle(
+    State(app): State<App>,
+    Extension(op): Extension<Op>,
+    headers: HeaderMap,
+    Query(q): Query<HashMap<String, String>>,
+    body: Bytes,
+) -> Response {
+    let result = run(&app, op, &headers, &q, body).await;
+    let mut response = match result {
+        Ok(value) => Json(value).into_response(),
+        Err(Fail(code, detail)) => (
+            StatusCode::from_u16(code).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR),
+            Json(json!({"detail":detail})),
+        )
+            .into_response(),
+    };
+    response.headers_mut().insert(
+        "cache-control",
+        axum::http::HeaderValue::from_static("no-store"),
+    );
+    response
+}
+
+async fn run(
+    app: &App,
+    op: Op,
+    headers: &HeaderMap,
+    query: &HashMap<String, String>,
+    body: Bytes,
+) -> Result<Value> {
+    use webapp::Failure;
+    let purchase = query.get("purpose").is_some_and(|s| s == "purchase");
+    let main = Zeroizing::new(env::var("BOT_TOKEN").unwrap_or_default());
+    let master = Zeroizing::new(env::var("MASTER_KEY").unwrap_or_default());
+    let keys = BotKeys {
+        main: &main,
+        master: &master,
+        max_age: env::var("WEBAPP_AUTH_MAX_AGE")
+            .unwrap_or_else(|_| "7200".into())
+            .parse()
+            .map_err(|_| DOWN)?,
+    };
+    let raw = headers
+        .get("x-telegram-init-data")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or_default();
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_err(|_| DOWN)?
+        .as_secs_f64();
+    let mut redis = app.cache.get_multiplexed_async_connection().await?;
+    let mut tx = app.db.begin().await?;
+    sqlx::query("SET TRANSACTION READ WRITE")
+        .execute(&mut *tx)
+        .await?;
+    let who = webapp::identify(
+        &mut tx,
+        &mut redis,
+        keys,
+        raw,
+        std::net::Ipv4Addr::LOCALHOST.into(),
+        now,
+    )
+    .await
+    .map_err(|e| match e {
+        Failure::Invalid => Fail(401, "invalid_init_data"),
+        Failure::Limited => Fail(429, "rate_limited"),
+        Failure::NotConfigured => Fail(503, "not_set_up"),
+        Failure::Unavailable => DOWN,
+    })?;
+    let owners = env::var("OWNER_TELEGRAM_IDS")
+        .unwrap_or_default()
+        .split([',', ';'])
+        .filter_map(|s| s.trim().parse().ok())
+        .collect::<Vec<i64>>();
+    let mut account = match customer::visit(&mut tx, &who, &owners).await? {
+        Admission::Banned => return Err(Fail(403, "banned")),
+        Admission::Pending => {
+            tx.commit().await?;
+            return Err(Fail(403, "admission_pending"));
+        }
+        Admission::Declined => {
+            tx.commit().await?;
+            return Err(Fail(403, "admission_declined"));
+        }
+        Admission::Maintenance => return Err(Fail(503, "maintenance")),
+        Admission::Allowed(a) => a,
+    };
+    if op == Op::Join {
+        let list = channels(&mut tx, who.shop).await?;
+        tx.commit().await?;
+        return Ok(json!({"channels":list.iter().map(public).collect::<Vec<_>>()}));
+    }
+    let missing = check(&mut tx, &mut redis, &who, &account, op == Op::Check).await?;
+    if op == Op::Check {
+        tx.commit().await?;
+        return Ok(json!({"ok":missing.is_empty(),"channels":missing}));
+    }
+    if !missing.is_empty() {
+        return Err(Fail(403, "join_required"));
+    }
+    if matches!(
+        op,
+        Op::Groups | Op::History | Op::Alerts | Op::Marketing | Op::Locale
+    ) {
+        if let Some(reason) = account.requirement(false) {
+            return Err(Fail(403, reason));
+        }
+        let result = if op == Op::Groups {
+            preferences::groups(&mut tx, who.shop, &account).await?
+        } else {
+            preferences::execute(&mut tx, who.shop, account.id, op, query, body).await?
+        };
+        tx.commit().await?;
+        return Ok(result);
+    }
+    if matches!(op, Op::Phone | Op::Terms) {
+        let data: Value = serde_json::from_slice(&body).map_err(|_| BAD)?;
+        if data.as_object().map(|o| o.len()) != Some(1) {
+            return Err(BAD);
+        }
+        if op == Op::Terms {
+            let version = data["version"]
+                .as_i64()
+                .filter(|v| (1..=i32::MAX as i64).contains(v))
+                .ok_or(BAD)?;
+            if account.requirement(false) == Some("phone_required") {
+                return Err(Fail(409, "phone_required"));
+            }
+            if account.settings["terms_required"] == true {
+                if version != account.settings["terms_version"].as_i64().unwrap_or(1) {
+                    return Err(Fail(409, "terms_changed"));
+                }
+                sqlx::query(
+                    "UPDATE customers SET terms_accepted_version=$3 WHERE shop_id=$1 AND id=$2",
+                )
+                .bind(who.shop)
+                .bind(account.id)
+                .bind(version as i32)
+                .execute(&mut *tx)
+                .await?;
+                account.accepted = Some(version as i32);
+            }
+        } else {
+            let raw = data["response"]
+                .as_str()
+                .filter(|s| (1..=2048).contains(&s.len()))
+                .ok_or(BAD)?;
+            let contact = Signed::parse(raw)
+                .ok_or(Fail(400, "invalid_contact"))?
+                .contact(&who.token, now, 600, who.user.id)
+                .map_err(|e| match e {
+                    webapp::ContactError::Invalid => Fail(400, "invalid_contact"),
+                    webapp::ContactError::WrongUser => Fail(403, "phone_not_yours"),
+                })?;
+            let codes = account.settings["phone_country_codes"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .map(|v| {
+                    v.as_str()
+                        .map(str::to_string)
+                        .unwrap_or_else(|| v.to_string())
+                })
+                .collect();
+            let phone = pauru_core::operations::phone(&contact.phone_number)
+                .filter(|p| pauru_core::operations::phone_allowed(p, codes))
+                .ok_or(Fail(422, "phone_country_not_allowed"))?;
+            sqlx::query("UPDATE customers SET phone=$3 WHERE shop_id=$1 AND id=$2")
+                .bind(who.shop)
+                .bind(account.id)
+                .bind(phone)
+                .execute(&mut *tx)
+                .await?;
+            account.phone = true;
+        }
+    }
+    let need = account.requirement(op == Op::Gate && purchase);
+    let username: Option<String> = sqlx::query_scalar("SELECT bot_username FROM shops WHERE id=$1")
+        .bind(who.shop)
+        .fetch_one(&mut *tx)
+        .await?;
+    let mut view = json!({"requirement":need,"bot_username":username});
+    if need == Some("terms_required") {
+        let locale = if account.locale == "en" { "en" } else { "fa" };
+        let override_text:Option<String>=sqlx::query_scalar("SELECT coalesce((SELECT temporary_value FROM temporary_bot_texts WHERE shop_id=$1 AND lang=$2 AND text_key='terms_text' AND expires_at>now()),(SELECT value FROM bot_texts WHERE shop_id=$1 AND locale=$2 AND key='terms_text'))").bind(who.shop).bind(locale).fetch_one(&mut *tx).await?;
+        let text = match override_text {
+            Some(s) => s,
+            None => {
+                let src = if locale == "en" {
+                    include_str!("../../../paurubot/i18n/en.json")
+                } else {
+                    include_str!("../../../paurubot/i18n/fa.json")
+                };
+                serde_json::from_str::<Value>(src).map_err(|_| DOWN)?["terms_text"]
+                    .as_str()
+                    .ok_or(DOWN)?
+                    .to_owned()
+            }
+        };
+        view["terms"] = json!({"version":account.settings["terms_version"].as_i64().unwrap_or(1),"text":plain(&text)});
+    }
+    tx.commit().await?;
+    Ok(view)
+}
+type Channel = (String, String, String);
+async fn channels(tx: &mut Transaction<'_, Postgres>, shop: i64) -> Result<Vec<Channel>> {
+    Ok(sqlx::query_as("SELECT chat_id,title,url FROM forced_channels WHERE shop_id=$1 AND is_active ORDER BY sort,id")
+        .bind(shop).fetch_all(&mut **tx).await?)
+}
+fn public(row: &Channel) -> Value {
+    json!({"title":row.1,"url":row.2})
+}
+async fn check(
+    tx: &mut Transaction<'_, Postgres>,
+    redis: &mut MultiplexedConnection,
+    who: &Identity,
+    account: &Account,
+    refresh: bool,
+) -> Result<Vec<Value>> {
+    let key = format!("mark:joined:{}:{}", who.shop, who.user.id);
+    if refresh {
+        redis::cmd("DEL")
+            .arg(&key)
+            .query_async::<i64>(redis)
+            .await?;
+    }
+    if account.exempt
+        || (!refresh
+            && redis::cmd("EXISTS")
+                .arg(&key)
+                .query_async::<bool>(redis)
+                .await?)
+    {
+        return Ok(vec![]);
+    }
+    let enabled:bool=sqlx::query_scalar("SELECT parent_id IS NULL OR coalesce(
+      (SELECT (value->>'forced_join')::boolean FROM shop_settings WHERE shop_id=s.id AND key='child_bot_features'),
+      (SELECT (value->>'forced_join')::boolean FROM shop_settings WHERE shop_id=s.parent_id AND key='child_bot_default_features'),true)
+      FROM shops s WHERE s.id=$1").bind(who.shop).fetch_one(&mut **tx).await?;
+    if !enabled {
+        return Ok(vec![]);
+    }
+    let rows = channels(tx, who.shop).await?;
+    if rows.is_empty() {
+        return Ok(vec![]);
+    }
+    let http = reqwest::Client::builder()
+        .no_proxy()
+        .redirect(reqwest::redirect::Policy::none())
+        .timeout(Duration::from_secs(5))
+        .build()
+        .map_err(|_| DOWN)?;
+    let mut missing = Vec::new();
+    for row in rows {
+        let request = http
+            .post(format!(
+                "https://api.telegram.org/bot{}/getChatMember",
+                who.token.as_str()
+            ))
+            .json(&json!({"chat_id":row.0,"user_id":who.user.id}));
+        let result = async {
+            let reply = request
+                .send()
+                .await
+                .ok()?
+                .error_for_status()
+                .ok()?
+                .json::<Value>()
+                .await
+                .ok()?;
+            if reply["ok"] != true {
+                return None;
+            }
+            let member = &reply["result"];
+            Some(pauru_core::operations::member(
+                member["status"].as_str()?,
+                member["is_member"].as_bool().unwrap_or(true),
+            ))
+        }
+        .await;
+        match result {
+            Some(false) => missing.push(public(&row)),
+            Some(true) => (),
+            None => {
+                redis::cmd("SET")
+                    .arg(format!("mark:join:{}:{}", who.shop, row.0))
+                    .arg("membership check unavailable")
+                    .arg("EX")
+                    .arg(900)
+                    .query_async::<()>(redis)
+                    .await?;
+            }
+        }
+    }
+    if missing.is_empty() {
+        redis::cmd("SET")
+            .arg(&key)
+            .arg("1")
+            .arg("EX")
+            .arg(300)
+            .query_async::<()>(redis)
+            .await?;
+    }
+    Ok(missing)
+}
+fn plain(text: &str) -> String {
+    let text = text.replace("<br>", "\n");
+    let mut rest = text.as_str();
+    let mut out = String::new();
+    while let Some(ch) = rest.chars().next() {
+        rest = &rest[ch.len_utf8()..];
+        if ch == '<'
+            && let Some(n) = rest.find('>')
+            && rest[..n].chars().count() <= 500
+        {
+            rest = &rest[n + 1..];
+            continue;
+        }
+        if ch == '&'
+            && let Some(n) = rest.as_bytes().iter().take(32).position(|b| *b == b';')
+        {
+            let entity = &rest[..n];
+            let decoded = match entity {
+                "amp" => Some('&'),
+                "lt" => Some('<'),
+                "gt" => Some('>'),
+                "quot" => Some('"'),
+                "apos" => Some('\''),
+                "nbsp" => Some('\u{a0}'),
+                _ => entity
+                    .strip_prefix('#')
+                    .and_then(|s| {
+                        if let Some(hex) = s.strip_prefix(['x', 'X']) {
+                            u32::from_str_radix(hex, 16).ok()
+                        } else {
+                            s.parse().ok()
+                        }
+                    })
+                    .and_then(char::from_u32),
+            };
+            if let Some(c) = decoded {
+                out.push(c);
+                rest = &rest[n + 1..];
+                continue;
+            }
+        }
+        out.push(ch);
+    }
+    out.trim().into()
+}
+#[test]
+fn plain_terms() {
+    assert_eq!(
+        plain(" <b>قوانین</b><br>&amp; &#x41; &#66; "),
+        "قوانین\n& A B"
+    );
+}

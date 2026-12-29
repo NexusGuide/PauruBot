@@ -60,7 +60,7 @@ pub async fn visit(
         EXISTS(SELECT FROM staff WHERE shop_id=$1 AND telegram_id=$2 AND is_active AND role<>'reseller'),
         (SELECT coalesce(jsonb_object_agg(key,value),'{}'::jsonb) FROM shop_settings
          WHERE shop_id=$1 AND key IN ('bot_enabled','admission_enabled','referral_required','require_phone',
-         'phone_when','terms_required','terms_when','terms_version','phone_country_codes'))
+         'phone_when','terms_required','terms_when','terms_version','phone_country_codes','location_show_prefix','location_prefixes'))
          FROM shops WHERE id=$1 AND (parent_id IS NULL OR status='active') FOR SHARE")
          .bind(shop).bind(user.id).fetch_one(&mut **tx).await?;
     let owner = owners.contains(&user.id);
@@ -159,6 +159,7 @@ async fn admission_and_returning_visits() {
     .execute(&mut *tx).await.unwrap();
     let mut identity = Identity {
         shop: 1,
+        token: zeroize::Zeroizing::new("test".into()),
         user: super::User {
             id: 42,
             first_name: None,

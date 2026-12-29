@@ -13,6 +13,7 @@ mod frontend;
 mod inbox;
 mod job_actions;
 mod management;
+mod mini;
 mod readiness;
 mod search;
 mod services;
@@ -277,6 +278,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     };
     let router = Router::new()
         .merge(mutations)
+        .merge(mini::routes())
         .route("/s/_/{file}", get(subscription_assets::serve))
         .merge(management::routes())
         .route("/api/admin/search", get(search::get))

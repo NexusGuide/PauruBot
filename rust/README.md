@@ -246,3 +246,19 @@ The ignored `bulk::tests::reseller_worker` test needs PAURU_TEST_DATABASE_URL
 (pointing to a disposable local database ending in _test) and
 PAURU_TEST_REDIS_URL (a local Redis test database). It uses temporary tables,
 an expiring service key and an ephemeral HTTP listener on loopback.
+
+### Mini App development routes
+
+With ENVIRONMENT=test or development and PAURU_RUST_WEBAPP=1, the local
+server enables GET join, gate, wallet/history and services/groups, and POST
+join/check, gate/phone, gate/terms, me/alerts, me/marketing and me/locale
+under /api/webapp. Use a disposable PostgreSQL database and Redis instance,
+BOT_TOKEN and MASTER_KEY. These handlers write customer and audit records.
+Configured membership checks may contact Telegram. The local rate limiter
+uses the loopback address, and plain-text terms decode only common named
+entities and numeric references. Keep this experiment off public listeners.
+
+Run scripts/rust_webapp_smoke.py with the server binary as its argument,
+DATABASE_URL pointing at a local PostgreSQL database ending in _test,
+REDIS_URL on 127.0.0.1 and PUBLIC_URL=http://127.0.0.1. The script creates
+an isolated schema, signs synthetic requests and uses no live channels.

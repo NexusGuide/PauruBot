@@ -31,7 +31,7 @@ impl Signed {
             }
         }
         let hex = fields.remove("hash")?;
-        if hex.len() != 64 || !hex.is_ascii() {
+        if hex.len() != 64 || !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
             return None;
         }
         let mut hash = [0; 32];
@@ -93,13 +93,22 @@ impl Signed {
         now: f64,
         max_age: u64,
         expected_user: i64,
-    ) -> Option<Contact> {
+    ) -> Result<Contact, ContactError> {
         if !self.valid(token, now, max_age) {
-            return None;
+            return Err(ContactError::Invalid);
         }
-        let contact: Contact = serde_json::from_str(self.fields.get("contact")?).ok()?;
-        (expected_user > 0 && contact.user_id == expected_user).then_some(contact)
+        let raw = self.fields.get("contact").ok_or(ContactError::Invalid)?;
+        let contact: Contact = serde_json::from_str(raw).map_err(|_| ContactError::Invalid)?;
+        if expected_user <= 0 || contact.user_id != expected_user {
+            return Err(ContactError::WrongUser);
+        }
+        Ok(contact)
     }
+}
+#[derive(Debug, PartialEq)]
+pub enum ContactError {
+    Invalid,
+    WrongUser,
 }
 
 #[derive(Debug, PartialEq)]
@@ -112,6 +121,7 @@ pub enum Failure {
 pub struct Identity {
     pub user: User,
     pub shop: i64,
+    pub token: zeroize::Zeroizing<String>,
 }
 pub struct BotKeys<'a> {
     pub main: &'a str,
@@ -160,7 +170,7 @@ pub async fn identify(
     let mut matched = signed
         .as_ref()
         .and_then(|s| s.user(keys.main, now, keys.max_age))
-        .map(|user| (user, None));
+        .map(|user| (user, None, Zeroizing::new(keys.main.to_owned())));
     if matched.is_none() && !raw.is_empty() {
         let failures: Option<i64> = redis::cmd("GET")
             .arg(&bad)
@@ -190,14 +200,14 @@ pub async fn identify(
                         Zeroizing::new(cipher.decrypt(&token).map_err(|_| Failure::Unavailable)?);
                     let secret = std::str::from_utf8(&bytes).map_err(|_| Failure::Unavailable)?;
                     if let Some(user) = s.user(secret, now, keys.max_age) {
-                        matched = Some((user, Some(id)));
+                        matched = Some((user, Some(id), Zeroizing::new(secret.to_owned())));
                         break;
                     }
                 }
             }
         }
     }
-    let Some((user, shop)) = matched else {
+    let Some((user, shop, token)) = matched else {
         hit(redis, &bad, 600).await?;
         return Err(Failure::Invalid);
     };
@@ -214,7 +224,7 @@ pub async fn identify(
                 .ok_or(Failure::NotConfigured)?
         }
     };
-    Ok(Identity { user, shop })
+    Ok(Identity { user, shop, token })
 }
 
 #[cfg(test)]
@@ -285,7 +295,7 @@ mod tests {
         assert!(signed.user("test", 940., 60).is_some());
         assert!(Signed::parse(&format!("{raw}&user=bad")).is_none());
         let contact=Signed::parse("auth_date=1000&contact=%7B%22user_id%22%3A123%2C%22phone_number%22%3A%22%2B12025550123%22%7D&hash=a56d2894e4cc7ea5b7d145bca9e214a1b095a096c4f04893ff345766962008bc&signature=sample").unwrap();
-        assert!(contact.contact("test", 1000., 60, 456).is_none());
+        assert!(contact.contact("test", 1000., 60, 456).is_err());
         assert_eq!(
             contact
                 .contact("test", 1000., 60, 123)
