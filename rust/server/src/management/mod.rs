@@ -17,7 +17,7 @@ mod partners;
 mod plans;
 mod records;
 mod reports;
-mod stock;
+pub(crate) mod stock;
 mod tools;
 use super::{
     App,

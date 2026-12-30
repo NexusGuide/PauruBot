@@ -4,6 +4,7 @@ mod history;
 mod inbox;
 mod preferences;
 mod reports;
+mod stock;
 mod tickets;
 use crate::App;
 use axum::{
@@ -30,6 +31,9 @@ use zeroize::Zeroizing;
 
 #[derive(Clone, Copy, PartialEq)]
 enum Op {
+    Inventory,
+    Content,
+    File,
     Usage,
     Policy,
     Targets,
@@ -67,6 +71,18 @@ pub fn routes() -> Router<App> {
         return Router::new();
     }
     Router::new()
+        .route(
+            "/api/webapp/stock",
+            get(handle).layer(Extension(Op::Inventory)),
+        )
+        .route(
+            "/api/webapp/stock/{item_id}",
+            get(handle).layer(Extension(Op::Content)),
+        )
+        .route(
+            "/api/webapp/stock/{item_id}/files/{part_id}",
+            get(handle).layer(Extension(Op::File)),
+        )
         .route(
             "/api/webapp/services/{service_id}/usage",
             get(handle).layer(Extension(Op::Usage)),
@@ -189,7 +205,7 @@ async fn handle(
 ) -> Response {
     let result = run(&app, op, &headers, &q, &path, body).await;
     let mut response = match result {
-        Ok(value) => Json(value).into_response(),
+        Ok(value) => value,
         Err(Fail(code, detail)) => (
             StatusCode::from_u16(code).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR),
             Json(json!({"detail":detail})),
@@ -210,7 +226,7 @@ async fn run(
     query: &HashMap<String, String>,
     path: &HashMap<String, i64>,
     body: Bytes,
-) -> Result<Value> {
+) -> Result<Response> {
     use webapp::Failure;
     let purchase = query.get("purpose").is_some_and(|s| s == "purchase");
     let main = Zeroizing::new(env::var("BOT_TOKEN").unwrap_or_default());
@@ -272,19 +288,24 @@ async fn run(
     if op == Op::Join {
         let list = channels(&mut tx, who.shop).await?;
         tx.commit().await?;
-        return Ok(json!({"channels":list.iter().map(public).collect::<Vec<_>>()}));
+        return Ok(
+            Json(json!({"channels":list.iter().map(public).collect::<Vec<_>>()})).into_response(),
+        );
     }
     let missing = check(&mut tx, &mut redis, &who, &account, op == Op::Check).await?;
     if op == Op::Check {
         tx.commit().await?;
-        return Ok(json!({"ok":missing.is_empty(),"channels":missing}));
+        return Ok(Json(json!({"ok":missing.is_empty(),"channels":missing})).into_response());
     }
     if !missing.is_empty() {
         return Err(Fail(403, "join_required"));
     }
     if matches!(
         op,
-        Op::Usage
+        Op::Inventory
+            | Op::Content
+            | Op::File
+            | Op::Usage
             | Op::Policy
             | Op::Targets
             | Op::Dispute
@@ -307,6 +328,19 @@ async fn run(
         }
         let id = path.get("ticket_id").copied().unwrap_or_default();
         let data = match op {
+            Op::Inventory => stock::list(&mut tx, who.shop, account.id, query).await?,
+            Op::Content | Op::File => {
+                let download = stock::deliver(
+                    &mut tx,
+                    who.shop,
+                    account.id,
+                    *path.get("item_id").ok_or(BAD)?,
+                    path.get("part_id").copied(),
+                )
+                .await?;
+                tx.commit().await?;
+                return Ok(download);
+            }
             Op::Usage => {
                 history::series(
                     &mut tx,
@@ -387,7 +421,7 @@ async fn run(
                 .query_async(&mut redis)
                 .await;
         }
-        return Ok(data);
+        return Ok(Json(data).into_response());
     }
     if matches!(
         op,
@@ -402,7 +436,7 @@ async fn run(
             preferences::execute(&mut tx, who.shop, account.id, op, query, body).await?
         };
         tx.commit().await?;
-        return Ok(result);
+        return Ok(Json(result).into_response());
     }
     if matches!(op, Op::Phone | Op::Terms) {
         let data: Value = serde_json::from_slice(&body).map_err(|_| BAD)?;
@@ -491,7 +525,7 @@ async fn run(
         view["terms"] = json!({"version":account.settings["terms_version"].as_i64().unwrap_or(1),"text":plain(&text)});
     }
     tx.commit().await?;
-    Ok(view)
+    Ok(Json(view).into_response())
 }
 type Channel = (String, String, String);
 async fn channels(tx: &mut Transaction<'_, Postgres>, shop: i64) -> Result<Vec<Channel>> {

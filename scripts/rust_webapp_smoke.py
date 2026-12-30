@@ -17,6 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 
 from paurubot.db import models as m
 from paurubot.db.base import Base
+from paurubot.security import secretbox
 from paurubot.security.tokens import sign_init_data
 
 
@@ -280,6 +281,42 @@ async def main():
                 targets = "wheel/targets?spin_id=1"
                 assert (await c.get(targets)).json() == {"ids": [1], "more": False}
                 assert (await c.get(targets + "&after=1")).json()["ids"] == []
+                cipher = secretbox._fernet(env["MASTER_KEY"].encode(), "stock")
+                bundle = "PAURU-STOCK-V1\n" + json.dumps(
+                    [{"text": "سلام"}, {"data": "AAEC", "filename": "تست.bin", "as_file": True}]
+                )
+                async with AsyncSession(conn) as session:
+                    session.add(m.Plan(shop_id=1, title="Test"))
+                    await session.flush()
+                    for num, content in enumerate([bundle, "legacy", "reserved"]):
+                        session.add(
+                            m.StockItem(
+                                shop_id=1,
+                                plan_id=1,
+                                customer_id=cid,
+                                status="sold" if num != 2 else "reserved",
+                                payload_enc=cipher.encrypt(content.encode()).decode(),
+                                digest=hashlib.sha256(content.encode()).hexdigest(),
+                                part_count=2 if num == 0 else 1,
+                            )
+                        )
+                    await session.commit()
+                await conn.commit()
+                purchased = (await c.get("stock")).json()
+                assert [v["id"] for v in purchased["items"]] == [2, 1], purchased
+                assert (await c.get("stock/3")).status_code == 404
+                assert (await c.get("stock/2")).json()["parts"][0]["text"] == "legacy"
+                item = (await c.get("stock/1")).json()
+                assert item["parts"][1]["file"] and "data" not in item["parts"][1]
+                assert (await c.get("stock/1/files/0")).content == "سلام".encode()
+                binary = await c.get("stock/1/files/1")
+                assert binary.content == bytes([0, 1, 2])
+                assert (
+                    binary.headers["cache-control"] == "no-store"
+                    and binary.headers["x-content-type-options"] == "nosniff"
+                )
+                assert binary.headers["content-disposition"].endswith("%D8%AA%D8%B3%D8%AA.bin")
+                assert (await c.get("stock/1/files/2")).status_code == 404
                 first_page = (await c.get("announcements?limit=1")).json()
                 assert first_page["next_before"] == 2, first_page
                 assert (await c.get("announcements?before=2")).json()["items"][0]["id"] == 1
@@ -298,6 +335,8 @@ async def main():
                 assert (await c.post("gate/phone", json=contact(user + 1, "09121234568"))).is_success
                 assert (await c.post("gate/terms", json={"version": 3})).is_success
                 assert (await c.post(dispute, json=report)).status_code == 404
+                assert (await c.get("stock")).json()["items"] == []
+                assert (await c.get("stock/1/files/1")).status_code == 404
                 assert (await c.get(usage)).status_code == 404
                 assert (await c.get(targets)).json()["ids"] == []
                 assert (await c.get(note)).status_code == 404

@@ -256,7 +256,8 @@ under /api/webapp. Ticket routes support list, thread, open, reply, close and
 rating public staff messages. Customers can also read help, editor overrides,
 view and mark announcements, edit personal service notes, submit outage
 reports and record rate-limited client events. Read-only views include
-hourly service usage, wallet transfer policy and wheel reward targets. Text submissions enqueue notification jobs in
+hourly service usage, wallet transfer policy and wheel reward targets. Sold
+stock supports listing, metadata and private file downloads. Text submissions enqueue notification jobs in
 the same transaction. Use a disposable PostgreSQL database and Redis instance,
 BOT_TOKEN and MASTER_KEY. These handlers write customer and audit records.
 Configured membership checks may contact Telegram. The local rate limiter

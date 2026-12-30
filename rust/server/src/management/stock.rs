@@ -25,14 +25,29 @@ fn cipher() -> Result<Fernet> {
 }
 
 #[derive(serde::Deserialize, serde::Serialize)]
-struct Part {
+pub(crate) struct Part {
     #[serde(default)]
-    text: String,
+    pub(crate) text: String,
     #[serde(default)]
-    as_file: bool,
-    filename: Option<String>,
-    data: Option<String>,
-    subscription_url: Option<String>,
+    pub(crate) as_file: bool,
+    pub(crate) filename: Option<String>,
+    pub(crate) data: Option<String>,
+    pub(crate) subscription_url: Option<String>,
+}
+pub(crate) fn customer_parts(token: &str) -> Option<Vec<Part>> {
+    let raw = Zeroizing::new(cipher().ok()?.decrypt(token).ok()?);
+    let value = std::str::from_utf8(&raw).ok()?;
+    if let Some(data) = value.strip_prefix(ENVELOPE) {
+        serde_json::from_str(data).ok()
+    } else {
+        Some(vec![Part {
+            text: value.to_owned(),
+            as_file: false,
+            filename: None,
+            data: None,
+            subscription_url: None,
+        }])
+    }
 }
 fn display(raw: String) -> Result<String> {
     let Some(envelope) = raw.strip_prefix(ENVELOPE) else {
