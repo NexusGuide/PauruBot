@@ -473,6 +473,25 @@ async def main():
                 admins_url = "own/admins"
                 extra = {"telegram_id": user + 1}
                 assert (await c.post(admins_url, json=extra)).status_code == 403
+                panel_key = secretbox._fernet(env["MASTER_KEY"].encode(), "panel")
+                password = secrets.token_urlsafe(24)
+                await conn.execute(
+                    m.ShopSetting.__table__.insert(),
+                    {"key": "panel_accounts_enabled", "shop_id": 1, "value": True},
+                )
+                await conn.execute(
+                    m.AccountPlan.__table__.insert(),
+                    {
+                        "shop_id": 1,
+                        "panel_id": 1,
+                        "role_id": 1,
+                        "title": "Basic",
+                        "gb_min": 3,
+                        "gb_max": 12,
+                        "renew_packages_enabled": True,
+                        "renew_packages": [{"days": 5, "gb": 10, "price": 25000}],
+                    },
+                )
                 await conn.execute(
                     m.PanelAccount.__table__.insert(),
                     {
@@ -480,11 +499,40 @@ async def main():
                         "customer_id": cid,
                         "panel_id": 1,
                         "username": "admin",
-                        "password_enc": "unused",
+                        "password_enc": panel_key.encrypt(password.encode()).decode(),
+                        "plan_id": 1,
                     },
                 )
                 await conn.execute(text("UPDATE shops SET own_account_id=1,own_mode='own_panel' WHERE id=2"))
                 await conn.commit()
+                assert (await c.get("accounts/1/login")).status_code == 404
+                c.headers["x-telegram-init-data"] = other
+                assert (await c.get("accounts/1/login")).status_code == 404
+                assert (await c.get("accounts/1")).status_code == 404
+                assert (await c.post("accounts/1/auto-renew", json={"enabled": False})).status_code == 404
+                c.headers["x-telegram-init-data"] = raw
+                plans = (await c.get("account-plans")).json()
+                assert plans["available"] and plans["plans"][0]["title"] == "Basic", plans
+                accounts = (await c.get("accounts")).json()
+                assert accounts["available"] and len(accounts["items"]) == 1, accounts
+                detail = (await c.get("accounts/1")).json()
+                assert detail["account"] == accounts["items"][0]
+                assert detail["limits"] == {"gb": [3, 12], "days": [1, 365]}
+                assert detail["account"]["auto_renew"]["choices"] == [{"package": 0}]
+                assert password not in json.dumps(detail)
+                credentials = await c.get("accounts/1/login")
+                assert (
+                    credentials.headers["cache-control"] == "no-store"
+                    and credentials.json()["password"] == password
+                )
+                auto = "accounts/1/auto-renew"
+                assert (await c.post(auto, json={"enabled": True})).status_code == 400
+                assert (await c.post(auto, json={"enabled": True, "package": 0})).json()["account"][
+                    "auto_renew"
+                ]["on"]
+                assert (await c.get("accounts/1")).json()["account"]["auto_renew"]["choice"] == {"package": 0}
+                assert not (await c.post(auto, json={"enabled": False})).json()["account"]["auto_renew"]["on"]
+                c.headers["x-telegram-init-data"] = child_data(user)
                 added = (await c.post(admins_url, json=extra)).json()
                 assert added["can_edit"] and len(added["admins"]) == 2, added
                 assert (await c.post(admins_url, json=extra)).status_code == 409

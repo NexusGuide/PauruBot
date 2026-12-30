@@ -1,4 +1,5 @@
 //! Development Mini App routes. Use the same signed Telegram identity for every gate.
+mod accounts;
 mod channel;
 mod help;
 mod history;
@@ -44,6 +45,11 @@ enum Op {
     PartnerThread,
     PartnerNew,
     PartnerReply,
+    Accounts,
+    Account,
+    AccountAuto,
+    AccountPlans,
+    AccountLogin,
     Inventory,
     Content,
     File,
@@ -84,6 +90,26 @@ pub fn routes() -> Router<App> {
         return Router::new();
     }
     Router::new()
+        .route(
+            "/api/webapp/account-plans",
+            get(handle).layer(Extension(Op::AccountPlans)),
+        )
+        .route(
+            "/api/webapp/accounts",
+            get(handle).layer(Extension(Op::Accounts)),
+        )
+        .route(
+            "/api/webapp/accounts/{account_id}",
+            get(handle).layer(Extension(Op::Account)),
+        )
+        .route(
+            "/api/webapp/accounts/{account_id}/login",
+            get(handle).layer(Extension(Op::AccountLogin)),
+        )
+        .route(
+            "/api/webapp/accounts/{account_id}/auto-renew",
+            post(handle).layer(Extension(Op::AccountAuto)),
+        )
         .route(
             "/api/webapp/own/admins",
             get(handle)
@@ -362,6 +388,11 @@ async fn run(
             | Op::PartnerThread
             | Op::PartnerNew
             | Op::PartnerReply
+            | Op::Accounts
+            | Op::Account
+            | Op::AccountPlans
+            | Op::AccountLogin
+            | Op::AccountAuto
             | Op::Inventory
             | Op::Content
             | Op::File
@@ -408,6 +439,17 @@ async fn run(
                         .or_else(|| path.get("telegram_id"))
                         .copied()
                         .unwrap_or(id),
+                    body,
+                )
+                .await?
+            }
+            Op::Accounts | Op::Account | Op::AccountPlans | Op::AccountLogin | Op::AccountAuto => {
+                accounts::execute(
+                    &mut tx,
+                    who.shop,
+                    account.id,
+                    op,
+                    path.get("account_id").copied(),
                     body,
                 )
                 .await?
