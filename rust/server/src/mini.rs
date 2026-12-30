@@ -17,6 +17,7 @@ mod payout;
 mod preferences;
 mod receipts;
 mod reports;
+mod reviews;
 mod services;
 mod shop;
 mod stock;
@@ -91,6 +92,8 @@ enum Op {
     Gift,
     TransferQuote,
     TransferConfirm,
+    Reviews,
+    ReviewImage,
     Inventory,
     Content,
     File,
@@ -131,6 +134,14 @@ pub fn routes() -> Router<App> {
         return Router::new();
     }
     Router::new()
+        .route(
+            "/api/webapp/staff/reviews",
+            get(handle).layer(Extension(Op::Reviews)),
+        )
+        .route(
+            "/api/webapp/staff/reviews/{payment_id}/receipt",
+            get(handle).layer(Extension(Op::ReviewImage)),
+        )
         .route(
             "/api/webapp/wallet/transfers/quote",
             post(handle).layer(Extension(Op::TransferQuote)),
@@ -434,7 +445,7 @@ async fn handle(
         )
             .into_response(),
     };
-    if op == Op::Logo && response.status().is_success() {
+    if matches!(op, Op::Logo | Op::ReviewImage) && response.status().is_success() {
         return response;
     }
     response.headers_mut().insert(
@@ -577,6 +588,8 @@ async fn run(
             | Op::Gift
             | Op::TransferQuote
             | Op::TransferConfirm
+            | Op::Reviews
+            | Op::ReviewImage
             | Op::Inventory
             | Op::Content
             | Op::File
@@ -718,6 +731,17 @@ async fn run(
             }
             Op::TransferConfirm => {
                 transfers::confirm(&mut tx, who.shop, account.id, &master, body).await?
+            }
+            Op::Reviews | Op::ReviewImage => {
+                reviews::authorize(&mut tx, &who).await?;
+                if op == Op::ReviewImage {
+                    let file =
+                        reviews::file(&mut tx, who.shop, *path.get("payment_id").ok_or(BAD)?)
+                            .await?;
+                    tx.commit().await?;
+                    return logo::receipt(&who, &file).await;
+                }
+                reviews::list(&mut tx, who.shop).await?
             }
             Op::Inventory => stock::list(&mut tx, who.shop, account.id, query).await?,
             Op::Content | Op::File => {

@@ -33,33 +33,9 @@ async fn fetch(who: &Identity) -> Result<String> {
     let Some(id) = closest(&photos) else {
         return Ok("-".into());
     };
-    let info = channel::telegram(&client, &who.token, "getFile", json!({"file_id":id}))
-        .await
-        .ok_or(TELEGRAM)?;
-    let path = info["file_path"].as_str().ok_or(TELEGRAM)?;
-    if path.contains("..")
-        || !path
-            .bytes()
-            .all(|c| c.is_ascii_alphanumeric() || b"/._-".contains(&c))
-    {
-        return Err(TELEGRAM);
-    }
-    let mut response = client
-        .get(format!(
-            "https://api.telegram.org/file/bot{}/{path}",
-            who.token.as_str()
-        ))
-        .send()
-        .await
-        .and_then(reqwest::Response::error_for_status)
-        .map_err(|_| TELEGRAM)?;
-    let mut data = Vec::new();
-    while let Some(chunk) = response.chunk().await.map_err(|_| TELEGRAM)? {
-        if data.len() + chunk.len() > LIMIT {
-            return Ok("-".into());
-        }
-        data.extend_from_slice(&chunk);
-    }
+    let Some(data) = download(&client, who, id, LIMIT).await? else {
+        return Ok("-".into());
+    };
     Ok(if data.is_empty() {
         "-".into()
     } else {
@@ -86,6 +62,62 @@ pub(super) async fn serve(redis: &mut MultiplexedConnection, who: &Identity) -> 
     if bytes.len() > LIMIT {
         return Err(MISSING);
     }
+    Ok((
+        [
+            ("content-type", "image/jpeg"),
+            ("cache-control", "private, max-age=3600"),
+            ("vary", "x-telegram-init-data"),
+        ],
+        bytes,
+    )
+        .into_response())
+}
+async fn download(
+    client: &reqwest::Client,
+    who: &Identity,
+    id: &str,
+    limit: usize,
+) -> Result<Option<Vec<u8>>> {
+    let info = channel::telegram(client, &who.token, "getFile", json!({"file_id":id}))
+        .await
+        .ok_or(TELEGRAM)?;
+    let path = info["file_path"].as_str().ok_or(TELEGRAM)?;
+    if path.contains("..")
+        || !path
+            .bytes()
+            .all(|c| c.is_ascii_alphanumeric() || b"/._-".contains(&c))
+    {
+        return Err(TELEGRAM);
+    }
+    let mut response = client
+        .get(format!(
+            "https://api.telegram.org/file/bot{}/{path}",
+            who.token.as_str()
+        ))
+        .send()
+        .await
+        .and_then(reqwest::Response::error_for_status)
+        .map_err(|_| TELEGRAM)?;
+    let mut data = Vec::new();
+    while let Some(chunk) = response.chunk().await.map_err(|_| TELEGRAM)? {
+        if data.len() + chunk.len() > limit {
+            return Ok(None);
+        }
+        data.extend_from_slice(&chunk);
+    }
+
+    Ok(Some(data))
+}
+pub(super) async fn receipt(who: &Identity, id: &str) -> Result<Response> {
+    let client = reqwest::Client::builder()
+        .no_proxy()
+        .redirect(reqwest::redirect::Policy::none())
+        .timeout(std::time::Duration::from_secs(10))
+        .build()
+        .map_err(|_| TELEGRAM)?;
+    let bytes = download(&client, who, id, 20 * 1024 * 1024)
+        .await?
+        .ok_or(TELEGRAM)?;
     Ok((
         [
             ("content-type", "image/jpeg"),

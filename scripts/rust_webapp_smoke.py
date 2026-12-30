@@ -1201,6 +1201,62 @@ async def main():
                     )
                 ).scalar_one() == 6000
                 await conn.commit()
+                review_url = "staff/reviews"
+                c.headers["x-telegram-init-data"] = child_data(user + 1)
+                assert (await c.get(review_url)).status_code == 403
+                assert (await c.get(review_url + "/1/receipt")).status_code == 403
+                c.headers["x-telegram-init-data"] = child_data(user + 2)
+                assert (await c.get(review_url + "/1/receipt")).status_code == 404
+                assert (await c.get(review_url)).json() == {"items": []}
+                review_ids = []
+                for provider, state, meta, reason in [
+                    ("card", "verifying", {}, None),
+                    ("crypto", "verifying", {"late_tx": "private"}, None),
+                    ("crypto", "verifying", {"late_tx": False}, None),
+                    ("gateway", "disputed", {"disputed_tx": "private", "disputed_amount": "123"}, None),
+                    ("gateway", "disputed", {"disputed_tx": "private", "disputed_amount": 0}, None),
+                    ("gateway", "disputed", {}, "rial_order_mismatch"),
+                    ("gateway", "paid", {}, None),
+                ]:
+                    review_ids.append(
+                        (
+                            await conn.execute(
+                                m.Payment.__table__.insert().returning(m.Payment.id),
+                                {
+                                    "shop_id": 2,
+                                    "customer_id": merchant_id,
+                                    "purpose": "topup",
+                                    "provider": provider,
+                                    "amount": 250,
+                                    "status": state,
+                                    "idempotency_key": uuid4().hex,
+                                    "meta": meta,
+                                    "failure_reason": reason,
+                                    "receipt_file_id": "hidden-file" if provider == "card" else None,
+                                },
+                            )
+                        ).scalar_one()
+                    )
+                await conn.commit()
+                reviews = await c.get(review_url)
+                assert reviews.is_success, reviews.text
+                queue = reviews.json()["items"]
+                assert [v["id"] for v in queue] == [review_ids[i] for i in [0, 1, 3, 5]], queue
+                assert queue[0]["has_receipt"] and queue[2]["review_amount"] == 123
+                assert "hidden-file" not in reviews.text and "private" not in reviews.text
+                assert (await c.get(f"{review_url}/{review_ids[1]}/receipt")).json()["detail"] == "no_receipt"
+                from paurubot.api.routes.webapp_staff import _review_item
+                from paurubot.payments.engine import awaiting_review
+
+                async with AsyncSession(conn) as session:
+                    samples = (
+                        await session.scalars(
+                            select(m.Payment).where(m.Payment.shop_id == 2).order_by(m.Payment.id)
+                        )
+                    ).all()
+                    for sample in samples:
+                        await session.refresh(sample, ["customer"])
+                    assert queue == [_review_item(v) for v in samples if awaiting_review(v)]
                 thread_path = "own/partner-tickets"
                 opened = await c.post(thread_path, json={"subject": "نمونه", "body": "سوال"})
                 assert opened.status_code == 201, opened.text
