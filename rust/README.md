@@ -263,6 +263,8 @@ Only the linked account owner can add or remove a merchant. Access changes
 invalidate prior sessions. Customers can browse panel account plans, inspect
 owned accounts, retrieve their login and configure wallet renewal choices.
 Lottery standings reuse management scoring and mask names for customers.
+The root shop accepts partner applications. Installation status is visible
+only to the customer named in the progress record.
 Adding a channel calls Telegram to confirm bot administrator access. Text submissions enqueue notification jobs in
 the same transaction. Use a disposable PostgreSQL database and Redis instance,
 BOT_TOKEN and MASTER_KEY. These handlers write customer and audit records.

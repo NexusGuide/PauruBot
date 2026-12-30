@@ -1,5 +1,6 @@
 //! Development Mini App routes. Use the same signed Telegram identity for every gate.
 mod accounts;
+mod apply;
 mod channel;
 mod help;
 mod history;
@@ -53,6 +54,9 @@ enum Op {
     AccountLogin,
     Lottery,
     LotteryJoin,
+    Apply,
+    Application,
+    Install,
     Inventory,
     Content,
     File,
@@ -93,6 +97,16 @@ pub fn routes() -> Router<App> {
         return Router::new();
     }
     Router::new()
+        .route(
+            "/api/webapp/partner-apply",
+            get(handle)
+                .layer(Extension(Op::Application))
+                .merge(post(handle).layer(Extension(Op::Apply))),
+        )
+        .route(
+            "/api/webapp/partner-install/{install_id}",
+            get(handle).layer(Extension(Op::Install)),
+        )
         .route(
             "/api/webapp/lottery",
             get(handle).layer(Extension(Op::Lottery)),
@@ -284,7 +298,7 @@ impl From<redis::RedisError> for Fail {
 async fn handle(
     State(app): State<App>,
     Extension(op): Extension<Op>,
-    Path(path): Path<HashMap<String, i64>>,
+    Path(path): Path<HashMap<String, String>>,
     headers: HeaderMap,
     Query(q): Query<HashMap<String, String>>,
     body: Bytes,
@@ -310,10 +324,16 @@ async fn run(
     op: Op,
     headers: &HeaderMap,
     query: &HashMap<String, String>,
-    path: &HashMap<String, i64>,
+    params: &HashMap<String, String>,
     body: Bytes,
 ) -> Result<Response> {
     use webapp::Failure;
+    let install = params.get("install_id").map(String::as_str);
+    let path = params
+        .iter()
+        .filter(|(k, _)| k.as_str() != "install_id")
+        .map(|(k, v)| Ok((k.as_str(), v.parse::<i64>().map_err(|_| BAD)?)))
+        .collect::<Result<HashMap<_, _>>>()?;
     let purchase = query.get("purpose").is_some_and(|s| s == "purchase");
     let main = Zeroizing::new(env::var("BOT_TOKEN").unwrap_or_default());
     let master = Zeroizing::new(env::var("MASTER_KEY").unwrap_or_default());
@@ -406,6 +426,9 @@ async fn run(
             | Op::AccountAuto
             | Op::Lottery
             | Op::LotteryJoin
+            | Op::Apply
+            | Op::Application
+            | Op::Install
             | Op::Inventory
             | Op::Content
             | Op::File
@@ -470,6 +493,16 @@ async fn run(
             Op::Lottery | Op::LotteryJoin => {
                 lottery::execute(&mut tx, who.shop, account.id, op == Op::LotteryJoin).await?
             }
+            Op::Apply | Op::Application => {
+                apply::execute(
+                    &mut tx,
+                    who.shop,
+                    account.id,
+                    (op == Op::Apply).then_some(body),
+                )
+                .await?
+            }
+            Op::Install => apply::progress(&mut redis, account.id, install.ok_or(BAD)?).await?,
             Op::Inventory => stock::list(&mut tx, who.shop, account.id, query).await?,
             Op::Content | Op::File => {
                 let download = stock::deliver(
@@ -563,7 +596,7 @@ async fn run(
                 .query_async(&mut redis)
                 .await;
         }
-        if op == Op::PartnerNew {
+        if matches!(op, Op::PartnerNew | Op::Apply) {
             return Ok((StatusCode::CREATED, Json(data)).into_response());
         }
         return Ok(Json(data).into_response());

@@ -12,6 +12,7 @@ from urllib.parse import urlsplit
 from uuid import uuid4
 
 import httpx
+from redis.asyncio import Redis
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 
@@ -337,6 +338,35 @@ async def main():
                 assert lot["entrants"] == lot["my_points"] == lot["my_rank"] == 1
                 assert lot["board"][0]["is_me"] and "***" in lot["board"][0]["name"]
                 assert str(user) not in lot["board"][0]["name"] and lot["prizes"][0]["label"] == "gold"
+                apply_path = "partner-apply"
+                assert (await c.get(apply_path)).json() == {"application": None}
+                application = {
+                    "contact_info": " user ",
+                    "channel_or_brand": " my brand ",
+                    "expected_monthly_sales": "100",
+                }
+                assert (
+                    await c.post(apply_path, json=dict(application, contact_info="  "))
+                ).status_code == 409
+                submitted = await c.post(apply_path, json=application)
+                assert submitted.status_code == 201 and submitted.json()["status"] == "pending", (
+                    submitted.text
+                )
+                assert (await c.post(apply_path, json=application)).json()[
+                    "detail"
+                ] == "application_already_open"
+                state = (await c.get(apply_path)).json()["application"]
+                assert state["contact_info"] == "user" and not state["can_submit_token"]
+                progress_key = uuid4().hex
+                progress_path = "partner-install/" + progress_key
+                assert (await c.get(progress_path)).status_code == 404
+                async with Redis.from_url(os.environ["REDIS_URL"]) as kv:
+                    await kv.set(
+                        "install:" + progress_key,
+                        json.dumps({"owner": f"customer:{cid}", "percent": 40}),
+                        ex=120,
+                    )
+                assert (await c.get(progress_path)).json()["percent"] == 40
                 first_page = (await c.get("announcements?limit=1")).json()
                 assert first_page["next_before"] == 2, first_page
                 assert (await c.get("announcements?before=2")).json()["items"][0]["id"] == 1
@@ -355,6 +385,8 @@ async def main():
                 assert (await c.post("gate/phone", json=contact(user + 1, "09121234568"))).is_success
                 assert (await c.post("gate/terms", json={"version": 3})).is_success
                 assert (await c.post(dispute, json=report)).status_code == 404
+                assert (await c.get(apply_path)).json() == {"application": None}
+                assert (await c.get(progress_path)).status_code == 404
                 other_lot = (await c.get("lottery")).json()["lottery"]
                 assert not other_lot["joined"] and not other_lot["board"][0]["is_me"]
                 await conn.execute(text("UPDATE lotteries SET mode='points',points_per=1000"))
@@ -449,6 +481,7 @@ async def main():
                     return sign_init_data({"auth_date": now, "user": json.dumps({"id": uid})}, child_token)
 
                 c.headers["x-telegram-init-data"] = child_data(user)
+                assert (await c.get(apply_path)).json()["detail"] == "main_shop_only"
                 admins = (await c.get("own/admins")).json()
                 assert admins["admins"][0]["name"] == "Merchant" and not admins["can_edit"], admins
                 assert (await c.get("own/channels")).json() == {"channels": [], "limit": 5}
