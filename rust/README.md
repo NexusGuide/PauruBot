@@ -276,6 +276,8 @@ Merchant payment settings force manual receipt review and only retain the
 last four digits in the audit entry. Used plans are archived on deletion.
 Merchant feature settings enforce parent price floors and trial limits.
 Only linked owners can set a payout destination or request settlement.
+Staff dashboard views reuse the admin queries without the series field.
+Resellers need an active profile and explicit access and only get scoped totals.
 Active shop-wide reviewers can see up to 20 queued payments and request a
 receipt image. Tests compare queue selection with Python and check denied
 access without downloading a real customer receipt.

@@ -94,6 +94,7 @@ enum Op {
     TransferConfirm,
     Reviews,
     ReviewImage,
+    StaffDashboard,
     Inventory,
     Content,
     File,
@@ -134,6 +135,10 @@ pub fn routes() -> Router<App> {
         return Router::new();
     }
     Router::new()
+        .route(
+            "/api/webapp/staff/dashboard",
+            get(handle).layer(Extension(Op::StaffDashboard)),
+        )
         .route(
             "/api/webapp/staff/reviews",
             get(handle).layer(Extension(Op::Reviews)),
@@ -590,6 +595,7 @@ async fn run(
             | Op::TransferConfirm
             | Op::Reviews
             | Op::ReviewImage
+            | Op::StaffDashboard
             | Op::Inventory
             | Op::Content
             | Op::File
@@ -743,6 +749,7 @@ async fn run(
                 }
                 reviews::list(&mut tx, who.shop).await?
             }
+            Op::StaffDashboard => reviews::dashboard(&mut tx, &who).await?,
             Op::Inventory => stock::list(&mut tx, who.shop, account.id, query).await?,
             Op::Content | Op::File => {
                 let download = stock::deliver(

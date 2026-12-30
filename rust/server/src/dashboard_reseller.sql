@@ -14,7 +14,7 @@ SELECT json_build_object(
         AND customer_id IN (SELECT customer_id FROM scope)),
     'orders_month',o.orders,'spent_month',o.spent,
     'reseller',json_build_object(
-        'balance',coalesce((SELECT balance FROM ledger_accounts WHERE shop_id=$1 AND customer_id=p.customer_id),0),
+        'balance',coalesce((SELECT balance FROM ledger_accounts WHERE shop_id=$1 AND customer_id=p.customer_id AND kind='wallet' AND code='wallet:'||p.customer_id::text),0),
         'billing_mode',p.billing_mode,'debt',p.billing_debt,'credit_limit',p.credit_limit,
         'suspended',p.suspended_at IS NOT NULL,'discount_percent',p.discount_percent,
         'expires_at',p.expires_at,'level',CASE WHEN p.parent_id IS NULL THEN 1 ELSE 2 END,

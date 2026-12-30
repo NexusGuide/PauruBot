@@ -1257,6 +1257,43 @@ async def main():
                     for sample in samples:
                         await session.refresh(sample, ["customer"])
                     assert queue == [_review_item(v) for v in samples if awaiting_review(v)]
+                dashboard_url = "staff/dashboard"
+                dashboard = await c.get(dashboard_url)
+                assert dashboard.is_success, dashboard.text
+                full = dashboard.json()
+                assert "host" in full and "series" not in full and full["pending_receipts"] == 3, full.keys()
+                c.headers["x-telegram-init-data"] = child_data(user + 3)
+                reseller_id = (
+                    await conn.execute(
+                        m.ResellerProfile.__table__.insert().returning(m.ResellerProfile.id),
+                        {"shop_id": 2, "customer_id": consent.recipient, "permissions": []},
+                    )
+                ).scalar_one()
+                await conn.execute(
+                    m.Staff.__table__.update()
+                    .where(m.Staff.shop_id == 2, m.Staff.telegram_id == user + 3)
+                    .values(role="reseller", reseller_profile_id=reseller_id)
+                )
+                await conn.commit()
+                assert (await c.get(dashboard_url)).status_code == 403
+                await conn.execute(
+                    m.ResellerProfile.__table__.update()
+                    .where(m.ResellerProfile.id == reseller_id)
+                    .values(permissions=["dashboard.view", "payments.review"])
+                )
+                await conn.commit()
+                assert (await c.get(review_url)).status_code == 403
+                scoped = (await c.get(dashboard_url)).json()
+                assert set(scoped) == {"reseller", "active_services", "orders_month", "spent_month"}, scoped
+                assert scoped["reseller"]["balance"] == 6000
+                await conn.execute(
+                    m.ResellerProfile.__table__.update()
+                    .where(m.ResellerProfile.id == reseller_id)
+                    .values(is_active=False)
+                )
+                await conn.commit()
+                assert (await c.get(dashboard_url)).status_code == 403
+                c.headers["x-telegram-init-data"] = child_data(user + 2)
                 thread_path = "own/partner-tickets"
                 opened = await c.post(thread_path, json={"subject": "نمونه", "body": "سوال"})
                 assert opened.status_code == 201, opened.text

@@ -25,7 +25,7 @@ pub struct Window {
     seconds: i32,
 }
 impl Window {
-    fn parse(key: Option<&str>) -> Self {
+    pub(crate) fn parse(key: Option<&str>) -> Self {
         let (key, slots, seconds) = match key {
             Some("24h") => ("24h", 24, 3600),
             Some("7d") => ("7d", 7, 86400),

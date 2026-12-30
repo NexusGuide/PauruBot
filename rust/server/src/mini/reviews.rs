@@ -76,3 +76,42 @@ pub(super) async fn file(
     file.filter(|s| !s.is_empty())
         .ok_or(Fail(404, "no_receipt"))
 }
+
+pub(super) async fn dashboard(tx: &mut Transaction<'_, Postgres>, who: &Identity) -> Result<Value> {
+    let (role,profile,permissions):(String,Option<i64>,Option<Value>)=sqlx::query_as(
+ "SELECT f.role,r.id::bigint,r.permissions FROM staff f LEFT JOIN reseller_profiles r
+ ON r.shop_id=f.shop_id AND r.id=f.reseller_profile_id AND r.is_active AND (r.expires_at IS NULL OR r.expires_at>now())
+ WHERE f.shop_id=$1 AND f.telegram_id=$2 AND f.is_active FOR SHARE OF f")
+.bind(who.shop).bind(who.user.id).fetch_optional(&mut **tx).await?.ok_or(DENIED)?;
+    let (profile, rights) = if role == "reseller" {
+        let allow: Vec<String> =
+            serde_json::from_value(permissions.ok_or(DENIED)?).map_err(|_| DENIED)?;
+        (Some(profile.ok_or(DENIED)?), Some(allow))
+    } else {
+        (None, None)
+    };
+    let grants = pauru_core::access::grants(&role, rights.as_deref());
+    if !grants.contains(&"dashboard.view") {
+        return Err(DENIED);
+    }
+    let mut data = crate::dashboard::fetch(
+        tx,
+        who.shop,
+        profile,
+        &grants,
+        crate::dashboard::Window::parse(None),
+        false,
+    )
+    .await
+    .map_err(|e| match e {
+        crate::sessions::Failure::Forbidden => DENIED,
+        _ => DOWN,
+    })?;
+    data.as_object_mut().ok_or(DOWN)?.remove("series");
+    if profile.is_none() {
+        data["host"] = tokio::task::spawn_blocking(crate::dashboard::host)
+            .await
+            .map_err(|_| DOWN)?;
+    }
+    Ok(data)
+}
