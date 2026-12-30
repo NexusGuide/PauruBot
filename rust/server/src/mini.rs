@@ -1,4 +1,6 @@
 //! Development Mini App routes. Use the same signed Telegram identity for every gate.
+mod help;
+mod inbox;
 mod preferences;
 mod tickets;
 use crate::App;
@@ -26,6 +28,12 @@ use zeroize::Zeroizing;
 
 #[derive(Clone, Copy, PartialEq)]
 enum Op {
+    Inbox,
+    Mark,
+    Note,
+    SaveNote,
+    Help,
+    Editor,
     Join,
     Check,
     Gate,
@@ -52,6 +60,25 @@ pub fn routes() -> Router<App> {
         return Router::new();
     }
     Router::new()
+        .route(
+            "/api/webapp/announcements",
+            get(handle).layer(Extension(Op::Inbox)),
+        )
+        .route(
+            "/api/webapp/announcements/{row_id}/state",
+            post(handle).layer(Extension(Op::Mark)),
+        )
+        .route(
+            "/api/webapp/foxima/services/{service_id}/note",
+            get(handle)
+                .layer(Extension(Op::Note))
+                .merge(put(handle).layer(Extension(Op::SaveNote))),
+        )
+        .route("/api/webapp/help", get(handle).layer(Extension(Op::Help)))
+        .route(
+            "/api/webapp/foxima/editor-overrides",
+            get(handle).layer(Extension(Op::Editor)),
+        )
         .route(
             "/api/webapp/tickets",
             get(handle)
@@ -230,13 +257,46 @@ async fn run(
     }
     if matches!(
         op,
-        Op::Tickets | Op::Thread | Op::Close | Op::React | Op::Open | Op::Reply
+        Op::Inbox
+            | Op::Mark
+            | Op::Note
+            | Op::SaveNote
+            | Op::Help
+            | Op::Editor
+            | Op::Tickets
+            | Op::Thread
+            | Op::Close
+            | Op::React
+            | Op::Open
+            | Op::Reply
     ) {
         if let Some(reason) = account.requirement(false) {
             return Err(Fail(403, reason));
         }
         let id = path.get("ticket_id").copied().unwrap_or_default();
         let data = match op {
+            Op::Inbox => inbox::list(&mut tx, who.shop, account.id, query).await?,
+            Op::Mark => {
+                inbox::mark(
+                    &mut tx,
+                    who.shop,
+                    account.id,
+                    *path.get("row_id").ok_or(BAD)?,
+                    body,
+                )
+                .await?
+            }
+            Op::Note | Op::SaveNote => {
+                inbox::note(
+                    &mut tx,
+                    who.shop,
+                    account.id,
+                    *path.get("service_id").ok_or(BAD)?,
+                    (op == Op::SaveNote).then_some(body),
+                )
+                .await?
+            }
+            Op::Help | Op::Editor => help::project(&mut tx, who.shop, op == Op::Editor).await?,
             Op::Open | Op::Reply => {
                 tickets::submit(
                     &mut tx,

@@ -7,6 +7,7 @@ import os
 import secrets
 import sys
 import time
+from datetime import UTC, datetime, timedelta
 from urllib.parse import urlsplit
 from uuid import uuid4
 
@@ -151,10 +152,98 @@ async def main():
                 closed = (await c.post("tickets/1/close")).json()
                 assert closed["ticket"]["status"] == "closed"
                 assert (await c.post("tickets/1/close")).json() == closed
+                async with AsyncSession(conn) as session:
+                    start = datetime.now(UTC) - timedelta(days=2)
+                    for i, kind in enumerate(
+                        ["operational", "operational", "marketing", "operational", "operational"]
+                    ):
+                        session.add(
+                            m.Announcement(
+                                shop_id=1,
+                                request_key=str(uuid4()),
+                                fingerprint="a" * 64,
+                                title=str(i),
+                                text="test",
+                                kind=kind,
+                                starts_at=start,
+                                revoked_at=start if i == 3 else None,
+                                expires_at=start + timedelta(days=1) if i == 4 else None,
+                            )
+                        )
+                    session.add(
+                        m.ShopSetting(
+                            shop_id=1,
+                            key="help_items",
+                            value=[
+                                {
+                                    "title": "Test",
+                                    "text": "FAQ",
+                                    "url": "https://localhost",
+                                    "file_id": "private",
+                                }
+                            ],
+                        )
+                    )
+                    session.add(
+                        m.ShopSetting(
+                            shop_id=1,
+                            key="download_apps",
+                            value=[{"name": "App", "platform": "linux", "repo": "example/app"}],
+                        )
+                    )
+                    session.add(
+                        m.Panel(
+                            shop_id=1,
+                            name="Fake",
+                            kind="pasarguard",
+                            base_url="https://example.invalid",
+                            username="test",
+                            password_enc="test",
+                        )
+                    )
+                    await session.flush()
+                    session.add(m.Service(shop_id=1, customer_id=cid, panel_id=1, panel_username="sample"))
+                    await session.commit()
+                await conn.commit()
+                help_page = (await c.get("help")).json()
+                assert help_page["articles"] == [{"id": 0, "title": "Test", "text": "FAQ", "url": None}], (
+                    help_page
+                )
+                assert help_page["apps"][0]["release_url"] == "https://github.com/example/app/releases"
+                assert (await c.get("foxima/editor-overrides")).json() == {
+                    "theme_icons": [],
+                    "content_overrides": [],
+                    "forced_miniapp_mode": False,
+                }
+                note = "foxima/services/1/note"
+                assert (await c.get(note)).json() == {"service_id": 1, "note": ""}
+                assert (await c.put(note, json={"note": "  یادداشت  "})).json()["previous_note"] == ""
+                assert (await c.put(note, json={"note": "new"})).json()["previous_note"] == "یادداشت"
+                assert (await c.put(note, json={"note": "a" * 501})).status_code == 422
+                first_page = (await c.get("announcements?limit=1")).json()
+                assert first_page["next_before"] == 2, first_page
+                assert (await c.get("announcements?before=2")).json()["items"][0]["id"] == 1
+                for unavailable in [3, 4, 5]:
+                    assert (
+                        await c.post(f"announcements/{unavailable}/state", json={"action": "read"})
+                    ).status_code == 404
+                mark = "announcements/2/state"
+                seen = (await c.post(mark, json={"action": "seen"})).json()["item"]
+                read = (await c.post(mark, json={"action": "read"})).json()["item"]
+                assert read["seen_at"] == seen["seen_at"] and read["read_at"] and seen["read_at"] is None
+                assert (await c.post(mark, json={"action": "seen"})).json()["item"] == read
+                assert [v["id"] for v in (await c.get("announcements?unread=true")).json()["items"]] == [1]
                 other = sign_init_data({"auth_date": now, "user": json.dumps({"id": user + 1})}, token)
                 c.headers["x-telegram-init-data"] = other
                 assert (await c.post("gate/phone", json=contact(user + 1, "09121234568"))).is_success
                 assert (await c.post("gate/terms", json={"version": 3})).is_success
+                assert (await c.get(note)).status_code == 404
+                assert (await c.put(note, json={"note": "other"})).status_code == 404
+                assert [v["id"] for v in (await c.get("announcements?unread=true")).json()["items"]] == [
+                    3,
+                    2,
+                    1,
+                ]
                 assert (await c.get("tickets")).json()["items"] == []
                 assert (await c.get("tickets/1")).status_code == 404
                 assert (await c.post("tickets/2/close")).status_code == 404
