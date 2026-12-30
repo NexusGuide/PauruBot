@@ -1129,6 +1129,90 @@ def probe(env, cache, key, token, initial, replacement):
         proc.wait(timeout=10)
 
 
+async def recovery(conn, env, cache):
+    from paurubot.auth import password_reset
+    from paurubot.security.tokens import verify_password
+
+    actor = uuid4().int % (10**12) + 100
+    username = uuid4().hex
+    async with AsyncSession(conn) as session:
+        staff = await session.get(m.Staff, 1)
+        staff.telegram_id = actor
+        staff.username = username
+        await session.flush()
+        valid = password_reset._binding(staff)
+        await session.commit()
+    await conn.execute(
+        text(
+            "INSERT INTO staff_api_keys(staff_id,name,prefix,key_hash,read_only,created_at) VALUES (1,'test','fixture','unused',true,now())"
+        )
+    )
+    await conn.commit()
+    new = uuid4().hex
+    code = uuid4().hex
+    reset_key = password_reset._key(code)
+    peer = sha256(b"127.0.0.1").hexdigest()
+    verify = "rl:password-reset:v1:verify:" + peer
+    sends = "rl:password-reset:v1:send:ip:" + peer
+    assert not cache.exists(verify, sends)
+    index = "staff_sessions:1"
+    old = "session:" + sha256(uuid4().bytes).hexdigest()
+    cache.set(
+        old,
+        json.dumps(dict(staff_id=1, shop_id=1, session_version=2, ip="127.0.0.1", csrf="test", created_at=1)),
+        ex=120,
+    )
+    cache.sadd(index, old)
+    cache.expire(index, 120)
+    proc = await asyncio.create_subprocess_exec(
+        sys.argv[1], env={**env, "BOT_TOKEN": ""}, stderr=asyncio.subprocess.PIPE
+    )
+    try:
+        line = (await proc.stderr.readline()).decode()
+        assert "listening on 127.0.0.1:" in line, line
+        async with httpx.AsyncClient(base_url="http://" + line.split()[-1], trust_env=False, timeout=90) as c:
+            path = "/api/auth/password-reset/"
+            for name in (username, uuid4().hex):
+                assert (await c.post(path + "request", json={"username": name})).json() == {"ok": True}
+            payload = {"token": code, "new_password": new}
+            cache.set(reset_key, valid, ex=120)
+            assert (
+                await c.post(path + "confirm", json=dict(payload, new_password="short"))
+            ).status_code == 422
+            assert cache.get(reset_key) == valid.encode()
+            changed = json.loads(valid)
+            changed["telegram_id"] += 1
+            cache.set(reset_key, json.dumps(changed, sort_keys=True, separators=(",", ":")), ex=120)
+            assert (await c.post(path + "confirm", json=payload)).status_code == 400
+            cache.set(reset_key, valid, ex=120)
+            responses = await asyncio.gather(*(c.post(path + "confirm", json=payload) for _ in range(2)))
+            assert sorted(r.status_code for r in responses) == [200, 400], [r.status_code for r in responses]
+            assert all("set-cookie" not in r.headers for r in responses)
+            assert not cache.exists(reset_key, old)
+            assert (await c.post(path + "confirm", json=payload)).status_code == 400
+            cache.set(verify, 10, ex=60)
+            assert (await c.post(path + "confirm", json=payload)).status_code == 429
+            stored, version = (
+                await conn.execute(text("SELECT password_hash,session_version FROM staff WHERE id=1"))
+            ).one()
+            assert version == 3 and verify_password(new, stored)
+            assert (
+                await conn.scalar(
+                    text("SELECT count(*) FROM staff_api_keys WHERE staff_id=1 AND revoked_at IS NULL")
+                )
+                == 0
+            )
+            assert (
+                await conn.scalar(text("SELECT count(*) FROM audit_log WHERE action='auth.password_reset'"))
+                == 1
+            )
+    finally:
+        proc.terminate()
+        await proc.wait()
+        cache.delete(old, reset_key, sends, verify)
+        cache.srem(index, old)
+
+
 async def main():
     url = os.environ["DATABASE_URL"].replace("postgresql+asyncpg://", "postgresql://")
     redis = os.environ["REDIS_URL"]
@@ -1365,6 +1449,7 @@ async def main():
                 await conn.scalar(text("select count(*) from audit_log where shop_id!=1 or actor_id!=1")) == 0
             )
             assert await conn.scalar(text("select count(*) from audit_log where shop_id=1")) >= 30
+            await recovery(conn, env, cache)
         finally:
             cache.delete(key)
             await conn.rollback()

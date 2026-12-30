@@ -81,6 +81,8 @@ The same listener supports paginated GET requests for `/api/admin/orders` and `/
 
 ## Local browser flow
 
+Password recovery uses a five-minute, single-use token bound to the active linked account. Recovery never creates a login session. Test with disposable accounts and no real bot token.
+
 Changing a password increments the session version, revokes API keys and issues a new browser session. Tests check the replacement hash using the Python verifier.
 
 The development login flag also enables browser-only personal API key management. Only the creation response includes the secret. With this flag, personal bearer keys authenticate staff requests against the home shop. They cannot manage browser sessions, staff or keys, read panel secrets or administer backups. Read-only keys reject mutations.

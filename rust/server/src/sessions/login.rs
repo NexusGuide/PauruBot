@@ -1,4 +1,5 @@
 //! Optional development password login. The listener only accepts local peers.
+mod recovery;
 use super::{Action, App, Failure, Session, identity, invalid, request_id};
 use argon2::{Argon2, PasswordHash, PasswordVerifier};
 use axum::{
@@ -24,6 +25,7 @@ pub fn routes() -> Router<App> {
     if enabled() {
         router
             .merge(super::keys::routes())
+            .merge(recovery::routes())
             .route(
                 "/api/auth/password",
                 post(password).layer(DefaultBodyLimit::max(8192)),
@@ -311,7 +313,6 @@ async fn password(
     }
 }
 async fn change(app: &App, headers: &HeaderMap, body: ChangePassword) -> Result<Response, Failure> {
-    use argon2::{Algorithm, Params, PasswordHasher, Version, password_hash::SaltString};
     use redis::AsyncCommands;
     use subtle::ConstantTimeEq;
     let current = super::key(headers).ok_or(Failure::Missing)?;
@@ -340,14 +341,7 @@ async fn change(app: &App, headers: &HeaderMap, body: ChangePassword) -> Result<
         if !verify(body.current_password, prior) {
             return Ok(None);
         }
-        let mut salt = [0u8; 16];
-        getrandom::getrandom(&mut salt).map_err(|_| Failure::Unavailable)?;
-        let salt = SaltString::encode_b64(&salt).map_err(|_| Failure::Unavailable)?;
-        let params = Params::new(65536, 3, 1, Some(32)).map_err(|_| Failure::Unavailable)?;
-        let hash = Argon2::new(Algorithm::Argon2id, Version::V0x13, params)
-            .hash_password(body.new_password.as_bytes(), &salt)
-            .map_err(|_| Failure::Unavailable)?;
-        Ok(Some(hash.to_string()))
+        hash_password(&body.new_password).map(Some)
     })
     .await
     .map_err(|_| Failure::Unavailable)??;
@@ -428,4 +422,16 @@ pub(super) fn enabled() -> bool {
             std::env::var("ENVIRONMENT").as_deref(),
             Ok("test" | "development")
         )
+}
+
+fn hash_password(password: &str) -> Result<String, Failure> {
+    use argon2::{Algorithm, Params, PasswordHasher, Version, password_hash::SaltString};
+    let mut salt = [0u8; 16];
+    getrandom::getrandom(&mut salt).map_err(|_| Failure::Unavailable)?;
+    let salt = SaltString::encode_b64(&salt).map_err(|_| Failure::Unavailable)?;
+    let params = Params::new(65536, 3, 1, Some(32)).map_err(|_| Failure::Unavailable)?;
+    let hash = Argon2::new(Algorithm::Argon2id, Version::V0x13, params)
+        .hash_password(password.as_bytes(), &salt)
+        .map_err(|_| Failure::Unavailable)?;
+    Ok(hash.to_string())
 }
