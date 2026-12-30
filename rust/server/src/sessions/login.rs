@@ -1,6 +1,7 @@
 //! Optional development password login. The listener only accepts local peers.
 mod otp;
 mod recovery;
+mod setup;
 use super::{Action, App, Failure, Session, identity, invalid, request_id};
 use argon2::{Argon2, PasswordHash, PasswordVerifier};
 use axum::{
@@ -28,6 +29,10 @@ pub fn routes() -> Router<App> {
             .merge(super::keys::routes())
             .merge(recovery::routes())
             .merge(otp::routes())
+            .route(
+                "/api/setup/complete",
+                post(setup::complete).layer(DefaultBodyLimit::max(8192)),
+            )
             .route(
                 "/api/auth/password",
                 post(password).layer(DefaultBodyLimit::max(8192)),

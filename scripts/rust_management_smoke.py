@@ -1129,6 +1129,73 @@ def probe(env, cache, key, token, initial, replacement):
         proc.wait(timeout=10)
 
 
+async def first_run(conn, env, cache):
+    from paurubot.ledger.accounts import SYSTEM_ACCOUNTS
+    from paurubot.security.tokens import verify_password
+
+    unit = "first_" + uuid4().hex
+    await conn.rollback()
+    await conn.execute(text(f"CREATE SCHEMA {unit}"))
+    await conn.execute(text(f"SET search_path TO {unit}"))
+    await conn.run_sync(Base.metadata.create_all)
+    await conn.commit()
+    url = env["DATABASE_URL"].split("?")[0] + "?options=-csearch_path%3D" + unit
+    code = uuid4().hex
+    key = "setup:token_sha256"
+    digest = sha256(code.encode()).hexdigest()
+    proc = None
+    try:
+        assert not cache.exists("lock:setup")
+        assert cache.set(key, digest, nx=True, ex=120)
+        proc = await asyncio.create_subprocess_exec(
+            sys.argv[1], env={**env, "DATABASE_URL": url}, stderr=asyncio.subprocess.PIPE
+        )
+        line = (await proc.stderr.readline()).decode()
+        assert "listening on 127.0.0.1:" in line, line
+        async with httpx.AsyncClient(base_url="http://" + line.split()[-1], trust_env=False, timeout=90) as c:
+            path = "/api/setup/complete"
+            payload = dict(
+                token=code,
+                username="First.Owner",
+                password=uuid4().hex,
+                shop_title="  فروشگاه  ",
+                telegram_id=1234,
+            )
+            assert (await c.get("/api/setup/status")).json() == {"setup_required": True}
+            assert (await c.post(path, json={**payload, "token": uuid4().hex})).status_code == 403
+            results = await asyncio.gather(c.post(path, json=payload), c.post(path, json=payload))
+            assert sorted(r.status_code for r in results) == [200, 409], [r.text for r in results]
+            assert next(r.json() for r in results if r.is_success) == dict(shop_id=1, owner_id=1)
+            assert not cache.exists(key)
+            assert (await c.post(path, json=payload)).status_code == 409
+            assert (await c.get("/api/setup/status")).json() == {"setup_required": False}
+        assert (await conn.execute(text("SELECT title FROM shops"))).scalar_one() == "فروشگاه"
+        hashed = (
+            await conn.execute(
+                text("SELECT password_hash FROM staff WHERE role='owner' AND shop_id=1 AND telegram_id=1234")
+            )
+        ).scalar_one()
+        assert verify_password(payload["password"], hashed)
+        assert (
+            dict((await conn.execute(text("SELECT code,kind FROM ledger_accounts"))).all()) == SYSTEM_ACCOUNTS
+        )
+        assert await conn.scalar(text("SELECT value FROM shop_settings WHERE key='start_reaction'")) == "🔥"
+        assert await conn.scalar(text("SELECT count(*) FROM audit_log WHERE action='setup.completed'")) == 1
+    finally:
+        if proc and proc.returncode is None:
+            proc.terminate()
+            await proc.wait()
+        cache.eval(
+            "if redis.call('get',KEYS[1])==ARGV[1] then return redis.call('del',KEYS[1]) end return 0",
+            1,
+            key,
+            digest,
+        )
+        await conn.rollback()
+        await conn.execute(text(f"DROP SCHEMA {unit} CASCADE"))
+        await conn.commit()
+
+
 async def recovery(conn, env, cache):
     from paurubot.auth import password_reset
     from paurubot.security.tokens import verify_password
@@ -1479,6 +1546,7 @@ async def main():
             )
             assert await conn.scalar(text("select count(*) from audit_log where shop_id=1")) >= 30
             await recovery(conn, env, cache)
+            await first_run(conn, env, cache)
         finally:
             cache.delete(key)
             await conn.rollback()
