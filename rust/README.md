@@ -315,3 +315,19 @@ Run scripts/rust_webapp_smoke.py with the server binary as its argument,
 DATABASE_URL pointing at a local PostgreSQL database ending in _test,
 REDIS_URL on 127.0.0.1 and PUBLIC_URL=http://127.0.0.1. The script creates
 an isolated schema, signs synthetic requests and uses no live channels.
+
+### Rust PostgreSQL budgets
+
+Set these optional environment variables before starting each server or worker.
+Invalid values, including zero, stop startup. Restart the process to apply changes.
+
+| Variable | Default | Allowed |
+| --- | ---: | ---: |
+| PAURU_RUST_DB_CONNECTIONS | 5 | 1–64 per process |
+| PAURU_RUST_DB_ACQUIRE_MS | 2000 | 1–30000 ms |
+| PAURU_RUST_STATEMENT_MS | 2500 | 1–60000 ms |
+| PAURU_RUST_RECONCILE_MS | 120000 | 1–600000 ms |
+
+The reconciliation command uses its own statement deadline. Reserve capacity for
+other database clients when sizing pools across replicas. Connections still start
+read-only and write handlers opt in per transaction.

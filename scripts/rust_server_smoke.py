@@ -460,6 +460,9 @@ def probe(root: Path, db: str, redis: str, expected: int, staff: int = 0, writes
         PAURU_RUST_PORT="0",
         FRONTEND_DIR=str(root),
     )
+    env.pop("PAURU_RUST_STATEMENT_MS", None)
+    if writes:
+        env.update(PAURU_RUST_STATEMENT_MS="2400", PAURU_RUST_DB_CONNECTIONS="3")
     with subprocess.Popen([sys.argv[1]], env=env, stderr=subprocess.PIPE, text=True) as proc:
         try:
             assert proc.stderr
@@ -713,8 +716,16 @@ async def main() -> None:
                 PasswordHasher(parallelism=1).hash(f"test-only-{staff}"),
                 staff,
             )
-            probe(root, dsn, redis, 200, staff)
-            probe(root, dsn, redis, 200, staff, writes=True)
+            # Exercise the actual connection settings through the readiness query.
+            await conn.execute(f"ALTER TABLE {schema}.alembic_version RENAME TO versions")
+            for ms, writes in [(2500, False), (2400, True)]:
+                await conn.execute(
+                    f"""CREATE OR REPLACE VIEW {schema}.alembic_version AS
+                    SELECT version_num FROM {schema}.versions
+                    WHERE current_setting('default_transaction_read_only') = 'on'
+                    AND (SELECT setting FROM pg_settings WHERE name='statement_timeout') = '{ms}'"""
+                )
+                probe(root, dsn, redis, 200, staff, writes=writes)
             grants = await conn.fetch(f"SELECT generation FROM {schema}.trial_grants ORDER BY id")
             assert [g["generation"] for g in grants] == [-1, 3, -3]
             probe(root, dsn, "redis://127.0.0.1:1", 503)

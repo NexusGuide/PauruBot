@@ -18,6 +18,7 @@ mod readiness;
 mod search;
 mod services;
 mod sessions;
+mod sql_limits;
 mod subscription_assets;
 mod tickets;
 mod timestamps;
@@ -131,9 +132,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let url = env::var("DATABASE_URL")
         .map_err(|_| "missing DATABASE_URL")?
         .replacen("postgresql+asyncpg://", "postgresql://", 1);
+    let limits = sql_limits::Limits::load(reconcile)?;
     let db = PgPoolOptions::new()
-        .max_connections(5)
-        .acquire_timeout(Duration::from_secs(2))
+        .max_connections(limits.connections)
+        .acquire_timeout(Duration::from_millis(limits.acquire_ms.into()))
         .after_connect(move |conn, _| {
             Box::pin(async move {
                 sqlx::query("SET TIME ZONE 'UTC'")
@@ -142,13 +144,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 sqlx::query("SET default_transaction_read_only = on")
                     .execute(&mut *conn)
                     .await?;
-                sqlx::query(if reconcile {
-                    "SET statement_timeout = 120000"
-                } else {
-                    "SET statement_timeout = 2500"
-                })
-                .execute(conn)
-                .await?;
+                sqlx::query("SELECT set_config('statement_timeout', $1, false)")
+                    .bind(format!("{}ms", limits.statement_ms))
+                    .execute(conn)
+                    .await?;
                 Ok(())
             })
         })
