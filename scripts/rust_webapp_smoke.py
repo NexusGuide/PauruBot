@@ -828,6 +828,50 @@ async def main():
                 c.headers["x-telegram-init-data"] = child_data(user + 2)
                 assert (await c.get("orders/1")).status_code == 404
                 assert (await c.post("orders/2/cancel")).status_code == 404
+                payment_path = "own/payment"
+                assert (await c.get(payment_path)).json() == {"card": None, "order_expire_minutes": 60}
+                setting = {
+                    "number": "۴۱۱۱-۱۱۱۱-۱۱۱۱-۱۱۱۱",
+                    "holder": "Test Owner",
+                    "order_expire_minutes": 120,
+                }
+                assert (await c.put(payment_path, json=dict(setting, number="1234"))).status_code == 422
+                saved_card = await c.put(payment_path, json=setting)
+                assert saved_card.status_code == 200, saved_card.status_code
+                assert (await c.get(payment_path)).json() == saved_card.json()
+                audit = (
+                    await conn.execute(
+                        text("SELECT after FROM audit_log WHERE action='own.payment' AND shop_id=2")
+                    )
+                ).scalar_one()
+                assert audit == {"card": "*1111", "order_expire_minutes": 120}
+                assert (
+                    await conn.execute(
+                        text("SELECT value FROM shop_settings WHERE shop_id=2 AND key='card_auto_approve'")
+                    )
+                ).scalar_one() is False
+                await conn.execute(
+                    m.Plan.__table__.insert(), [{"shop_id": 2, "title": name} for name in ("Unused", "Sold")]
+                )
+                merchant_id = (
+                    await conn.execute(
+                        select(m.Customer.id).where(
+                            m.Customer.shop_id == 2, m.Customer.telegram_id == user + 2
+                        )
+                    )
+                ).scalar_one()
+                await conn.execute(
+                    m.Order.__table__.insert(),
+                    {"shop_id": 2, "customer_id": merchant_id, "plan_id": 3, "kind": "purchase"},
+                )
+                await conn.commit()
+                assert (await c.delete("own/plans/1")).status_code == 404
+                assert (await c.delete("own/plans/2")).json() == {"deleted": True}
+                archived = (await c.delete("own/plans/3")).json()
+                assert not archived["deleted"] and not archived["plan"]["is_active"]
+                await conn.execute(text("UPDATE shops SET own_mode='partner_panels' WHERE id=2"))
+                await conn.commit()
+                assert (await c.put(payment_path, json=setting)).status_code == 403
                 thread_path = "own/partner-tickets"
                 opened = await c.post(thread_path, json={"subject": "نمونه", "body": "سوال"})
                 assert opened.status_code == 201, opened.text

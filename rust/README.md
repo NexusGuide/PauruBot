@@ -272,6 +272,8 @@ Orders expose allowlisted fields and cancellation only changes pending rows.
 Service lists support literal search, status and location filters, name edits
 and per-customer volume alert preferences. The smoke suite compares nine
 synthetic panel variants with the Python service projection.
+Merchant payment settings force manual receipt review and only retain the
+last four digits in the audit entry. Used plans are archived on deletion.
 Adding a channel calls Telegram to confirm bot administrator access. Text submissions enqueue notification jobs in
 the same transaction. Use a disposable PostgreSQL database and Redis instance,
 BOT_TOKEN and MASTER_KEY. These handlers write customer and audit records.

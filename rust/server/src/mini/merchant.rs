@@ -61,6 +61,10 @@ pub(super) async fn execute(
         Op::AddChannel | Op::SetChannel | Op::RemoveChannel => {
             channel::write(tx, who, staff, op, ticket, body).await
         }
+        Op::OwnPayment | Op::SavePayment => {
+            shop::payment(tx, shop, staff, (op == Op::SavePayment).then_some(body)).await
+        }
+        Op::RemovePlan => shop::remove_plan(tx, shop, staff, ticket).await,
         Op::OwnChannels => {
             let rows: Vec<Value> = sqlx::query_scalar(
                 "SELECT json_build_object('id',id,'title',title,'url',url,'is_active',is_active)

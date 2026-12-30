@@ -13,6 +13,7 @@ mod preferences;
 mod receipts;
 mod reports;
 mod services;
+mod shop;
 mod stock;
 mod tickets;
 use crate::App;
@@ -46,6 +47,9 @@ enum Op {
     AddChannel,
     SetChannel,
     RemoveChannel,
+    OwnPayment,
+    SavePayment,
+    RemovePlan,
     OwnChannels,
     PartnerList,
     PartnerThread,
@@ -111,6 +115,16 @@ pub fn routes() -> Router<App> {
         return Router::new();
     }
     Router::new()
+        .route(
+            "/api/webapp/own/payment",
+            get(handle)
+                .layer(Extension(Op::OwnPayment))
+                .merge(put(handle).layer(Extension(Op::SavePayment))),
+        )
+        .route(
+            "/api/webapp/own/plans/{plan_id}",
+            delete(handle).layer(Extension(Op::RemovePlan)),
+        )
         .route(
             "/api/webapp/services",
             get(handle).layer(Extension(Op::Services)),
@@ -468,6 +482,9 @@ async fn run(
             | Op::AddChannel
             | Op::SetChannel
             | Op::RemoveChannel
+            | Op::OwnPayment
+            | Op::SavePayment
+            | Op::RemovePlan
             | Op::OwnChannels
             | Op::PartnerList
             | Op::PartnerThread
@@ -525,6 +542,9 @@ async fn run(
             | Op::AddChannel
             | Op::SetChannel
             | Op::RemoveChannel
+            | Op::OwnPayment
+            | Op::SavePayment
+            | Op::RemovePlan
             | Op::OwnChannels
             | Op::PartnerList
             | Op::PartnerThread
@@ -537,6 +557,7 @@ async fn run(
                     op,
                     path.get("row_id")
                         .or_else(|| path.get("telegram_id"))
+                        .or_else(|| path.get("plan_id"))
                         .copied()
                         .unwrap_or(id),
                     body,
