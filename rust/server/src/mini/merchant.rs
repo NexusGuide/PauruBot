@@ -61,6 +61,7 @@ pub(super) async fn execute(
         Op::AddChannel | Op::SetChannel | Op::RemoveChannel => {
             channel::write(tx, who, staff, op, ticket, body).await
         }
+        Op::SaveFeatures => shop::features(tx, shop, staff, body).await,
         Op::OwnPayment | Op::SavePayment => {
             shop::payment(tx, shop, staff, (op == Op::SavePayment).then_some(body)).await
         }

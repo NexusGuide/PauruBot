@@ -872,6 +872,55 @@ async def main():
                 await conn.execute(text("UPDATE shops SET own_mode='partner_panels' WHERE id=2"))
                 await conn.commit()
                 assert (await c.put(payment_path, json=setting)).status_code == 403
+                features = "own/features"
+                rules = {
+                    "trial": {"enabled": True, "days": 7, "gb": 10, "daily_quota": 15},
+                    "renew": {"enabled": True, "carry": True},
+                    "extra_gb": {"enabled": True, "price": 3000, "min": 5, "max": 30},
+                    "extra_days": {"enabled": False, "price": 0},
+                }
+                assert (await c.put(features, json=rules)).status_code == 409
+                await conn.execute(
+                    m.Panel.__table__.insert(),
+                    {
+                        "shop_id": 2,
+                        "name": "child",
+                        "kind": "pasarguard",
+                        "base_url": "https://example.invalid",
+                        "username": "child",
+                        "password_enc": "unused",
+                        "options": {"existing": True},
+                    },
+                )
+                await conn.commit()
+                invalid = dict(rules, extra_gb=dict(rules["extra_gb"], min=40))
+                assert (await c.put(features, json=invalid)).json()["detail"] == "own_extra_range"
+                updated = (await c.put(features, json=rules)).json()
+                assert updated["features"]["extra_gb"]["bounds"] == [5, 30], updated
+                assert (await conn.execute(text("SELECT options FROM panels WHERE shop_id=2"))).scalar_one()[
+                    "existing"
+                ]
+                from paurubot.db.models.partner import PartnerBotConfig
+
+                await conn.execute(
+                    PartnerBotConfig.__table__.insert(),
+                    {
+                        "shop_id": 2,
+                        "parent_shop_id": 1,
+                        "customer_id": cid,
+                        "allow_trials": True,
+                        "trial_max_gb": 2,
+                        "trial_max_days": 1,
+                        "trial_max_daily": 4,
+                        "min_price_per_gb": 4000,
+                    },
+                )
+                await conn.commit()
+                refused = await c.put(features, json=rules)
+                assert refused.status_code == 422 and refused.json()["detail"]["floor"] == 4000
+                rules["extra_gb"]["price"] = 4500
+                clamped = (await c.put(features, json=rules)).json()["features"]["trial"]
+                assert clamped == {"enabled": True, "days": 1, "gb": 2, "daily_quota": 4}
                 thread_path = "own/partner-tickets"
                 opened = await c.post(thread_path, json={"subject": "نمونه", "body": "سوال"})
                 assert opened.status_code == 201, opened.text

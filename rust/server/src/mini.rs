@@ -48,6 +48,7 @@ enum Op {
     SetChannel,
     RemoveChannel,
     OwnPayment,
+    SaveFeatures,
     SavePayment,
     RemovePlan,
     OwnChannels,
@@ -115,6 +116,10 @@ pub fn routes() -> Router<App> {
         return Router::new();
     }
     Router::new()
+        .route(
+            "/api/webapp/own/features",
+            put(handle).layer(Extension(Op::SaveFeatures)),
+        )
         .route(
             "/api/webapp/own/payment",
             get(handle)
@@ -483,6 +488,7 @@ async fn run(
             | Op::SetChannel
             | Op::RemoveChannel
             | Op::OwnPayment
+            | Op::SaveFeatures
             | Op::SavePayment
             | Op::RemovePlan
             | Op::OwnChannels
@@ -543,6 +549,7 @@ async fn run(
             | Op::SetChannel
             | Op::RemoveChannel
             | Op::OwnPayment
+            | Op::SaveFeatures
             | Op::SavePayment
             | Op::RemovePlan
             | Op::OwnChannels
@@ -717,6 +724,9 @@ async fn run(
             }
             _ => return Err(BAD),
         };
+        if op == Op::SaveFeatures && data.get("detail").is_some() {
+            return Ok((StatusCode::UNPROCESSABLE_ENTITY, Json(data)).into_response());
+        }
         tx.commit().await?;
         if op == Op::Close {
             let _: redis::RedisResult<i64> = redis::cmd("DEL")

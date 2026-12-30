@@ -144,3 +144,105 @@ pub(super) async fn payment(
     sqlx::query("INSERT INTO audit_log(shop_id,actor_type,actor_id,action,entity,entity_id,after,ip,created_at) VALUES($1,'staff',$2,'own.payment','shop',$1,$3,'telegram-webapp',now())").bind(shop).bind(staff).bind(audit).execute(&mut **tx).await?;
     Ok(json!({"card":card,"order_expire_minutes":minutes}))
 }
+
+#[derive(serde::Deserialize, serde::Serialize)]
+struct Trial {
+    enabled: bool,
+    gb: i64,
+    days: i64,
+    #[serde(default)]
+    daily_quota: i64,
+}
+#[derive(serde::Deserialize, serde::Serialize)]
+struct Renewal {
+    enabled: bool,
+    #[serde(default)]
+    carry: bool,
+}
+#[derive(serde::Deserialize, serde::Serialize)]
+struct Extra {
+    enabled: bool,
+    price: i64,
+    #[serde(default)]
+    min: i64,
+    #[serde(default)]
+    max: i64,
+}
+impl Extra {
+    fn validate(&self, cap: i64) -> Result<()> {
+        if !(0..=1_000_000_000).contains(&self.price)
+            || !(0..=10000).contains(&self.min)
+            || !(0..=10000).contains(&self.max)
+        {
+            return Err(BAD);
+        }
+        if self.max > cap || self.min > cap || (self.max != 0 && self.min > self.max) {
+            return Err(Fail(422, "own_extra_range"));
+        }
+        Ok(())
+    }
+    fn view(&self, cap: i64) -> Value {
+        let mut value = json!(self);
+        value["bounds"] = json!(pauru_core::operations::extra_bounds(
+            self.min, self.max, cap
+        ));
+        value
+    }
+}
+#[derive(serde::Deserialize)]
+struct Features {
+    trial: Trial,
+    renew: Renewal,
+    extra_gb: Extra,
+    extra_days: Extra,
+}
+
+pub(super) async fn features(
+    tx: &mut Transaction<'_, Postgres>,
+    shop: i64,
+    staff: i64,
+    body: Bytes,
+) -> Result<Value> {
+    let Features {
+        mut trial,
+        renew,
+        extra_gb: gb,
+        extra_days: days,
+    } = serde_json::from_slice(&body).map_err(|_| BAD)?;
+    if !(1..=100).contains(&trial.gb)
+        || !(1..=30).contains(&trial.days)
+        || !(0..=10000).contains(&trial.daily_quota)
+    {
+        return Err(BAD);
+    }
+    gb.validate(10000)?;
+    days.validate(3650)?;
+    if trial.enabled {
+        allow(tx, shop, "trials").await?
+    }
+    if gb.enabled || days.enabled {
+        allow(tx, shop, "extras").await?
+    }
+    if (gb.enabled && gb.price == 0) || (days.enabled && days.price == 0) {
+        return Err(Fail(422, "own_extra_price"));
+    }
+    if let Some((floor_gb,floor_day,allowed,max_gb,max_days,max_daily))=sqlx::query_as::<_,(i64,i64,bool,i32,i32,i32)>("SELECT min_price_per_gb,min_price_per_day,allow_trials,trial_max_gb,trial_max_days,trial_max_daily FROM partner_bot_configs WHERE shop_id=$1 FOR SHARE").bind(shop).fetch_optional(&mut **tx).await?{
+ for (extra,floor,error) in [(&gb,floor_gb,"partner_extra_gb_below_floor"),(&days,floor_day,"partner_extra_day_below_floor")]{
+ if extra.enabled&&extra.price<floor{return Ok(json!({"detail":{"error":error,"floor":floor}}))}
+ }
+ (trial.enabled,trial.gb,trial.days,trial.daily_quota)=pauru_core::partners::trial(allowed,trial.enabled,(trial.gb,trial.days,trial.daily_quota),(max_gb.into(),max_days.into(),max_daily.into()));
+ }
+    let mut cfg = json!({"trial_enabled":trial.enabled,"trial_gb":trial.gb,"trial_days":trial.days,"trial_daily_quota":trial.daily_quota,
+ "renew_mode":if renew.carry{"extend_carry"}else{"extend_reset"},"extras_enabled":gb.enabled||days.enabled,
+ "extra_gb_price":gb.price,"extra_gb_min":gb.min,"extra_gb_max":gb.max,"extra_day_price":days.price,"extra_day_min":days.min,"extra_day_max":days.max});
+    let options = json!({"allow_renewals":renew.enabled,"sell_extra_volume":gb.enabled,"sell_extra_days":days.enabled});
+    sqlx::query("UPDATE panels SET options=coalesce(options::jsonb,'{}'::jsonb)||$2::jsonb,updated_at=now() WHERE shop_id=$1 AND id=(SELECT id FROM panels WHERE shop_id=$1 ORDER BY id LIMIT 1) RETURNING id")
+ .bind(shop).bind(options).fetch_optional(&mut **tx).await?.ok_or(Fail(409,"own_panel_unreachable"))?;
+    sqlx::query("INSERT INTO shop_settings(shop_id,key,value) SELECT $1,key,value FROM jsonb_each($2) ORDER BY key ON CONFLICT(shop_id,key) DO UPDATE SET value=excluded.value")
+ .bind(shop).bind(&cfg).execute(&mut **tx).await?;
+    cfg["allow_renewals"] = json!(renew.enabled);
+    sqlx::query("INSERT INTO audit_log(shop_id,actor_type,actor_id,action,entity,entity_id,after,ip,created_at) VALUES($1,'staff',$2,'own.features','shop',$1,$3,'telegram-webapp',now())").bind(shop).bind(staff).bind(cfg).execute(&mut **tx).await?;
+    Ok(
+        json!({"features":{"trial":trial,"renew":renew,"extra_gb":gb.view(10000),"extra_days":days.view(3650)}}),
+    )
+}

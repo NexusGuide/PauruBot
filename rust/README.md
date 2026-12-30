@@ -274,6 +274,7 @@ and per-customer volume alert preferences. The smoke suite compares nine
 synthetic panel variants with the Python service projection.
 Merchant payment settings force manual receipt review and only retain the
 last four digits in the audit entry. Used plans are archived on deletion.
+Merchant feature settings enforce parent price floors and trial limits.
 Adding a channel calls Telegram to confirm bot administrator access. Text submissions enqueue notification jobs in
 the same transaction. Use a disposable PostgreSQL database and Redis instance,
 BOT_TOKEN and MASTER_KEY. These handlers write customer and audit records.
