@@ -367,6 +367,64 @@ async def main():
                         ex=120,
                     )
                 assert (await c.get(progress_path)).json()["percent"] == 40
+                pending = []
+                for name in ["card", "stars", "hosted", "crypto", "uncertain", "expired"]:
+                    checkout = {"provider_ref": "ref", "redirect_url": "https://pay.example.org/saved"}
+                    if name == "card":
+                        checkout["instructions"] = {
+                            "accounts": [{"number": "0000", "holder": "test", "secret": "private-field"}]
+                        }
+                    if name == "crypto":
+                        checkout["instructions"] = {
+                            "network": "example",
+                            "amount": "2",
+                            "address": "placeholder",
+                            "label": "Test",
+                        }
+                    meta = {"checkout_intent_v1": {"request": {"provider": name}, "checkout": checkout}}
+                    if name == "uncertain":
+                        meta["order_attempt_v1"] = {"state": "uncertain"}
+                    pending.append(
+                        {
+                            "shop_id": 1,
+                            "customer_id": cid,
+                            "purpose": "topup",
+                            "provider": name,
+                            "idempotency_key": str(uuid4()),
+                            "status": "pending",
+                            "amount": 100,
+                            "provider_ref": "ref",
+                            "meta": meta,
+                            "expires_at": start if name == "expired" else None,
+                        }
+                    )
+                await conn.execute(m.Payment.__table__.insert(), pending)
+                await conn.commit()
+                inbox = (await c.get("payments")).json()
+                assert [v["action"] for v in inbox["items"]] == [
+                    "status",
+                    "review",
+                    "resume",
+                    "resume",
+                    "status",
+                    "resume",
+                ], inbox
+                assert len((await c.get("payments?before=3")).json()["items"]) == 2
+                assert (await c.get("payments?before=0")).status_code == 422
+                status = (await c.get("payments/1")).json()
+                assert not status["fulfilled"] and "snapshot" not in status
+                saved = await c.get("payments/1/resume")
+                assert (
+                    "private-field" not in saved.text
+                    and saved.json()["payment"]["accounts"][0]["number"] == "0000"
+                )
+                for pid in (2, 5, 6):
+                    assert (await c.get(f"payments/{pid}/resume")).status_code == 409
+                assert (await c.get("payments/3/resume")).json()["payment"][
+                    "redirect_url"
+                ] == "https://pay.example.org/saved"
+                assert (await c.get("payments/4/resume")).json()["payment"]["crypto"]["amount"] == "2"
+                assert (await conn.execute(text("SELECT count(*) FROM payments"))).scalar_one() == 6
                 first_page = (await c.get("announcements?limit=1")).json()
                 assert first_page["next_before"] == 2, first_page
                 assert (await c.get("announcements?before=2")).json()["items"][0]["id"] == 1
@@ -387,6 +445,9 @@ async def main():
                 assert (await c.post(dispute, json=report)).status_code == 404
                 assert (await c.get(apply_path)).json() == {"application": None}
                 assert (await c.get(progress_path)).status_code == 404
+                assert (await c.get("payments")).json()["items"] == []
+                assert (await c.get("payments/1")).status_code == 404
+                assert (await c.get("payments/1/resume")).status_code == 404
                 other_lot = (await c.get("lottery")).json()["lottery"]
                 assert not other_lot["joined"] and not other_lot["board"][0]["is_me"]
                 await conn.execute(text("UPDATE lotteries SET mode='points',points_per=1000"))
@@ -619,6 +680,7 @@ async def main():
                     )
                 ).one()
                 assert tuple(versions) == (False, 4)
+                c.headers["x-telegram-init-data"] = child_data(user + 2)
                 thread_path = "own/partner-tickets"
                 opened = await c.post(thread_path, json={"subject": "نمونه", "body": "سوال"})
                 assert opened.status_code == 201, opened.text
@@ -635,7 +697,7 @@ async def main():
                 c.headers["x-telegram-init-data"] = child_data(user + 1)
                 assert (await c.get(thread_path + "/1")).status_code == 403
                 assert (await c.get("own/admins")).status_code == 403
-                c.headers["x-telegram-init-data"] = raw
+                c.headers["x-telegram-init-data"] = other
                 await conn.execute(text("UPDATE customers SET is_banned=true"))
                 await conn.commit()
                 assert (await c.get("gate")).status_code == 403

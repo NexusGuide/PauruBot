@@ -7,6 +7,7 @@ mod history;
 mod inbox;
 mod lottery;
 mod merchant;
+mod payments;
 mod preferences;
 mod reports;
 mod stock;
@@ -57,6 +58,9 @@ enum Op {
     Apply,
     Application,
     Install,
+    Payments,
+    Payment,
+    Resume,
     Inventory,
     Content,
     File,
@@ -97,6 +101,18 @@ pub fn routes() -> Router<App> {
         return Router::new();
     }
     Router::new()
+        .route(
+            "/api/webapp/payments",
+            get(handle).layer(Extension(Op::Payments)),
+        )
+        .route(
+            "/api/webapp/payments/{payment_id}",
+            get(handle).layer(Extension(Op::Payment)),
+        )
+        .route(
+            "/api/webapp/payments/{payment_id}/resume",
+            get(handle).layer(Extension(Op::Resume)),
+        )
         .route(
             "/api/webapp/partner-apply",
             get(handle)
@@ -429,6 +445,9 @@ async fn run(
             | Op::Apply
             | Op::Application
             | Op::Install
+            | Op::Payments
+            | Op::Payment
+            | Op::Resume
             | Op::Inventory
             | Op::Content
             | Op::File
@@ -503,6 +522,17 @@ async fn run(
                 .await?
             }
             Op::Install => apply::progress(&mut redis, account.id, install.ok_or(BAD)?).await?,
+            Op::Payments | Op::Payment | Op::Resume => {
+                payments::execute(
+                    &mut tx,
+                    who.shop,
+                    account.id,
+                    path.get("payment_id").copied(),
+                    op,
+                    query,
+                )
+                .await?
+            }
             Op::Inventory => stock::list(&mut tx, who.shop, account.id, query).await?,
             Op::Content | Op::File => {
                 let download = stock::deliver(
