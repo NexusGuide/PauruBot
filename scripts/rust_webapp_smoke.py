@@ -399,12 +399,54 @@ async def main():
                     "detail"
                 ] == "ticket_limit"
                 c.headers["x-telegram-init-data"] = raw
+                assert (await c.get("own/admins")).status_code == 403
+                child_token = secrets.token_urlsafe(32)
+                child_cipher = secretbox._fernet(env["MASTER_KEY"].encode(), "bot-token")
+                async with AsyncSession(conn) as session:
+                    child = m.Shop(
+                        parent_id=1,
+                        title="Child",
+                        bot_username="child_bot",
+                        own_mode="partner_panels",
+                        own_owner_customer_id=cid,
+                        bot_token_enc=child_cipher.encrypt(child_token.encode()).decode(),
+                    )
+                    session.add(child)
+                    await session.flush()
+                    session.add(
+                        m.Staff(shop_id=child.id, telegram_id=user, role="merchant", display_name="Merchant")
+                    )
+                    await session.commit()
+                await conn.commit()
+
+                def child_data(uid):
+                    return sign_init_data({"auth_date": now, "user": json.dumps({"id": uid})}, child_token)
+
+                c.headers["x-telegram-init-data"] = child_data(user)
+                admins = (await c.get("own/admins")).json()
+                assert admins["admins"][0]["name"] == "Merchant" and not admins["can_edit"], admins
+                assert (await c.get("own/channels")).json() == {"channels": [], "limit": 5}
+                thread_path = "own/partner-tickets"
+                opened = await c.post(thread_path, json={"subject": "نمونه", "body": "سوال"})
+                assert opened.status_code == 201, opened.text
+                assert (await c.get(thread_path)).json()["items"][0]["id"] == 1
+                assert (await c.post(thread_path + "/1/reply", json={"body": "next"})).json()[
+                    "status"
+                ] == "open"
+                thread = (await c.get(thread_path + "/1")).json()
+                assert [v["body"] for v in thread["messages"]] == ["سوال", "next"]
+                assert (await c.get(thread_path + "/99")).status_code == 404
+                await conn.execute(text("UPDATE partner_tickets SET status='closed'"))
+                await conn.commit()
+                assert (await c.post(thread_path + "/1/reply", json={"body": "blocked"})).status_code == 422
+                c.headers["x-telegram-init-data"] = child_data(user + 1)
+                assert (await c.get(thread_path + "/1")).status_code == 403
+                assert (await c.get("own/admins")).status_code == 403
+                c.headers["x-telegram-init-data"] = raw
                 await conn.execute(text("UPDATE customers SET is_banned=true"))
                 await conn.commit()
                 assert (await c.get("gate")).status_code == 403
-            print(
-                "Mini App join, signed phone, versioned terms, preferences, groups, wallet, ticket isolation and ban checks passed"
-            )
+            print("Mini App customer, merchant, inventory, reporting, usage and isolation checks passed")
         finally:
             if proc and proc.returncode is None:
                 proc.terminate()

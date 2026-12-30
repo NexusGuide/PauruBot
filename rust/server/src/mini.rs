@@ -2,6 +2,7 @@
 mod help;
 mod history;
 mod inbox;
+mod merchant;
 mod preferences;
 mod reports;
 mod stock;
@@ -31,6 +32,12 @@ use zeroize::Zeroizing;
 
 #[derive(Clone, Copy, PartialEq)]
 enum Op {
+    OwnAdmins,
+    OwnChannels,
+    PartnerList,
+    PartnerThread,
+    PartnerNew,
+    PartnerReply,
     Inventory,
     Content,
     File,
@@ -71,6 +78,28 @@ pub fn routes() -> Router<App> {
         return Router::new();
     }
     Router::new()
+        .route(
+            "/api/webapp/own/admins",
+            get(handle).layer(Extension(Op::OwnAdmins)),
+        )
+        .route(
+            "/api/webapp/own/channels",
+            get(handle).layer(Extension(Op::OwnChannels)),
+        )
+        .route(
+            "/api/webapp/own/partner-tickets",
+            get(handle)
+                .layer(Extension(Op::PartnerList))
+                .merge(post(handle).layer(Extension(Op::PartnerNew))),
+        )
+        .route(
+            "/api/webapp/own/partner-tickets/{ticket_id}",
+            get(handle).layer(Extension(Op::PartnerThread)),
+        )
+        .route(
+            "/api/webapp/own/partner-tickets/{ticket_id}/reply",
+            post(handle).layer(Extension(Op::PartnerReply)),
+        )
         .route(
             "/api/webapp/stock",
             get(handle).layer(Extension(Op::Inventory)),
@@ -302,7 +331,13 @@ async fn run(
     }
     if matches!(
         op,
-        Op::Inventory
+        Op::OwnAdmins
+            | Op::OwnChannels
+            | Op::PartnerList
+            | Op::PartnerThread
+            | Op::PartnerNew
+            | Op::PartnerReply
+            | Op::Inventory
             | Op::Content
             | Op::File
             | Op::Usage
@@ -328,6 +363,14 @@ async fn run(
         }
         let id = path.get("ticket_id").copied().unwrap_or_default();
         let data = match op {
+            Op::OwnAdmins
+            | Op::OwnChannels
+            | Op::PartnerList
+            | Op::PartnerThread
+            | Op::PartnerNew
+            | Op::PartnerReply => {
+                merchant::execute(&mut tx, &who, account.id, op, id, body).await?
+            }
             Op::Inventory => stock::list(&mut tx, who.shop, account.id, query).await?,
             Op::Content | Op::File => {
                 let download = stock::deliver(
@@ -420,6 +463,9 @@ async fn run(
                 .arg(format!("mark:ticket_alerted:{id}"))
                 .query_async(&mut redis)
                 .await;
+        }
+        if op == Op::PartnerNew {
+            return Ok((StatusCode::CREATED, Json(data)).into_response());
         }
         return Ok(Json(data).into_response());
     }
