@@ -426,6 +426,50 @@ async def main():
                 admins = (await c.get("own/admins")).json()
                 assert admins["admins"][0]["name"] == "Merchant" and not admins["can_edit"], admins
                 assert (await c.get("own/channels")).json() == {"channels": [], "limit": 5}
+                await conn.execute(
+                    m.ForcedChannel.__table__.insert(),
+                    [
+                        {
+                            "shop_id": s,
+                            "chat_id": "-100123",
+                            "title": "Test",
+                            "url": "https://t.me/test",
+                            "is_active": False,
+                        }
+                        for s in [1, 2]
+                    ],
+                )
+                await conn.execute(
+                    m.ShopSetting.__table__.insert(),
+                    {"shop_id": 1, "key": "child_bot_default_features", "value": {"forced_join": False}},
+                )
+                await conn.commit()
+                channel = "own/channels/2"
+                assert (await c.post("own/channels", json={"channel": "  "})).status_code == 403
+                assert (await c.put(channel, json={"is_active": True})).status_code == 403
+                assert (await c.delete("own/channels/1")).status_code == 404
+                await conn.execute(
+                    m.ShopSetting.__table__.insert(),
+                    {"shop_id": 2, "key": "child_bot_features", "value": {"forced_join": True}},
+                )
+                await conn.commit()
+                assert (await c.post("own/channels", json={"channel": "  "})).status_code == 422
+                updated = (await c.put(channel, json={"is_active": True})).json()
+                assert updated["channel"]["is_active"], updated
+                assert (await c.delete(channel)).json() == {"deleted": True}
+                assert (await c.get("own/channels")).json()["channels"] == []
+                actions = (
+                    (
+                        await conn.execute(
+                            text(
+                                "SELECT action FROM audit_log WHERE entity='channel' AND shop_id=2 ORDER BY id"
+                            )
+                        )
+                    )
+                    .scalars()
+                    .all()
+                )
+                assert actions == ["own.channel.set", "own.channel.remove"]
                 thread_path = "own/partner-tickets"
                 opened = await c.post(thread_path, json={"subject": "نمونه", "body": "سوال"})
                 assert opened.status_code == 201, opened.text

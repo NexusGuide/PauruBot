@@ -47,8 +47,8 @@ pub(super) async fn execute(
     body: Bytes,
 ) -> Result<Value> {
     let shop = who.shop;
-    let parent: Option<i64> = sqlx::query_scalar(
-        "SELECT s.parent_id::bigint FROM shops s JOIN staff f ON f.shop_id=s.id
+    let (parent, staff): (Option<i64>, i64) = sqlx::query_as(
+        "SELECT s.parent_id::bigint,f.id::bigint FROM shops s JOIN staff f ON f.shop_id=s.id
  WHERE s.id=$1 AND f.telegram_id=$2 AND f.role='merchant' AND f.is_active
  AND (s.own_account_id IS NOT NULL OR s.own_mode='partner_panels') FOR SHARE OF f",
     )
@@ -58,6 +58,9 @@ pub(super) async fn execute(
     .await?
     .ok_or(FORBIDDEN)?;
     match op {
+        Op::AddChannel | Op::SetChannel | Op::RemoveChannel => {
+            channel::write(tx, who, staff, op, ticket, body).await
+        }
         Op::OwnChannels => {
             let rows: Vec<Value> = sqlx::query_scalar(
                 "SELECT json_build_object('id',id,'title',title,'url',url,'is_active',is_active)

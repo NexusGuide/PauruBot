@@ -1,4 +1,5 @@
 //! Development Mini App routes. Use the same signed Telegram identity for every gate.
+mod channel;
 mod help;
 mod history;
 mod inbox;
@@ -14,7 +15,7 @@ use axum::{
     extract::{DefaultBodyLimit, Path, Query, State},
     http::{HeaderMap, StatusCode},
     response::{IntoResponse, Response},
-    routing::{get, post, put},
+    routing::{delete, get, post, put},
 };
 use pauru_server::webapp::{
     self, BotKeys, Identity, Signed,
@@ -33,6 +34,9 @@ use zeroize::Zeroizing;
 #[derive(Clone, Copy, PartialEq)]
 enum Op {
     OwnAdmins,
+    AddChannel,
+    SetChannel,
+    RemoveChannel,
     OwnChannels,
     PartnerList,
     PartnerThread,
@@ -84,7 +88,15 @@ pub fn routes() -> Router<App> {
         )
         .route(
             "/api/webapp/own/channels",
-            get(handle).layer(Extension(Op::OwnChannels)),
+            get(handle)
+                .layer(Extension(Op::OwnChannels))
+                .merge(post(handle).layer(Extension(Op::AddChannel))),
+        )
+        .route(
+            "/api/webapp/own/channels/{row_id}",
+            put(handle)
+                .layer(Extension(Op::SetChannel))
+                .merge(delete(handle).layer(Extension(Op::RemoveChannel))),
         )
         .route(
             "/api/webapp/own/partner-tickets",
@@ -332,6 +344,9 @@ async fn run(
     if matches!(
         op,
         Op::OwnAdmins
+            | Op::AddChannel
+            | Op::SetChannel
+            | Op::RemoveChannel
             | Op::OwnChannels
             | Op::PartnerList
             | Op::PartnerThread
@@ -364,12 +379,23 @@ async fn run(
         let id = path.get("ticket_id").copied().unwrap_or_default();
         let data = match op {
             Op::OwnAdmins
+            | Op::AddChannel
+            | Op::SetChannel
+            | Op::RemoveChannel
             | Op::OwnChannels
             | Op::PartnerList
             | Op::PartnerThread
             | Op::PartnerNew
             | Op::PartnerReply => {
-                merchant::execute(&mut tx, &who, account.id, op, id, body).await?
+                merchant::execute(
+                    &mut tx,
+                    &who,
+                    account.id,
+                    op,
+                    path.get("row_id").copied().unwrap_or(id),
+                    body,
+                )
+                .await?
             }
             Op::Inventory => stock::list(&mut tx, who.shop, account.id, query).await?,
             Op::Content | Op::File => {
@@ -604,10 +630,7 @@ async fn check(
     {
         return Ok(vec![]);
     }
-    let enabled:bool=sqlx::query_scalar("SELECT parent_id IS NULL OR coalesce(
-      (SELECT (value->>'forced_join')::boolean FROM shop_settings WHERE shop_id=s.id AND key='child_bot_features'),
-      (SELECT (value->>'forced_join')::boolean FROM shop_settings WHERE shop_id=s.parent_id AND key='child_bot_default_features'),true)
-      FROM shops s WHERE s.id=$1").bind(who.shop).fetch_one(&mut **tx).await?;
+    let enabled = channel::enabled(tx, who.shop).await?;
     if !enabled {
         return Ok(vec![]);
     }
