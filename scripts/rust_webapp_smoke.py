@@ -1002,6 +1002,26 @@ async def main():
                 c.headers["x-telegram-init-data"] = child_data(user + 3)
                 assert (await c.get(cards_path)).json()["items"] == []
                 c.headers["x-telegram-init-data"] = child_data(user + 2)
+                logo = "brand/logo"
+                assert (await c.get(logo)).status_code == 404
+                await conn.execute(
+                    m.ShopSetting.__table__.insert(), {"shop_id": 2, "key": "miniapp_logo", "value": True}
+                )
+                await conn.commit()
+                async with Redis.from_url(os.environ["REDIS_URL"]) as kv:
+                    key = "brand-logo:2"
+                    assert await kv.set(key, "-", nx=True, ex=120)
+                    try:
+                        assert (await c.get(logo)).status_code == 404
+                        await kv.set(key, "/9j/2Q==", ex=120)
+                        photo = await c.get(logo)
+                        assert (
+                            photo.content == bytes.fromhex("ffd8ffd9")
+                            and photo.headers["content-type"] == "image/jpeg"
+                        )
+                        assert photo.headers["cache-control"] == "private, max-age=3600"
+                    finally:
+                        await kv.delete(key)
                 thread_path = "own/partner-tickets"
                 opened = await c.post(thread_path, json={"subject": "نمونه", "body": "سوال"})
                 assert opened.status_code == 201, opened.text

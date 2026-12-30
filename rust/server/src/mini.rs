@@ -6,6 +6,7 @@ mod channel;
 mod help;
 mod history;
 mod inbox;
+mod logo;
 mod lottery;
 mod merchant;
 mod orders;
@@ -82,6 +83,7 @@ enum Op {
     Rename,
     Volume,
     Cards,
+    Logo,
     Inventory,
     Content,
     File,
@@ -122,6 +124,10 @@ pub fn routes() -> Router<App> {
         return Router::new();
     }
     Router::new()
+        .route(
+            "/api/webapp/brand/logo",
+            get(handle).layer(Extension(Op::Logo)),
+        )
         .route(
             "/api/webapp/cards/verification",
             get(handle).layer(Extension(Op::Cards)),
@@ -405,6 +411,9 @@ async fn handle(
         )
             .into_response(),
     };
+    if op == Op::Logo && response.status().is_success() {
+        return response;
+    }
     response.headers_mut().insert(
         "cache-control",
         axum::http::HeaderValue::from_static("no-store"),
@@ -540,6 +549,7 @@ async fn run(
             | Op::Rename
             | Op::Volume
             | Op::Cards
+            | Op::Logo
             | Op::Inventory
             | Op::Content
             | Op::File
@@ -666,6 +676,14 @@ async fn run(
                 .await?
             }
             Op::Cards => cards::status(&mut tx, who.shop, account.id).await?,
+            Op::Logo => {
+                let enabled:bool=sqlx::query_scalar("SELECT EXISTS(SELECT FROM shop_settings WHERE shop_id=$1 AND key='miniapp_logo' AND value::jsonb='true'::jsonb)").bind(who.shop).fetch_one(&mut *tx).await?;
+                if !enabled {
+                    return Err(Fail(404, "no_logo"));
+                }
+                tx.commit().await?;
+                return logo::serve(&mut redis, &who).await;
+            }
             Op::Inventory => stock::list(&mut tx, who.shop, account.id, query).await?,
             Op::Content | Op::File => {
                 let download = stock::deliver(
