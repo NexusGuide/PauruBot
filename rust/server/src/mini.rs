@@ -1,6 +1,7 @@
 //! Development Mini App routes. Use the same signed Telegram identity for every gate.
 mod accounts;
 mod apply;
+mod cards;
 mod channel;
 mod help;
 mod history;
@@ -80,6 +81,7 @@ enum Op {
     Services,
     Rename,
     Volume,
+    Cards,
     Inventory,
     Content,
     File,
@@ -120,6 +122,10 @@ pub fn routes() -> Router<App> {
         return Router::new();
     }
     Router::new()
+        .route(
+            "/api/webapp/cards/verification",
+            get(handle).layer(Extension(Op::Cards)),
+        )
         .route(
             "/api/webapp/own/payout-destination",
             put(handle).layer(Extension(Op::Destination)),
@@ -533,6 +539,7 @@ async fn run(
             | Op::Services
             | Op::Rename
             | Op::Volume
+            | Op::Cards
             | Op::Inventory
             | Op::Content
             | Op::File
@@ -658,6 +665,7 @@ async fn run(
                 )
                 .await?
             }
+            Op::Cards => cards::status(&mut tx, who.shop, account.id).await?,
             Op::Inventory => stock::list(&mut tx, who.shop, account.id, query).await?,
             Op::Content | Op::File => {
                 let download = stock::deliver(

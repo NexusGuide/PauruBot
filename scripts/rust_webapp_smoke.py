@@ -967,6 +967,41 @@ async def main():
                 assert len(history["items"]) == 1 and history["items"][0]["destination"] == "1234"
                 assert history["summary"]["remaining_payable"] == 1000
                 c.headers["x-telegram-init-data"] = child_data(user + 2)
+                cards_path = "cards/verification"
+                assert not (await c.get(cards_path)).json()["enabled"]
+                await conn.execute(
+                    m.ShopSetting.__table__.insert(),
+                    [
+                        {"shop_id": 2, "key": "card_verify_enabled", "value": True},
+                        {"shop_id": 2, "key": "card_verify_min_amount", "value": 123},
+                    ],
+                )
+                await conn.commit()
+                assert (await c.get(cards_path)).json()["can_submit"]
+                await conn.execute(
+                    m.VerifiedCard.__table__.insert(),
+                    [
+                        {
+                            "shop_id": 2,
+                            "customer_id": merchant_id,
+                            "last4": "4321",
+                            "masked": "****4321",
+                            "digest": "hidden",
+                            "photo_file_id": "private",
+                            "status": state,
+                        }
+                        for state in ["approved"] + ["rejected"] * 20
+                    ],
+                )
+                await conn.commit()
+                view = (await c.get(cards_path)).json()
+                assert view["approved"] and not view["can_submit"] and view["min_amount"] == 123
+                assert len(view["items"]) == 20 and all(
+                    set(i) == {"id", "masked", "status"} and i["status"] == "rejected" for i in view["items"]
+                )
+                c.headers["x-telegram-init-data"] = child_data(user + 3)
+                assert (await c.get(cards_path)).json()["items"] == []
+                c.headers["x-telegram-init-data"] = child_data(user + 2)
                 thread_path = "own/partner-tickets"
                 opened = await c.post(thread_path, json={"subject": "نمونه", "body": "سوال"})
                 assert opened.status_code == 201, opened.text

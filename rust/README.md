@@ -276,6 +276,8 @@ Merchant payment settings force manual receipt review and only retain the
 last four digits in the audit entry. Used plans are archived on deletion.
 Merchant feature settings enforce parent price floors and trial limits.
 Only linked owners can set a payout destination or request settlement.
+Card status returns only the latest 20 masked records, while all approvals
+and pending submissions count toward submission eligibility.
 Requests lock the partner configuration before calculating matured funds
 and subtracting pending withdrawals. They do not transfer money.
 Adding a channel calls Telegram to confirm bot administrator access. Text submissions enqueue notification jobs in
