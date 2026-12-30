@@ -88,13 +88,7 @@ pub(super) async fn execute(
                 .map(|b| format!("{b:02x}"))
                 .collect::<String>();
             let token = zeroize::Zeroizing::new(URL_SAFE_NO_PAD.encode(&bytes[6..]));
-            let hash = format!(
-                "{:x}",
-                Sha256::new()
-                    .chain_update(b"api-key:")
-                    .chain_update(token.as_bytes())
-                    .finalize()
-            );
+            let hash = key_hash(&token);
             let read = data.read_only.unwrap_or(true);
             let key_id:i64=sqlx::query_scalar("INSERT INTO staff_api_keys(staff_id,name,prefix,key_hash,read_only,expires_at,created_at) VALUES($1,$2,$3,$4,$5,$6::text::timestamptz,now()) RETURNING id::bigint").bind(staff).bind(name).bind(&prefix).bind(hash).bind(read).bind(&data.expires_at).fetch_one(&mut **tx).await?;
             secret = Some(format!("pbk_{prefix}_{}", token.as_str()));
@@ -131,4 +125,64 @@ pub(super) async fn execute(
         Some(key) => json!({"key":key,"item":item}),
         None => json!({"item":item}),
     })
+}
+
+pub(super) async fn authenticate(
+    app: &App,
+    headers: &HeaderMap,
+    action: Action<'_>,
+) -> Result<Value, Failure> {
+    use subtle::ConstantTimeEq;
+    let mut values = headers.get_all(header::AUTHORIZATION).iter();
+    let value = values
+        .next()
+        .and_then(|v| v.to_str().ok())
+        .ok_or(Failure::InvalidKey)?;
+    let (scheme, credential) = value.split_once(' ').ok_or(Failure::InvalidKey)?;
+    if !scheme.eq_ignore_ascii_case("bearer") || values.next().is_some() {
+        return Err(Failure::InvalidKey);
+    }
+    let (prefix, secret) = credential
+        .trim()
+        .strip_prefix("pbk_")
+        .and_then(|v| v.split_once('_'))
+        .ok_or(Failure::InvalidKey)?;
+    if prefix.len() != 12 || secret.len() != 43 {
+        return Err(Failure::InvalidKey);
+    }
+    let (key,staff_id,shop_id,version,hash,read_only):(i64,i64,i64,i32,String,bool)=sqlx::query_as(
+ "SELECT k.id,k.staff_id,s.shop_id,s.session_version,k.key_hash,k.read_only FROM staff_api_keys k
+ JOIN staff s ON s.id=k.staff_id WHERE k.prefix=$1 AND s.is_active AND k.revoked_at IS NULL
+ AND (k.expires_at IS NULL OR k.expires_at>now())").bind(prefix).fetch_optional(&app.db).await?.ok_or(Failure::InvalidKey)?;
+    if !bool::from(hash.as_bytes().ct_eq(key_hash(secret).as_bytes())) {
+        return Err(Failure::InvalidKey);
+    }
+    if matches!(
+        action,
+        Action::Keys(_) | Action::List | Action::Manage(_) | Action::Logout
+    ) {
+        return Err(Failure::BrowserRequired);
+    }
+    if read_only && action.writes() && !matches!(action,Action::ManageShop(r) if r.audited_view()) {
+        return Err(Failure::ReadOnlyKey);
+    }
+    let data = Session {
+        staff_id,
+        shop_id,
+        session_version: version.into(),
+        created_at: 0.,
+        ip: "127.0.0.1".into(),
+        csrf: String::new(),
+        acting_shop_id: None,
+    };
+    super::authorized(app, data, action, Some(key)).await
+}
+fn key_hash(secret: &str) -> String {
+    format!(
+        "{:x}",
+        Sha256::new()
+            .chain_update(b"api-key:")
+            .chain_update(secret.as_bytes())
+            .finalize()
+    )
 }

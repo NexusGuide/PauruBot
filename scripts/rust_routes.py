@@ -28,11 +28,19 @@ def registrations(source: str) -> set[tuple[str, str]]:
         # Axum can merge multiple method routers under the same .route().
         # Stop at the closing parenthesis so a later router cannot leak in.
         depth = 2
-        for token in re.finditer(r'"(?:\\.|[^"\\])*"|[()]|\.merge\(\s*(\w+)\(', source[match.end() :]):
+        for token in re.finditer(
+            r'"(?:\\.|[^"\\])*"|[()]|\.merge\(\s*(\w+)\(|\.(\w+)\(', source[match.end() :]
+        ):
             if token.group(1):
                 depth += 2
                 if token.group(1) in METHODS:
                     routes.add((token.group(1), normalize(path)))
+            elif token.group(2):
+                # Chained Axum verbs belong to the outer MethodRouter, not
+                # arbitrary method calls nested inside handler configuration.
+                if depth == 1 and token.group(2) in METHODS:
+                    routes.add((token.group(2), normalize(path)))
+                depth += 1
             elif token[0] == "(":
                 depth += 1
             elif token[0] == ")":

@@ -21,12 +21,7 @@ static SLOTS: Semaphore = Semaphore::const_new(2);
 
 pub fn routes() -> Router<App> {
     let router = Router::new().route("/api/setup/status", get(status));
-    if std::env::var("PAURU_RUST_LOGIN").as_deref() == Ok("1")
-        && matches!(
-            std::env::var("ENVIRONMENT").as_deref(),
-            Ok("test" | "development")
-        )
-    {
+    if enabled() {
         router
             .merge(super::keys::routes())
             .route(
@@ -425,4 +420,12 @@ async fn change(app: &App, headers: &HeaderMap, body: ChangePassword) -> Result<
         .await
         .map_err(|_| Failure::Unavailable)?;
     Ok(answer)
+}
+
+pub(super) fn enabled() -> bool {
+    std::env::var("PAURU_RUST_LOGIN").as_deref() == Ok("1")
+        && matches!(
+            std::env::var("ENVIRONMENT").as_deref(),
+            Ok("test" | "development")
+        )
 }

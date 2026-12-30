@@ -57,7 +57,7 @@ On dev, the native bridge validates and merges journal lines, calculates balance
 
 The development listener accepts existing browser sessions on `GET /api/auth/me`, `GET /api/auth/sessions` and `POST /api/auth/logout`. It reads staff state from PostgreSQL and validates the Redis session version and shop. The profile endpoint handles acting shops, reseller grants, profile expiry and child feature overrides. The sessions endpoint omits stale and foreign rows without pruning the Redis index. Logout requires a matching CSRF header and removes the current Redis session and index membership. Use isolated development Redis and PostgreSQL services.
 
-Login, bearer authentication, switching shops and revoking other sessions still use Python. The listener returns X-Request-ID and includes the same correlation ID in session and validation errors. The native permission matrix is checked against the existing matrix by the parity script and against docs/AUTHZ.md in the dev security suite.
+Development login, shop switching and session revocation use the opt-in routes described below. The listener returns X-Request-ID and includes the same correlation ID in session and validation errors. The native permission matrix is checked against the existing matrix by the parity script and against docs/AUTHZ.md in the dev security suite.
 
 ## Admin reports
 
@@ -83,7 +83,7 @@ The same listener supports paginated GET requests for `/api/admin/orders` and `/
 
 Changing a password increments the session version, revokes API keys and issues a new browser session. Tests check the replacement hash using the Python verifier.
 
-The development login flag also enables browser-only personal API key management. Only the creation response includes the secret. Bearer authentication is not yet available on the Rust listener.
+The development login flag also enables browser-only personal API key management. Only the creation response includes the secret. With this flag, personal bearer keys authenticate staff requests against the home shop. They cannot manage browser sessions, staff or keys, read panel secrets or administer backups. Read-only keys reject mutations.
 
 Use an isolated migrated development database with an existing owner, a test Redis instance and the frontend built with `npm ci && npm run build` in `frontend/`. Set `ENVIRONMENT=development` and `PAURU_RUST_LOGIN=1` before starting the listener, then open `http://127.0.0.1:8081/admin/`. This enables password login, switching into a direct child shop, returning to the home shop and revoking other sessions. Each writes to the development data stores. The listener deliberately treats all login traffic as loopback, including the shared address throttle. Do not expose it through a reverse proxy.
 

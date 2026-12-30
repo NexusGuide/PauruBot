@@ -1044,6 +1044,18 @@ def probe(env, cache, key, token, initial, replacement):
             assert secret.startswith("pbk_" + item["prefix"] + "_")
             assert c.get(path).json() == {"items": [item]}
             assert secret not in c.get(path).text and "key_hash" not in c.get(path).text
+            bearer = {"Authorization": "Bearer " + secret}
+            profile = c.get("/api/auth/me", headers=bearer)
+            assert profile.is_success, profile.status_code
+            assert profile.json()["csrf_token"] == ""
+            assert not {"staff.manage", "panels.secrets", "backups.manage"} & set(
+                profile.json()["permissions"]
+            )
+            assert c.get("/api/admin/dashboard", headers=bearer).is_success
+            assert c.get(path, headers=bearer).json()["error"] == "needs_browser_session"
+            assert c.get("/api/auth/sessions", headers=bearer).status_code == 403
+            assert c.get(path).json()["items"][0]["last_used_at"]
+            assert c.post("/api/admin/inbox/reset", headers=bearer).json()["error"] == "read_only_key"
             route = path + "/" + str(item["id"])
             login(2)
             assert c.get(path).json() == {"items": []}
@@ -1052,6 +1064,8 @@ def probe(env, cache, key, token, initial, replacement):
             assert c.delete(route).status_code == 403
             revoked = c.delete(route, headers=headers).json()["item"]
             assert revoked["revoked_at"] and c.delete(route, headers=headers).json()["item"] == revoked
+
+            assert c.get("/api/auth/me", headers=bearer).json()["error"] == "invalid_api_key"
 
             def issue(n):
                 return c.post(path, headers=headers, json={"name": str(n)}).status_code
@@ -1068,7 +1082,13 @@ def probe(env, cache, key, token, initial, replacement):
             login(1)
             change = "/api/auth/password"
             payload = {"current_password": initial, "new_password": replacement}
-            assert c.post(path, headers=headers, json={"name": "before change"}).is_success
+            writable = c.post(path, headers=headers, json={"name": "before change", "read_only": False})
+            key_headers = {"authorization": "Bearer " + writable.json()["key"]}
+            assert c.post("/api/admin/inbox/reset", headers=key_headers).json() == {"restored": 0}
+            assert (
+                c.delete(path + "/" + str(writable.json()["item"]["id"]), headers=key_headers).status_code
+                == 403
+            )
             assert c.post(change, headers={"x-csrf-token": "bad"}, json=payload).status_code == 403
             assert (
                 c.post(
@@ -1088,6 +1108,7 @@ def probe(env, cache, key, token, initial, replacement):
                 assert changed.is_success, changed.status_code
                 assert changed.json()["ok"] and changed.json()["csrf_token"] != "test"
                 assert not cache.exists(key, other)
+                assert c.get("/api/auth/me", headers=key_headers).status_code == 401
                 assert c.get("/api/auth/me", headers={"cookie": "pb_session=" + token}).status_code == 401
                 rotated = changed.cookies["pb_session"]
                 new_headers = {"cookie": "pb_session=" + rotated}
@@ -1147,6 +1168,7 @@ async def main():
                 ENVIRONMENT="test",
                 PAURU_RUST_MANAGEMENT_WRITES="1",
                 PAURU_RUST_LOGIN="1",
+                PAURU_RUST_INBOX_WRITES="1",
                 PAURU_RUST_PORT="0",
                 PUBLIC_URL="http://127.0.0.1",
             )

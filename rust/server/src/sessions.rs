@@ -64,6 +64,9 @@ impl Action<'_> {
     }
 }
 pub(crate) enum Failure {
+    InvalidKey,
+    ReadOnlyKey,
+    BrowserRequired,
     UnknownFeature(String),
     PartnerMissing(&'static str),
     TextProblems(Vec<String>),
@@ -110,6 +113,9 @@ fn key(headers: &HeaderMap) -> Option<String> {
 }
 
 async fn read(app: &App, headers: &HeaderMap, action: Action<'_>) -> Result<Value, Failure> {
+    if headers.contains_key(header::AUTHORIZATION) && login::enabled() {
+        return keys::authenticate(app, headers, action).await;
+    }
     let current = key(headers).ok_or(Failure::Missing)?;
     let mut cache = app
         .redis
@@ -271,6 +277,14 @@ pub(crate) async fn response(app: &App, headers: &HeaderMap, action: Action<'_>)
             StatusCode::UNPROCESSABLE_ENTITY,
             json!({"error":"bad_sort"}),
         ),
+        Ok(Err(Failure::InvalidKey)) => {
+            (StatusCode::UNAUTHORIZED, json!({"error":"invalid_api_key"}))
+        }
+        Ok(Err(Failure::ReadOnlyKey)) => (StatusCode::FORBIDDEN, json!({"error":"read_only_key"})),
+        Ok(Err(Failure::BrowserRequired)) => (
+            StatusCode::FORBIDDEN,
+            json!({"error":"needs_browser_session"}),
+        ),
         Ok(Err(Failure::NotFound)) => (StatusCode::NOT_FOUND, json!({"error":"not_found"})),
         Ok(Err(Failure::Conflict(reason))) => (StatusCode::CONFLICT, json!({"error":reason})),
         Ok(Err(Failure::Forbidden)) => (StatusCode::FORBIDDEN, json!({"error":"forbidden"})),
@@ -318,15 +332,25 @@ impl From<sqlx::Error> for Failure {
     }
 }
 async fn identity(app: &App, data: Session, action: Action<'_>) -> Result<Value, Failure> {
+    authorized(app, data, action, None).await
+}
+async fn authorized(
+    app: &App,
+    data: Session,
+    action: Action<'_>,
+    api_key: Option<i64>,
+) -> Result<Value, Failure> {
     use sqlx::Row;
     let mut tx = app.db.begin().await?;
-    sqlx::query(if matches!(action, Action::Keys(_)) && action.writes() {
-        "SET TRANSACTION ISOLATION LEVEL READ COMMITTED, READ WRITE"
-    } else if action.writes() {
-        "SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ WRITE"
-    } else {
-        "SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY"
-    })
+    sqlx::query(
+        if api_key.is_some() || (matches!(action, Action::Keys(_)) && action.writes()) {
+            "SET TRANSACTION ISOLATION LEVEL READ COMMITTED, READ WRITE"
+        } else if action.writes() {
+            "SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ WRITE"
+        } else {
+            "SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY"
+        },
+    )
     .execute(&mut *tx)
     .await?;
     let staff=sqlx::query("SELECT s.role,s.username,s.display_name,s.reseller_profile_id,h.parent_id,h.own_mode
@@ -353,6 +377,19 @@ async fn identity(app: &App, data: Session, action: Action<'_>) -> Result<Value,
         narrow = Some(rights);
     }
     let mut grants = pauru_core::access::grants(&role, narrow.as_deref());
+    if let Some(key) = api_key {
+        grants.retain(|p| !matches!(*p, "staff.manage" | "panels.secrets" | "backups.manage"));
+        let write = action.writes() && !matches!(action,Action::ManageShop(r) if r.audited_view());
+        let stale:bool=sqlx::query_scalar("SELECT last_used_at IS NULL OR last_used_at<now()-interval '5 minutes'
+ FROM staff_api_keys WHERE id=$1 AND staff_id=$2 AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at>clock_timestamp()) AND (NOT $3 OR NOT read_only) FOR UPDATE")
+ .bind(key).bind(data.staff_id).bind(write).fetch_optional(&mut *tx).await?.ok_or(Failure::InvalidKey)?;
+        if stale {
+            sqlx::query("UPDATE staff_api_keys SET last_used_at=now() WHERE id=$1")
+                .bind(key)
+                .execute(&mut *tx)
+                .await?;
+        }
+    }
     let mut shop = data.shop_id;
     let mut acting = Value::Null;
     if let Some(id) = data.acting_shop_id
