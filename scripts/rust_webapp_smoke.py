@@ -1130,6 +1130,77 @@ async def main():
                 assert (await c.post(gift_path, json={"code": "Sample"})).json()["balance"] == 4500
                 c.headers["x-telegram-init-data"] = child_data(user + 2)
                 assert (await c.post(gift_path, json={"code": "Sample"})).json()["detail"] == "gift_used_up"
+                quote_url = "wallet/transfers/quote"
+                confirm_url = "wallet/transfers/confirm"
+                request = {"amount": 1000, "recipient": str(user + 3)}
+                assert (await c.post(quote_url, json=request)).json()["detail"] == "transfer_off"
+                await conn.execute(
+                    m.ShopSetting.__table__.update()
+                    .where(m.ShopSetting.shop_id == 2, m.ShopSetting.key == "child_bot_features")
+                    .values(value={"forced_join": True, "wallet_transfer": True})
+                )
+                for key, val in [
+                    ("wallet_transfer_enabled", True),
+                    ("wallet_transfer_min", 500),
+                    ("wallet_transfer_daily_max", 1500),
+                ]:
+                    await conn.execute(
+                        m.ShopSetting.__table__.insert(), {"shop_id": 2, "key": key, "value": val}
+                    )
+                await conn.commit()
+                assert (await c.post(quote_url, json=dict(request, recipient=str(user + 2)))).json()[
+                    "detail"
+                ] == "transfer_self"
+                assert (await c.post(quote_url, json=dict(request, amount=499))).json()[
+                    "detail"
+                ] == "transfer_min"
+                first = await c.post(quote_url, json=request)
+                assert first.is_success, first.text
+                offer = first.json()
+                assert offer["recipient"]["telegram_id"] == user + 3
+                from unittest.mock import patch
+
+                from paurubot.core import transfer_quotes
+
+                with patch.object(transfer_quotes, "get_settings") as config:
+                    config.return_value.master_key.get_secret_value.return_value = env["MASTER_KEY"]
+                    consent = transfer_quotes.decode(offer["token"], 2, merchant_id, offer["currency"])
+                    expired = transfer_quotes.encode(consent.model_copy(update={"expires": 1}))
+                    second = transfer_quotes.encode(
+                        consent.model_copy(update={"nonce": uuid4().hex, "amount": 500})
+                    )
+                    expected_key = "transfer:" + transfer_quotes.journal_key(consent)
+                assert (await c.post(confirm_url, json={"token": expired})).json()[
+                    "detail"
+                ] == "transfer_quote_expired"
+                payload = {"token": offer["token"]}
+                c.headers["x-telegram-init-data"] = child_data(user + 3)
+                assert (await c.post(confirm_url, json=payload)).json()["detail"] == "transfer_quote_invalid"
+                c.headers["x-telegram-init-data"] = child_data(user + 2)
+                receipts = await asyncio.gather(*(c.post(confirm_url, json=payload) for _ in range(2)))
+                assert all(r.is_success for r in receipts), [r.text for r in receipts]
+                assert sorted(r.json()["replayed"] for r in receipts) == [False, True]
+                assert len({r.json()["journal_id"] for r in receipts}) == 1
+                assert all(r.json()["balance"] == 3500 for r in receipts)
+                assert (
+                    await conn.execute(
+                        text(
+                            "SELECT idempotency_key FROM ledger_journals WHERE shop_id=2 AND kind='transfer'"
+                        )
+                    )
+                ).scalar_one() == expected_key
+                assert (await c.post(quote_url, json=request)).json()["detail"] == "transfer_daily_max"
+                assert (await c.post(confirm_url, json={"token": second})).json()["balance"] == 3000
+                assert (await c.post(confirm_url, json=payload)).json()["replayed"]
+                assert (
+                    await conn.execute(
+                        text(
+                            "SELECT balance FROM ledger_accounts WHERE shop_id=2 AND customer_id=:id AND kind='wallet'"
+                        ),
+                        {"id": consent.recipient},
+                    )
+                ).scalar_one() == 6000
+                await conn.commit()
                 thread_path = "own/partner-tickets"
                 opened = await c.post(thread_path, json={"subject": "نمونه", "body": "سوال"})
                 assert opened.status_code == 201, opened.text

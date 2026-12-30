@@ -276,6 +276,10 @@ Merchant payment settings force manual receipt review and only retain the
 last four digits in the audit entry. Used plans are archived on deletion.
 Merchant feature settings enforce parent price floors and trial limits.
 Only linked owners can set a payout destination or request settlement.
+Wallet transfers bind a five-minute quote to the sender, recipient and currency.
+Confirmation locks wallets in order and checks for a completed journal before
+revalidating the rolling spending cap. The test suite checks both token formats
+against the Python implementation and races duplicate confirmations.
 Gift redemption records the per-customer claim, usage counter and balanced
 reward journal in the same transaction.
 Discount previews use standing prices, plan restrictions and wholesale floors.

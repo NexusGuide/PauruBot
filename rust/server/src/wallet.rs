@@ -217,3 +217,29 @@ pub async fn history(
         })
         .collect())
 }
+
+/// Resolve a wallet for a customer already checked against the current shop.
+pub async fn ensure_customer(
+    tx: &mut Transaction<'_, Postgres>,
+    shop: i64,
+    customer: i64,
+) -> Result<i64, Error> {
+    if !sqlx::query_scalar::<_, bool>(
+        "SELECT EXISTS(SELECT FROM customers WHERE shop_id=$1 AND id=$2)",
+    )
+    .bind(shop)
+    .bind(customer)
+    .fetch_one(&mut **tx)
+    .await?
+    {
+        return Err(Error::InvalidAccount);
+    }
+    ensure(
+        tx,
+        shop,
+        &format!("wallet:{customer}"),
+        "wallet",
+        Some(customer),
+    )
+    .await
+}

@@ -21,6 +21,7 @@ mod services;
 mod shop;
 mod stock;
 mod tickets;
+mod transfers;
 use crate::App;
 use axum::{
     Extension, Json, Router,
@@ -88,6 +89,8 @@ enum Op {
     Logo,
     Discounts,
     Gift,
+    TransferQuote,
+    TransferConfirm,
     Inventory,
     Content,
     File,
@@ -128,6 +131,14 @@ pub fn routes() -> Router<App> {
         return Router::new();
     }
     Router::new()
+        .route(
+            "/api/webapp/wallet/transfers/quote",
+            post(handle).layer(Extension(Op::TransferQuote)),
+        )
+        .route(
+            "/api/webapp/wallet/transfers/confirm",
+            post(handle).layer(Extension(Op::TransferConfirm)),
+        )
         .route(
             "/api/webapp/wallet/gift",
             post(handle).layer(Extension(Op::Gift)),
@@ -564,6 +575,8 @@ async fn run(
             | Op::Logo
             | Op::Discounts
             | Op::Gift
+            | Op::TransferQuote
+            | Op::TransferConfirm
             | Op::Inventory
             | Op::Content
             | Op::File
@@ -700,6 +713,12 @@ async fn run(
             }
             Op::Discounts => discounts::list(&mut tx, who.shop, account.id, query).await?,
             Op::Gift => gifts::redeem(&mut tx, &mut redis, &who, account.id, body).await?,
+            Op::TransferQuote => {
+                transfers::quote(&mut tx, who.shop, account.id, &master, body).await?
+            }
+            Op::TransferConfirm => {
+                transfers::confirm(&mut tx, who.shop, account.id, &master, body).await?
+            }
             Op::Inventory => stock::list(&mut tx, who.shop, account.id, query).await?,
             Op::Content | Op::File => {
                 let download = stock::deliver(
