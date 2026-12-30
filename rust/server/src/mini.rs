@@ -3,6 +3,7 @@ mod accounts;
 mod apply;
 mod cards;
 mod channel;
+mod discounts;
 mod help;
 mod history;
 mod inbox;
@@ -84,6 +85,7 @@ enum Op {
     Volume,
     Cards,
     Logo,
+    Discounts,
     Inventory,
     Content,
     File,
@@ -124,6 +126,10 @@ pub fn routes() -> Router<App> {
         return Router::new();
     }
     Router::new()
+        .route(
+            "/api/webapp/discounts",
+            get(handle).layer(Extension(Op::Discounts)),
+        )
         .route(
             "/api/webapp/brand/logo",
             get(handle).layer(Extension(Op::Logo)),
@@ -550,6 +556,7 @@ async fn run(
             | Op::Volume
             | Op::Cards
             | Op::Logo
+            | Op::Discounts
             | Op::Inventory
             | Op::Content
             | Op::File
@@ -684,6 +691,7 @@ async fn run(
                 tx.commit().await?;
                 return logo::serve(&mut redis, &who).await;
             }
+            Op::Discounts => discounts::list(&mut tx, who.shop, account.id, query).await?,
             Op::Inventory => stock::list(&mut tx, who.shop, account.id, query).await?,
             Op::Content | Op::File => {
                 let download = stock::deliver(

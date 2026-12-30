@@ -1022,6 +1022,82 @@ async def main():
                         assert photo.headers["cache-control"] == "private, max-age=3600"
                     finally:
                         await kv.delete(key)
+                assert (await c.get("discounts?order_id=1")).status_code == 404
+                await conn.execute(
+                    m.Order.__table__.update()
+                    .where(m.Order.id == oid)
+                    .values(amount=9000, code_discount=1000, status="pending", params={"wholesale": 7000})
+                )
+                for key, val in [
+                    ("loyalty_enabled", True),
+                    ("club_tiers", True),
+                    (
+                        "loyalty_tiers",
+                        [
+                            {"title": "B", "percent": 7, "min_spent": 10},
+                            {"title": "A", "percent": 2, "min_spent": 0},
+                        ],
+                    ),
+                ]:
+                    await conn.execute(
+                        m.ShopSetting.__table__.insert(), {"shop_id": 2, "key": key, "value": val}
+                    )
+                for name, args in [
+                    ("FIX", {"kind": "fixed", "value": 4500}),
+                    ("SMALL", {"value": 10, "max_discount": 500}),
+                    ("WRONG", {"plan_ids": [85]}),
+                    ("MIN", {"min_amount": 11000}),
+                    ("STICKY", {"customer_id": None, "value": 15}),
+                ]:
+                    codeid = (
+                        await conn.execute(
+                            m.DiscountCode.__table__.insert().returning(m.DiscountCode.id),
+                            {"shop_id": 2, "customer_id": merchant_id, "code": name, **args},
+                        )
+                    ).scalar_one()
+                await conn.execute(
+                    m.StickyDiscount.__table__.insert(),
+                    {"shop_id": 2, "customer_id": merchant_id, "code_id": codeid},
+                )
+                await conn.commit()
+                discounts = await c.get("discounts")
+                assert discounts.is_success, discounts.text
+                summary = discounts.json()
+                assert summary["tier"]["title"] == "A" and summary["next_tier"]["remaining"] == 10
+                assert summary["codes"][0]["sticky"] and all(
+                    item["fits"] is None for item in summary["codes"]
+                )
+                offers = (await c.get(f"discounts?order_id={oid}")).json()["codes"]
+                assert [(v["code"], v["saving"]) for v in offers[:3]] == [
+                    ("FIX", 3000),
+                    ("STICKY", 1500),
+                    ("SMALL", 500),
+                ], offers
+                from types import SimpleNamespace
+
+                from paurubot.api.routes.webapp_discounts import discounts as reference_discounts
+
+                async with AsyncSession(conn) as session:
+                    ctx = SimpleNamespace(
+                        session=session,
+                        shop=await session.get(m.Shop, 2),
+                        customer=await session.get(m.Customer, merchant_id),
+                        cfg=dict(
+                            (
+                                await session.execute(
+                                    select(m.ShopSetting.key, m.ShopSetting.value).where(
+                                        m.ShopSetting.shop_id == 2
+                                    )
+                                )
+                            ).all()
+                        ),
+                    )
+                    assert summary == await reference_discounts(ctx, None)
+                    assert offers == (await reference_discounts(ctx, oid))["codes"]
+                assert [v["reason"] for v in offers[3:]] == ["discount_min_amount", "discount_wrong_plan"]
+                c.headers["x-telegram-init-data"] = child_data(user + 3)
+                assert (await c.get("discounts")).json()["codes"] == []
+                c.headers["x-telegram-init-data"] = child_data(user + 2)
                 thread_path = "own/partner-tickets"
                 opened = await c.post(thread_path, json={"subject": "نمونه", "body": "سوال"})
                 assert opened.status_code == 201, opened.text
