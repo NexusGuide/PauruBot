@@ -50,7 +50,7 @@ fn clean(raw: &Value) -> Result<Vec<Value>> {
         })
         .collect()
 }
-fn prizes(row: &Value) -> Vec<Value> {
+pub(crate) fn prizes(row: &Value) -> Vec<Value> {
     if row["prizes"].as_array().is_some_and(|a| !a.is_empty()) {
         return clean(&row["prizes"]).unwrap_or_default();
     }

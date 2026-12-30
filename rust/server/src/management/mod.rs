@@ -11,7 +11,7 @@ mod desk;
 mod detail;
 mod foxima;
 mod growth;
-mod lotteries;
+pub(crate) mod lotteries;
 mod messages;
 mod partners;
 mod plans;

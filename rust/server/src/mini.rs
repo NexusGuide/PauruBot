@@ -4,6 +4,7 @@ mod channel;
 mod help;
 mod history;
 mod inbox;
+mod lottery;
 mod merchant;
 mod preferences;
 mod reports;
@@ -50,6 +51,8 @@ enum Op {
     AccountAuto,
     AccountPlans,
     AccountLogin,
+    Lottery,
+    LotteryJoin,
     Inventory,
     Content,
     File,
@@ -90,6 +93,14 @@ pub fn routes() -> Router<App> {
         return Router::new();
     }
     Router::new()
+        .route(
+            "/api/webapp/lottery",
+            get(handle).layer(Extension(Op::Lottery)),
+        )
+        .route(
+            "/api/webapp/lottery/join",
+            post(handle).layer(Extension(Op::LotteryJoin)),
+        )
         .route(
             "/api/webapp/account-plans",
             get(handle).layer(Extension(Op::AccountPlans)),
@@ -393,6 +404,8 @@ async fn run(
             | Op::AccountPlans
             | Op::AccountLogin
             | Op::AccountAuto
+            | Op::Lottery
+            | Op::LotteryJoin
             | Op::Inventory
             | Op::Content
             | Op::File
@@ -453,6 +466,9 @@ async fn run(
                     body,
                 )
                 .await?
+            }
+            Op::Lottery | Op::LotteryJoin => {
+                lottery::execute(&mut tx, who.shop, account.id, op == Op::LotteryJoin).await?
             }
             Op::Inventory => stock::list(&mut tx, who.shop, account.id, query).await?,
             Op::Content | Op::File => {

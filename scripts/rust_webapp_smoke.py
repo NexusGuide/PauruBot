@@ -317,6 +317,26 @@ async def main():
                 )
                 assert binary.headers["content-disposition"].endswith("%D8%AA%D8%B3%D8%AA.bin")
                 assert (await c.get("stock/1/files/2")).status_code == 404
+                assert (await c.get("lottery")).json() == {"lottery": None}
+                assert (await c.post("lottery/join")).status_code == 404
+                await conn.execute(
+                    m.Lottery.__table__.insert(),
+                    {
+                        "shop_id": 1,
+                        "title": "Test",
+                        "prize": "gold",
+                        "starts_at": start,
+                        "ends_at": datetime.now(UTC) + timedelta(days=1),
+                    },
+                )
+                await conn.commit()
+                first_join = (await c.post("lottery/join")).json()
+                assert first_join == {"ok": True, "joined": True, "already_joined": False}, first_join
+                assert (await c.post("lottery/join")).json()["already_joined"]
+                lot = (await c.get("lottery")).json()["lottery"]
+                assert lot["entrants"] == lot["my_points"] == lot["my_rank"] == 1
+                assert lot["board"][0]["is_me"] and "***" in lot["board"][0]["name"]
+                assert str(user) not in lot["board"][0]["name"] and lot["prizes"][0]["label"] == "gold"
                 first_page = (await c.get("announcements?limit=1")).json()
                 assert first_page["next_before"] == 2, first_page
                 assert (await c.get("announcements?before=2")).json()["items"][0]["id"] == 1
@@ -335,6 +355,12 @@ async def main():
                 assert (await c.post("gate/phone", json=contact(user + 1, "09121234568"))).is_success
                 assert (await c.post("gate/terms", json={"version": 3})).is_success
                 assert (await c.post(dispute, json=report)).status_code == 404
+                other_lot = (await c.get("lottery")).json()["lottery"]
+                assert not other_lot["joined"] and not other_lot["board"][0]["is_me"]
+                await conn.execute(text("UPDATE lotteries SET mode='points',points_per=1000"))
+                await conn.commit()
+                assert (await c.post("lottery/join")).status_code == 409
+                assert (await c.get("lottery")).json()["lottery"]["entrants"] == 0
                 assert (await c.get("stock")).json()["items"] == []
                 assert (await c.get("stock/1/files/1")).status_code == 404
                 assert (await c.get(usage)).status_code == 404
