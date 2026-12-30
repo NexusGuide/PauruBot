@@ -1,13 +1,14 @@
 //! Development Mini App routes. Use the same signed Telegram identity for every gate.
 mod preferences;
+mod tickets;
 use crate::App;
 use axum::{
     Extension, Json, Router,
     body::Bytes,
-    extract::{DefaultBodyLimit, Query, State},
+    extract::{DefaultBodyLimit, Path, Query, State},
     http::{HeaderMap, StatusCode},
     response::{IntoResponse, Response},
-    routing::{get, post},
+    routing::{get, post, put},
 };
 use pauru_server::webapp::{
     self, BotKeys, Identity, Signed,
@@ -35,6 +36,10 @@ enum Op {
     Locale,
     History,
     Groups,
+    Tickets,
+    Thread,
+    Close,
+    React,
 }
 pub fn routes() -> Router<App> {
     if !matches!(
@@ -45,6 +50,22 @@ pub fn routes() -> Router<App> {
         return Router::new();
     }
     Router::new()
+        .route(
+            "/api/webapp/tickets",
+            get(handle).layer(Extension(Op::Tickets)),
+        )
+        .route(
+            "/api/webapp/tickets/{ticket_id}",
+            get(handle).layer(Extension(Op::Thread)),
+        )
+        .route(
+            "/api/webapp/tickets/{ticket_id}/close",
+            post(handle).layer(Extension(Op::Close)),
+        )
+        .route(
+            "/api/webapp/tickets/{ticket_id}/messages/{message_id}/reaction",
+            put(handle).layer(Extension(Op::React)),
+        )
         .route(
             "/api/webapp/services/groups",
             get(handle).layer(Extension(Op::Groups)),
@@ -99,11 +120,12 @@ impl From<redis::RedisError> for Fail {
 async fn handle(
     State(app): State<App>,
     Extension(op): Extension<Op>,
+    Path(path): Path<HashMap<String, i64>>,
     headers: HeaderMap,
     Query(q): Query<HashMap<String, String>>,
     body: Bytes,
 ) -> Response {
-    let result = run(&app, op, &headers, &q, body).await;
+    let result = run(&app, op, &headers, &q, &path, body).await;
     let mut response = match result {
         Ok(value) => Json(value).into_response(),
         Err(Fail(code, detail)) => (
@@ -124,6 +146,7 @@ async fn run(
     op: Op,
     headers: &HeaderMap,
     query: &HashMap<String, String>,
+    path: &HashMap<String, i64>,
     body: Bytes,
 ) -> Result<Value> {
     use webapp::Failure;
@@ -196,6 +219,37 @@ async fn run(
     }
     if !missing.is_empty() {
         return Err(Fail(403, "join_required"));
+    }
+    if matches!(op, Op::Tickets | Op::Thread | Op::Close | Op::React) {
+        if let Some(reason) = account.requirement(false) {
+            return Err(Fail(403, reason));
+        }
+        let id = path.get("ticket_id").copied().unwrap_or_default();
+        let data = match op {
+            Op::Tickets => tickets::list(&mut tx, who.shop, &account, query).await?,
+            Op::Thread => tickets::detail(&mut tx, who.shop, &account, id, query).await?,
+            Op::Close => tickets::change(&mut tx, who.shop, account.id, id, None, body).await?,
+            Op::React => {
+                tickets::change(
+                    &mut tx,
+                    who.shop,
+                    account.id,
+                    id,
+                    Some(*path.get("message_id").ok_or(BAD)?),
+                    body,
+                )
+                .await?
+            }
+            _ => return Err(BAD),
+        };
+        tx.commit().await?;
+        if op == Op::Close {
+            let _: redis::RedisResult<i64> = redis::cmd("DEL")
+                .arg(format!("mark:ticket_alerted:{id}"))
+                .query_async(&mut redis)
+                .await;
+        }
+        return Ok(data);
     }
     if matches!(
         op,

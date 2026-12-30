@@ -121,10 +121,50 @@ async def main():
                 assert (await conn.execute(text("SELECT locale FROM customers"))).scalar_one() == "en"
                 row = (await conn.execute(select(m.Customer.phone, m.Customer.terms_accepted_version))).one()
                 assert tuple(row) == ("989121234567", 3)
+                async with AsyncSession(conn) as session:
+                    cid = (await session.execute(select(m.Customer.id))).scalar_one()
+                    session.add_all([m.Ticket(shop_id=1, customer_id=cid, subject=str(i)) for i in range(21)])
+                    await session.flush()
+                    session.add_all(
+                        [
+                            m.TicketMessage(ticket_id=1, author_type="staff", text="visible"),
+                            m.TicketMessage(
+                                ticket_id=1, author_type="staff", text="private", is_internal=True
+                            ),
+                        ]
+                    )
+                    await session.commit()
+                await conn.commit()
+                page = (await c.get("tickets?status=open&department_id=0")).json()
+                assert len(page["items"]) == 20 and page["next_before"] == 2, page
+                assert len((await c.get("tickets?before=2")).json()["items"]) == 1
+                assert (await c.get("tickets?before=0")).status_code == 422
+                assert (await c.get("tickets/999")).status_code == 404
+                thread = (await c.get("tickets/1")).json()
+                assert [v["text"] for v in thread["messages"]] == ["visible"], thread
+                rating = "tickets/1/messages/1/reaction"
+                assert (await c.put(rating, json={"reaction": "up"})).json()["reaction"] == "up"
+                assert (await c.put(rating, json={"reaction": None})).json()["reaction"] is None
+                hidden = "tickets/1/messages/2/reaction"
+                assert (await c.put(hidden, json={"reaction": "down"})).status_code == 404
+                closed = (await c.post("tickets/1/close")).json()
+                assert closed["ticket"]["status"] == "closed"
+                assert (await c.post("tickets/1/close")).json() == closed
+                other = sign_init_data({"auth_date": now, "user": json.dumps({"id": user + 1})}, token)
+                c.headers["x-telegram-init-data"] = other
+                assert (await c.post("gate/phone", json=contact(user + 1, "09121234568"))).is_success
+                assert (await c.post("gate/terms", json={"version": 3})).is_success
+                assert (await c.get("tickets")).json()["items"] == []
+                assert (await c.get("tickets/1")).status_code == 404
+                assert (await c.post("tickets/2/close")).status_code == 404
+                assert (await c.put(rating, json={"reaction": "up"})).status_code == 404
+                c.headers["x-telegram-init-data"] = raw
                 await conn.execute(text("UPDATE customers SET is_banned=true"))
                 await conn.commit()
                 assert (await c.get("gate")).status_code == 403
-            print("Mini App join, signed phone, versioned terms, tenant account and ban checks passed")
+            print(
+                "Mini App join, signed phone, versioned terms, preferences, groups, wallet, ticket isolation and ban checks passed"
+            )
         finally:
             if proc and proc.returncode is None:
                 proc.terminate()

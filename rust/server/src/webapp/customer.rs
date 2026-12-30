@@ -60,7 +60,7 @@ pub async fn visit(
         EXISTS(SELECT FROM staff WHERE shop_id=$1 AND telegram_id=$2 AND is_active AND role<>'reseller'),
         (SELECT coalesce(jsonb_object_agg(key,value),'{}'::jsonb) FROM shop_settings
          WHERE shop_id=$1 AND key IN ('bot_enabled','admission_enabled','referral_required','require_phone',
-         'phone_when','terms_required','terms_when','terms_version','phone_country_codes','location_show_prefix','location_prefixes'))
+         'phone_when','terms_required','terms_when','terms_version','phone_country_codes','location_show_prefix','location_prefixes','ticket_intake','ticket_body_max','ticket_reopen_days','ticket_files_enabled','ticket_file_mb'))
          FROM shops WHERE id=$1 AND (parent_id IS NULL OR status='active') FOR SHARE")
          .bind(shop).bind(user.id).fetch_one(&mut **tx).await?;
     let owner = owners.contains(&user.id);
