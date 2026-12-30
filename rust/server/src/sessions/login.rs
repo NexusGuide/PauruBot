@@ -1,4 +1,5 @@
 //! Optional development password login. The listener only accepts local peers.
+mod otp;
 mod recovery;
 use super::{Action, App, Failure, Session, identity, invalid, request_id};
 use argon2::{Argon2, PasswordHash, PasswordVerifier};
@@ -26,6 +27,7 @@ pub fn routes() -> Router<App> {
         router
             .merge(super::keys::routes())
             .merge(recovery::routes())
+            .merge(otp::routes())
             .route(
                 "/api/auth/password",
                 post(password).layer(DefaultBodyLimit::max(8192)),
@@ -103,7 +105,12 @@ async fn login(
     if !fields.is_empty() {
         return invalid(&headers, &fields);
     }
-    match tokio::time::timeout(Duration::from_secs(20), authenticate(&app, &headers, body)).await {
+    match tokio::time::timeout(
+        Duration::from_secs(20),
+        authenticate(&app, &headers, body, false),
+    )
+    .await
+    {
         Ok(Ok(response)) => response,
         _ => error(&headers, StatusCode::SERVICE_UNAVAILABLE, "unavailable"),
     }
@@ -124,6 +131,7 @@ async fn authenticate(
     app: &App,
     headers: &HeaderMap,
     body: Credentials,
+    via_code: bool,
 ) -> Result<Response, Failure> {
     let username = body.username.trim().to_lowercase();
     let name = &digest(&username)[..32];
@@ -152,17 +160,24 @@ async fn authenticate(
         result.headers_mut().insert(header::RETRY_AFTER, ttl.into());
         return Ok(result);
     }
-    let slot = SLOTS.try_acquire().map_err(|_| Failure::Unavailable)?;
     let mut rows=sqlx::query_as::<_,Account>("SELECT id,shop_id,session_version,is_active,password_hash FROM staff WHERE lower(username)=$1 LIMIT 2")
         .bind(&username).fetch_all(&app.db).await?;
     let account = if rows.len() == 1 { rows.pop() } else { None };
-    let hash = account.as_ref().and_then(|r| r.4.clone());
-    let verified = tokio::task::spawn_blocking(move || {
-        let _slot = slot;
-        verify(body.password, hash)
-    })
-    .await
-    .map_err(|_| Failure::Unavailable)?;
+    let verified = if via_code {
+        match &account {
+            Some(staff) => otp::consume(&mut cache, staff, &body.password).await?,
+            None => false,
+        }
+    } else {
+        let slot = SLOTS.try_acquire().map_err(|_| Failure::Unavailable)?;
+        let hash = account.as_ref().and_then(|r| r.4.clone());
+        tokio::task::spawn_blocking(move || {
+            let _slot = slot;
+            verify(body.password, hash)
+        })
+        .await
+        .map_err(|_| Failure::Unavailable)?
+    };
     let mut tx = app.db.begin().await?;
     sqlx::query("SET TRANSACTION READ WRITE")
         .execute(&mut *tx)
@@ -184,23 +199,32 @@ async fn authenticate(
             .map_err(|_| Failure::Unavailable)?;
         sqlx::query(
             "INSERT INTO audit_log(shop_id,actor_type,action,entity,entity_id,ip,created_at)
-            VALUES($1,'anonymous','auth.login_failed','staff',$2,$3,now())",
+            VALUES($1,'anonymous',$4,'staff',$2,$3,now())",
         )
         .bind(account.as_ref().map(|r| r.1))
         .bind(account.as_ref().map(|r| r.0))
         .bind(PEER)
+        .bind(if via_code {
+            "auth.code_failed"
+        } else {
+            "auth.login_failed"
+        })
         .execute(&mut *tx)
         .await?;
         tx.commit().await?;
         return Ok(error(
             headers,
             StatusCode::UNAUTHORIZED,
-            "invalid_credentials",
+            if via_code {
+                "invalid_code"
+            } else {
+                "invalid_credentials"
+            },
         ));
     };
     let changed = sqlx::query(
         "UPDATE staff SET last_login_at=now() WHERE id=$1 AND shop_id=$2 AND session_version=$3
-        AND is_active AND password_hash=$4 AND lower(username)=$5",
+        AND is_active AND password_hash IS NOT DISTINCT FROM $4 AND lower(username)=$5",
     )
     .bind(id)
     .bind(shop)
@@ -214,11 +238,16 @@ async fn authenticate(
     }
     sqlx::query(
         "INSERT INTO audit_log(shop_id,actor_type,actor_id,action,entity,entity_id,ip,created_at)
-        VALUES($1,'staff',$2,'auth.login','staff',$2,$3,now())",
+        VALUES($1,'staff',$2,$4,'staff',$2,$3,now())",
     )
     .bind(shop)
     .bind(id)
     .bind(PEER)
+    .bind(if via_code {
+        "auth.login_code"
+    } else {
+        "auth.login"
+    })
     .execute(&mut *tx)
     .await?;
     tx.commit().await?;

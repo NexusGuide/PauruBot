@@ -4,7 +4,7 @@ use redis::{AsyncCommands, aio::ConnectionManager};
 use serde::Deserialize;
 use zeroize::Zeroizing;
 const PREFIX: &str = "password-reset:v1:";
-const CONSUME: &str =
+pub(super) const CONSUME: &str =
     "if redis.call('GET',KEYS[1])==ARGV[1] then return redis.call('DEL',KEYS[1]) end return 0";
 
 #[derive(Deserialize)]
@@ -111,7 +111,7 @@ async fn bot(app: &App, shop: i64) -> Result<Option<Zeroizing<String>>, Failure>
         String::from_utf8(decrypted).map_err(|_| Failure::Unavailable)?,
     )))
 }
-async fn send(bot: &str, chat: i64, message: &str) -> Option<()> {
+pub(super) async fn send(bot: &str, chat: i64, message: &str) -> Option<()> {
     let client = reqwest::Client::builder()
         .no_proxy()
         .redirect(reqwest::redirect::Policy::none())
@@ -142,11 +142,16 @@ async fn request(
     if !(1..=64).contains(&body.username.chars().count()) {
         return invalid(&headers, &["username"]);
     }
-    issue(&app, &headers, body.username.trim().to_lowercase())
+    issue(&app, &headers, body.username.trim().to_lowercase(), false)
         .await
         .unwrap_or_else(|_| unavailable(&headers))
 }
-async fn issue(app: &App, headers: &HeaderMap, username: String) -> Result<Response, Failure> {
+pub(super) async fn issue(
+    app: &App,
+    headers: &HeaderMap,
+    username: String,
+    via_code: bool,
+) -> Result<Response, Failure> {
     let mut cache = redis_conn(app).await?;
     let name = &digest(&username)[..32];
     let addr = &digest(PEER)[..32];
@@ -163,14 +168,24 @@ async fn issue(app: &App, headers: &HeaderMap, username: String) -> Result<Respo
             return Ok(limited(headers, ttl));
         }
     }
+    let kind = if via_code { "otp" } else { "reset" };
     for (key, n) in [
-        (format!("rl:send:reset:pair:{name}:{addr}"), 3),
-        (format!("rl:send:reset:user:{name}"), 12),
-        (format!("rl:{PREFIX}send:ip:{}", digest(PEER)), 10),
+        (format!("rl:send:{kind}:pair:{name}:{addr}"), 3),
+        (format!("rl:send:{kind}:user:{name}"), 12),
     ] {
         if !hit(&mut cache, key, n).await? {
             return Ok(limited(headers, 600));
         }
+    }
+    if !via_code
+        && !hit(
+            &mut cache,
+            format!("rl:{PREFIX}send:ip:{}", digest(PEER)),
+            10,
+        )
+        .await?
+    {
+        return Ok(limited(headers, 600));
     }
     let rows=sqlx::query_as::<_,(i64,i64,i32,Option<i64>,Option<String>,String,bool)>("SELECT id,shop_id,session_version,telegram_id,password_hash,username,is_active FROM staff WHERE lower(username)=$1 LIMIT 2").bind(username).fetch_all(&app.db).await?;
     let [(staff, shop, version, Some(chat), password, display, true)] = rows.as_slice() else {
@@ -182,19 +197,25 @@ async fn issue(app: &App, headers: &HeaderMap, username: String) -> Result<Respo
     let Some(bot) = bot(app, *shop).await? else {
         return Ok(success());
     };
-    let code = Zeroizing::new(token::<32>()?);
-    let key = format!("{PREFIX}{}", digest(&code));
-    let state = binding(&(*staff, *shop, *version, *chat, password.clone()));
-    let _: () = cache.set_ex(&key, &state, 300).await.map_err(offline)?;
-    if send(&bot, *chat, &notice(display, &code)).await.is_none() {
-        let _: i64 = cache.del(&key).await.map_err(offline)?;
-        return Ok(success());
+    if via_code {
+        if !otp::issue(app, &mut cache, *shop, *staff, *chat, &bot).await? {
+            return Ok(success());
+        }
+    } else {
+        let code = Zeroizing::new(token::<32>()?);
+        let key = format!("{PREFIX}{}", digest(&code));
+        let state = binding(&(*staff, *shop, *version, *chat, password.clone()));
+        let _: () = cache.set_ex(&key, &state, 300).await.map_err(offline)?;
+        if send(&bot, *chat, &notice(display, &code)).await.is_none() {
+            let _: i64 = cache.del(&key).await.map_err(offline)?;
+            return Ok(success());
+        }
     }
     let mut tx = app.db.begin().await?;
     sqlx::query("SET TRANSACTION READ WRITE")
         .execute(&mut *tx)
         .await?;
-    sqlx::query("INSERT INTO audit_log(shop_id,actor_type,action,entity,entity_id,ip,created_at) VALUES($1,'anonymous','auth.password_reset_requested','staff',$2,$3,now())").bind(shop).bind(staff).bind(PEER).execute(&mut *tx).await?;
+    sqlx::query("INSERT INTO audit_log(shop_id,actor_type,action,entity,entity_id,ip,created_at) VALUES($1,'anonymous',$4,'staff',$2,$3,now())").bind(shop).bind(staff).bind(PEER).bind(if via_code{"auth.code_sent"}else{"auth.password_reset_requested"}).execute(&mut *tx).await?;
     tx.commit().await?;
     Ok(success())
 }
@@ -238,12 +259,9 @@ async fn consume(app: &App, headers: &HeaderMap, body: Confirm) -> Result<Respon
         .ok()
         .and_then(|v| v["staff_id"].as_i64())
         .ok_or(Failure::Revoked)?;
-    let mut tx = app.db.begin().await?;
-    sqlx::query("SET TRANSACTION READ WRITE")
-        .execute(&mut *tx)
-        .await?;
-    let account:Account=sqlx::query_as("SELECT id,shop_id,session_version,telegram_id,password_hash FROM staff WHERE id=$1 AND is_active AND telegram_id>0 FOR UPDATE").bind(id).fetch_optional(&mut *tx).await?.ok_or(Failure::Revoked)?;
-    if binding(&account) != raw {
+    // Validate before claiming a token, without holding a row lock during Argon2.
+    let snapshot:Account=sqlx::query_as("SELECT id,shop_id,session_version,telegram_id,password_hash FROM staff WHERE id=$1 AND is_active AND telegram_id>0").bind(id).fetch_optional(&app.db).await?.ok_or(Failure::Revoked)?;
+    if binding(&snapshot) != raw {
         return Err(Failure::Revoked);
     }
     let slot = SLOTS.try_acquire().map_err(|_| Failure::Unavailable)?;
@@ -251,7 +269,7 @@ async fn consume(app: &App, headers: &HeaderMap, body: Confirm) -> Result<Respon
         .arg(CONSUME)
         .arg(1)
         .arg(key)
-        .arg(raw)
+        .arg(&raw)
         .query_async(&mut cache)
         .await
         .map_err(offline)?;
@@ -264,6 +282,15 @@ async fn consume(app: &App, headers: &HeaderMap, body: Confirm) -> Result<Respon
     })
     .await
     .map_err(|_| Failure::Unavailable)??;
+    // Competing resets or account changes during hashing invalidate this claim.
+    let mut tx = app.db.begin().await?;
+    sqlx::query("SET TRANSACTION READ WRITE")
+        .execute(&mut *tx)
+        .await?;
+    let account:Account=sqlx::query_as("SELECT id,shop_id,session_version,telegram_id,password_hash FROM staff WHERE id=$1 AND is_active AND telegram_id>0 FOR UPDATE").bind(id).fetch_optional(&mut *tx).await?.ok_or(Failure::Revoked)?;
+    if binding(&account) != raw {
+        return Err(Failure::Revoked);
+    }
     sqlx::query("UPDATE staff SET password_hash=$1,session_version=session_version+1 WHERE id=$2")
         .bind(hash)
         .bind(id)

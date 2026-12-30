@@ -1206,6 +1206,35 @@ async def recovery(conn, env, cache):
                 await conn.scalar(text("SELECT count(*) FROM audit_log WHERE action='auth.password_reset'"))
                 == 1
             )
+            from paurubot.auth.staff import _code_hash
+
+            request = "/api/auth/code"
+            for name in (username, uuid4().hex):
+                assert (await c.post(request, json={"username": name})).json() == {"ok": True}
+            otp = "otp:code:1"
+            attempts = "otp:tries:1"
+            assert not cache.exists(otp, attempts)
+            try:
+                code = f"{uuid4().int % 1000000:06d}"
+                cache.set(otp, _code_hash(1, code), ex=120)
+                body = {"username": username.upper(), "code": code}
+                url = request + "/verify"
+                assert (await c.post(url, json=dict(body, code="123"))).status_code == 422
+                assert cache.exists(otp)
+                signed = await c.post(url, json=body)
+                assert signed.is_success, signed.status_code
+                assert signed.json()["id"] == 1 and not cache.exists(otp)
+                assert (await c.get("/api/auth/me")).json() == signed.json()
+                assert (await c.post(url, json=body)).status_code == 401
+                assert (
+                    await c.post("/api/auth/logout", headers={"x-csrf-token": signed.json()["csrf_token"]})
+                ).is_success
+                assert (
+                    await conn.scalar(text("SELECT count(*) FROM audit_log WHERE action='auth.login_code'"))
+                    == 1
+                )
+            finally:
+                cache.delete(otp, attempts)
     finally:
         proc.terminate()
         await proc.wait()
