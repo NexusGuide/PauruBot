@@ -129,7 +129,7 @@ pub struct BotKeys<'a> {
     pub max_age: u64,
 }
 
-async fn hit(
+pub async fn hit(
     redis: &mut redis::aio::MultiplexedConnection,
     key: &str,
     seconds: i64,

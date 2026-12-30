@@ -254,7 +254,8 @@ server enables GET join, gate, wallet/history and services/groups, and POST
 join/check, gate/phone, gate/terms, me/alerts, me/marketing and me/locale
 under /api/webapp. Ticket routes support list, thread, open, reply, close and
 rating public staff messages. Customers can also read help, editor overrides,
-view and mark announcements and edit personal service notes. Text submissions enqueue notification jobs in
+view and mark announcements, edit personal service notes, submit outage
+reports and record rate-limited client events. Text submissions enqueue notification jobs in
 the same transaction. Use a disposable PostgreSQL database and Redis instance,
 BOT_TOKEN and MASTER_KEY. These handlers write customer and audit records.
 Configured membership checks may contact Telegram. The local rate limiter

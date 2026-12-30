@@ -220,6 +220,29 @@ async def main():
                 assert (await c.put(note, json={"note": "  یادداشت  "})).json()["previous_note"] == ""
                 assert (await c.put(note, json={"note": "new"})).json()["previous_note"] == "یادداشت"
                 assert (await c.put(note, json={"note": "a" * 501})).status_code == 422
+                dispute = "foxima/services/1/dispute"
+                report = {
+                    "operators": ["همراه اول", "همراه اول"],
+                    "province": "آذربایجان شرقی",
+                    "message": "  قطع شده  ",
+                }
+                assert (await c.post(dispute, json=dict(report, operators=["invalid"]))).status_code == 422
+                assert (await c.post(dispute, json=dict(report, province="invalid"))).status_code == 422
+                result = (await c.post(dispute, json=report)).json()
+                assert result == {"id": 1, "status": "open"}, result
+                saved = (await conn.execute(text("SELECT operators,message FROM service_disputes"))).one()
+                assert tuple(saved) == (["همراه اول"], "قطع شده")
+                event = "foxima/telemetry"
+                assert (await c.post(event, json={"detail": {"test": "آ" * 350}})).json()[
+                    "detail"
+                ] == "detail_too_large"
+                assert (await c.post(event, json={"kind": "unknown"})).status_code == 422
+                assert (await c.post(event, json={"action": " test ", "detail": {"count": 2}})).json() == {
+                    "ok": True
+                }
+                assert (
+                    await conn.execute(text("SELECT action FROM client_telemetry_events"))
+                ).scalar_one() == "test"
                 first_page = (await c.get("announcements?limit=1")).json()
                 assert first_page["next_before"] == 2, first_page
                 assert (await c.get("announcements?before=2")).json()["items"][0]["id"] == 1
@@ -237,6 +260,7 @@ async def main():
                 c.headers["x-telegram-init-data"] = other
                 assert (await c.post("gate/phone", json=contact(user + 1, "09121234568"))).is_success
                 assert (await c.post("gate/terms", json={"version": 3})).is_success
+                assert (await c.post(dispute, json=report)).status_code == 404
                 assert (await c.get(note)).status_code == 404
                 assert (await c.put(note, json={"note": "other"})).status_code == 404
                 assert [v["id"] for v in (await c.get("announcements?unread=true")).json()["items"]] == [

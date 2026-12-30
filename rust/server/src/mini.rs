@@ -2,6 +2,7 @@
 mod help;
 mod inbox;
 mod preferences;
+mod reports;
 mod tickets;
 use crate::App;
 use axum::{
@@ -28,6 +29,8 @@ use zeroize::Zeroizing;
 
 #[derive(Clone, Copy, PartialEq)]
 enum Op {
+    Dispute,
+    Telemetry,
     Inbox,
     Mark,
     Note,
@@ -60,6 +63,14 @@ pub fn routes() -> Router<App> {
         return Router::new();
     }
     Router::new()
+        .route(
+            "/api/webapp/foxima/services/{service_id}/dispute",
+            post(handle).layer(Extension(Op::Dispute)),
+        )
+        .route(
+            "/api/webapp/foxima/telemetry",
+            post(handle).layer(Extension(Op::Telemetry)),
+        )
         .route(
             "/api/webapp/announcements",
             get(handle).layer(Extension(Op::Inbox)),
@@ -257,7 +268,9 @@ async fn run(
     }
     if matches!(
         op,
-        Op::Inbox
+        Op::Dispute
+            | Op::Telemetry
+            | Op::Inbox
             | Op::Mark
             | Op::Note
             | Op::SaveNote
@@ -275,6 +288,19 @@ async fn run(
         }
         let id = path.get("ticket_id").copied().unwrap_or_default();
         let data = match op {
+            Op::Dispute => {
+                reports::dispute(
+                    &mut tx,
+                    who.shop,
+                    account.id,
+                    *path.get("service_id").ok_or(BAD)?,
+                    body,
+                )
+                .await?
+            }
+            Op::Telemetry => {
+                reports::telemetry(&mut tx, &mut redis, who.shop, account.id, body).await?
+            }
             Op::Inbox => inbox::list(&mut tx, who.shop, account.id, query).await?,
             Op::Mark => {
                 inbox::mark(
