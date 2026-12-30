@@ -1,7 +1,7 @@
 use super::*;
 const LOCKED: Fail = Fail(403, "feature_locked_by_parent");
 
-async fn allow(tx: &mut Transaction<'_, Postgres>, shop: i64, key: &str) -> Result<()> {
+pub(super) async fn allow(tx: &mut Transaction<'_, Postgres>, shop: i64, key: &str) -> Result<()> {
     let enabled:bool=sqlx::query_scalar("SELECT parent_id IS NULL OR (NOT ($2='card_payments' AND coalesce(s.own_mode,'')='partner_panels') AND coalesce(
  (SELECT (value->>$2::text)::boolean FROM shop_settings WHERE shop_id=s.id AND key='child_bot_features' AND jsonb_typeof(value::jsonb->$2::text)='boolean'),
  (SELECT (value->>$2::text)::boolean FROM shop_settings WHERE shop_id=s.parent_id AND key='child_bot_default_features' AND jsonb_typeof(value::jsonb->$2::text)='boolean'),true))

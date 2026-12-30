@@ -276,6 +276,8 @@ Merchant payment settings force manual receipt review and only retain the
 last four digits in the audit entry. Used plans are archived on deletion.
 Merchant feature settings enforce parent price floors and trial limits.
 Only linked owners can set a payout destination or request settlement.
+Gift redemption records the per-customer claim, usage counter and balanced
+reward journal in the same transaction.
 Discount previews use standing prices, plan restrictions and wholesale floors.
 The smoke suite compares order savings and customer tiers with the Python route.
 Shop logos use the per-shop Telegram photo cache with a 512 KiB limit.

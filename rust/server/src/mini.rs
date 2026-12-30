@@ -4,6 +4,7 @@ mod apply;
 mod cards;
 mod channel;
 mod discounts;
+mod gifts;
 mod help;
 mod history;
 mod inbox;
@@ -86,6 +87,7 @@ enum Op {
     Cards,
     Logo,
     Discounts,
+    Gift,
     Inventory,
     Content,
     File,
@@ -126,6 +128,10 @@ pub fn routes() -> Router<App> {
         return Router::new();
     }
     Router::new()
+        .route(
+            "/api/webapp/wallet/gift",
+            post(handle).layer(Extension(Op::Gift)),
+        )
         .route(
             "/api/webapp/discounts",
             get(handle).layer(Extension(Op::Discounts)),
@@ -557,6 +563,7 @@ async fn run(
             | Op::Cards
             | Op::Logo
             | Op::Discounts
+            | Op::Gift
             | Op::Inventory
             | Op::Content
             | Op::File
@@ -692,6 +699,7 @@ async fn run(
                 return logo::serve(&mut redis, &who).await;
             }
             Op::Discounts => discounts::list(&mut tx, who.shop, account.id, query).await?,
+            Op::Gift => gifts::redeem(&mut tx, &mut redis, &who, account.id, body).await?,
             Op::Inventory => stock::list(&mut tx, who.shop, account.id, query).await?,
             Op::Content | Op::File => {
                 let download = stock::deliver(

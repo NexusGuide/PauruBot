@@ -1098,6 +1098,38 @@ async def main():
                 c.headers["x-telegram-init-data"] = child_data(user + 3)
                 assert (await c.get("discounts")).json()["codes"] == []
                 c.headers["x-telegram-init-data"] = child_data(user + 2)
+                gift_path = "wallet/gift"
+                await conn.execute(
+                    m.GiftCode.__table__.insert(),
+                    {"shop_id": 2, "code": "Sample", "amount": 4500, "max_uses": 2},
+                )
+                await conn.commit()
+                assert (await c.post(gift_path, json={"code": "Missing"})).json()["detail"] == "gift_invalid"
+                tries = await asyncio.gather(
+                    *(c.post(gift_path, json={"code": " sample "}) for _ in range(2))
+                )
+                assert sorted(r.status_code for r in tries) == [200, 400], [r.text for r in tries]
+                assert next(r.json() for r in tries if r.is_success) == {"amount": 4500, "balance": 4500}
+                assert next(r.json() for r in tries if not r.is_success)["detail"] == "gift_already_used"
+                assert (
+                    await conn.execute(text("SELECT used_count FROM gift_codes WHERE shop_id=2"))
+                ).scalar_one() == 1
+                assert (
+                    await conn.execute(text("SELECT count(*) FROM gift_redemptions WHERE shop_id=2"))
+                ).scalar_one() == 1
+                ledger = (
+                    await conn.execute(
+                        text(
+                            "SELECT count(*),sum(e.amount),max(e.amount) FROM ledger_entries e JOIN ledger_journals j ON e.journal_id=j.id WHERE j.shop_id=2 AND j.kind='reward'"
+                        )
+                    )
+                ).one()
+                assert tuple(ledger) == (2, 0, 4500), ledger
+                await conn.commit()
+                c.headers["x-telegram-init-data"] = child_data(user + 3)
+                assert (await c.post(gift_path, json={"code": "Sample"})).json()["balance"] == 4500
+                c.headers["x-telegram-init-data"] = child_data(user + 2)
+                assert (await c.post(gift_path, json={"code": "Sample"})).json()["detail"] == "gift_used_up"
                 thread_path = "own/partner-tickets"
                 opened = await c.post(thread_path, json={"subject": "نمونه", "body": "سوال"})
                 assert opened.status_code == 201, opened.text
