@@ -81,6 +81,8 @@ The same listener supports paginated GET requests for `/api/admin/orders` and `/
 
 ## Local browser flow
 
+Changing a password increments the session version, revokes API keys and issues a new browser session. Tests check the replacement hash using the Python verifier.
+
 The development login flag also enables browser-only personal API key management. Only the creation response includes the secret. Bearer authentication is not yet available on the Rust listener.
 
 Use an isolated migrated development database with an existing owner, a test Redis instance and the frontend built with `npm ci && npm run build` in `frontend/`. Set `ENVIRONMENT=development` and `PAURU_RUST_LOGIN=1` before starting the listener, then open `http://127.0.0.1:8081/admin/`. This enables password login, switching into a direct child shop, returning to the home shop and revoking other sessions. Each writes to the development data stores. The listener deliberately treats all login traffic as loopback, including the shared address throttle. Do not expose it through a reverse proxy.

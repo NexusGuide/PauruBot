@@ -44,7 +44,7 @@ async fn revoke(State(app): State<App>, headers: HeaderMap) -> Response {
 fn cache_error(_: redis::RedisError) -> Failure {
     Failure::Unavailable
 }
-async fn destroy_others(
+pub(super) async fn destroy_others(
     cache: &mut ConnectionManager,
     data: &Session,
     current: &str,

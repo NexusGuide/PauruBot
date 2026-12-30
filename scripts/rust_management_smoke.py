@@ -22,14 +22,14 @@ from paurubot.db.base import Base
 from paurubot.db.models.ops import BroadcastRecipient
 
 
-async def seed(db):
+async def seed(db, initial):
     from paurubot.security import secretbox
 
     db.add_all([m.Shop(title="Test", bot_username="demo"), m.Shop(title="Foreign")])
     await db.flush()
     db.add_all(
         [
-            m.Staff(shop_id=1, role="owner"),
+            m.Staff(shop_id=1, role="owner", password_hash=initial),
             m.Staff(shop_id=1, role="support"),
             m.Customer(shop_id=1, telegram_id=101, username="demo"),
             m.Panel(
@@ -958,7 +958,7 @@ def exercise(c, login):
     )
 
 
-def probe(env, cache, key, token):
+def probe(env, cache, key, token, initial, replacement):
     proc = subprocess.Popen([sys.argv[1]], env=env, stderr=subprocess.PIPE, text=True)
     try:
         line = proc.stderr.readline()
@@ -1064,7 +1064,45 @@ def probe(env, cache, key, token):
                     assert c.delete(path + "/" + str(row["id"]), headers=headers).is_success
             from paurubot.auth.staff import _key_hash
 
-            return exercise(c, login), item["prefix"], _key_hash(secret.split("_", 2)[2])
+            results = exercise(c, login)
+            login(1)
+            change = "/api/auth/password"
+            payload = {"current_password": initial, "new_password": replacement}
+            assert c.post(path, headers=headers, json={"name": "before change"}).is_success
+            assert c.post(change, headers={"x-csrf-token": "bad"}, json=payload).status_code == 403
+            assert (
+                c.post(
+                    change, headers=headers, timeout=90, json=dict(payload, current_password="wrong")
+                ).status_code
+                == 400
+            )
+            assert not c.get(path).json()["items"][0]["revoked_at"]
+            other = "session:" + sha256(uuid4().bytes).hexdigest()
+            index = "staff_sessions:1"
+            assert not cache.exists(index)
+            cache.set(other, cache.get(key), ex=120)
+            cache.sadd(index, other, key)
+            cache.expire(index, 120)
+            try:
+                changed = c.post(change, headers=headers, timeout=90, json=payload)
+                assert changed.is_success, changed.status_code
+                assert changed.json()["ok"] and changed.json()["csrf_token"] != "test"
+                assert not cache.exists(key, other)
+                assert c.get("/api/auth/me", headers={"cookie": "pb_session=" + token}).status_code == 401
+                rotated = changed.cookies["pb_session"]
+                new_headers = {"cookie": "pb_session=" + rotated}
+                assert (
+                    c.get("/api/auth/me", headers=new_headers).json()["csrf_token"]
+                    == changed.json()["csrf_token"]
+                )
+                assert all(row["revoked_at"] for row in c.get(path, headers=new_headers).json()["items"])
+                assert c.post(
+                    "/api/auth/logout", headers={**new_headers, "x-csrf-token": changed.json()["csrf_token"]}
+                ).is_success
+            finally:
+                cache.delete(other)
+                cache.srem(index, key, other)
+            return results, item["prefix"], _key_hash(secret.split("_", 2)[2])
     finally:
         proc.terminate()
         proc.wait(timeout=10)
@@ -1099,7 +1137,10 @@ async def main():
             await conn.run_sync(Base.metadata.create_all)
             await conn.commit()
             async with AsyncSession(conn) as session:
-                await seed(session)
+                from paurubot.security.tokens import hash_password, verify_password
+
+                initial, replacement = uuid4().hex, uuid4().hex
+                await seed(session, hash_password(initial))
             env = dict(
                 os.environ,
                 DATABASE_URL=url + "?options=-csearch_path%3D" + schema,
@@ -1113,7 +1154,13 @@ async def main():
                 (board, detail, directory, lotteries, ranking, lid, reports),
                 prefix,
                 digest,
-            ) = await asyncio.to_thread(probe, env, cache, key, token)
+            ) = await asyncio.to_thread(probe, env, cache, key, token, initial, replacement)
+            hashed, version = (
+                await conn.execute(text("SELECT password_hash,session_version FROM staff WHERE id=1"))
+            ).one()
+            assert (
+                version == 2 and verify_password(replacement, hashed) and not verify_password(initial, hashed)
+            )
             assert await conn.scalar(
                 text("SELECT key_hash=:digest FROM staff_api_keys WHERE prefix=:prefix"),
                 {"digest": digest, "prefix": prefix},
@@ -1124,10 +1171,10 @@ async def main():
                         "SELECT count(*) FROM staff_api_keys WHERE revoked_at IS NOT NULL AND length(key_hash)=64"
                     )
                 )
-            ).scalar_one() == 11
+            ).scalar_one() == 12
             assert (
                 await conn.execute(text("SELECT count(*) FROM audit_log WHERE entity='staff_api_key'"))
-            ).scalar_one() == 22
+            ).scalar_one() == 23
             from types import SimpleNamespace
 
             from paurubot.api.routes.admin import partner_bots
