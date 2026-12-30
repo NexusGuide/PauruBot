@@ -7,6 +7,7 @@ mod history;
 mod inbox;
 mod lottery;
 mod merchant;
+mod orders;
 mod payments;
 mod preferences;
 mod receipts;
@@ -64,6 +65,8 @@ enum Op {
     Resume,
     Receipts,
     Receipt,
+    Order,
+    CancelOrder,
     Inventory,
     Content,
     File,
@@ -104,6 +107,14 @@ pub fn routes() -> Router<App> {
         return Router::new();
     }
     Router::new()
+        .route(
+            "/api/webapp/orders/{order_id}",
+            get(handle).layer(Extension(Op::Order)),
+        )
+        .route(
+            "/api/webapp/orders/{order_id}/cancel",
+            post(handle).layer(Extension(Op::CancelOrder)),
+        )
         .route(
             "/api/webapp/receipts",
             get(handle).layer(Extension(Op::Receipts)),
@@ -461,6 +472,8 @@ async fn run(
             | Op::Resume
             | Op::Receipts
             | Op::Receipt
+            | Op::Order
+            | Op::CancelOrder
             | Op::Inventory
             | Op::Content
             | Op::File
@@ -553,6 +566,16 @@ async fn run(
                     account.id,
                     path.get("payment_id").copied(),
                     query,
+                )
+                .await?
+            }
+            Op::Order | Op::CancelOrder => {
+                orders::execute(
+                    &mut tx,
+                    who.shop,
+                    account.id,
+                    *path.get("order_id").ok_or(BAD)?,
+                    op == Op::CancelOrder,
                 )
                 .await?
             }

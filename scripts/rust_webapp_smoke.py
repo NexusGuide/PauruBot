@@ -494,6 +494,28 @@ async def main():
                 )
                 await conn.commit()
                 assert (await c.get(receipt_path)).json()["phase"] == "under_review"
+                await conn.execute(
+                    m.Order.__table__.insert(),
+                    [
+                        {
+                            "shop_id": 1,
+                            "customer_id": customer_two,
+                            "status": status,
+                            "kind": "purchase",
+                            "params": {"surprise": True, "days": 30, "internal": "hidden"},
+                        }
+                        for status in ("pending", "paid")
+                    ],
+                )
+                await conn.commit()
+                order = (await c.get("orders/1")).json()["order"]
+                assert order["params"] == {"days": 30} and order["surprise"]
+                assert (await c.post("orders/1/cancel")).is_success
+                assert (await c.post("orders/1/cancel")).is_success
+                assert (await c.get("orders/1")).json()["order"]["status"] == "canceled"
+                assert (await c.post("orders/2/cancel")).is_success
+                assert (await c.get("orders/2")).json()["order"]["status"] == "paid"
+                assert (await c.post("orders/999/cancel")).status_code == 404
                 other_lot = (await c.get("lottery")).json()["lottery"]
                 assert not other_lot["joined"] and not other_lot["board"][0]["is_me"]
                 await conn.execute(text("UPDATE lotteries SET mode='points',points_per=1000"))
@@ -727,6 +749,8 @@ async def main():
                 ).one()
                 assert tuple(versions) == (False, 4)
                 c.headers["x-telegram-init-data"] = child_data(user + 2)
+                assert (await c.get("orders/1")).status_code == 404
+                assert (await c.post("orders/2/cancel")).status_code == 404
                 thread_path = "own/partner-tickets"
                 opened = await c.post(thread_path, json={"subject": "نمونه", "body": "سوال"})
                 assert opened.status_code == 201, opened.text
