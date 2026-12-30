@@ -243,6 +243,43 @@ async def main():
                 assert (
                     await conn.execute(text("SELECT action FROM client_telemetry_events"))
                 ).scalar_one() == "test"
+                policy = (await c.get("wallet/transfer-policy")).json()
+                assert (
+                    policy["minimum"] == 10000
+                    and policy["daily_maximum"] == 5000000
+                    and not policy["enabled"]
+                ), policy
+                usage = "services/1/usage"
+                assert (await c.get(usage + "?days=14")).status_code == 422
+                assert (await c.get(usage)).json()["points"] == []
+                async with AsyncSession(conn) as session:
+                    when = datetime.now(UTC) - timedelta(hours=12)
+                    for h, n, key in [(0, 1, "a"), (1, 2, "a"), (2, 1, "a"), (3, 3, "b"), (7, 4, "b")]:
+                        at = when + timedelta(hours=h)
+                        session.add(
+                            m.ServiceUsage(
+                                service_id=1,
+                                bucket_at=at,
+                                observed_at=at,
+                                used_bytes=n,
+                                period_key=key,
+                                source="sync",
+                            )
+                        )
+                    session.add(
+                        m.WheelSpin(shop_id=1, customer_id=cid, label="volume", kind="volume", value=1)
+                    )
+                    await session.commit()
+                await conn.execute(text("UPDATE services SET status='active',data_limit=1024 WHERE id=1"))
+                await conn.commit()
+                series = (await c.get(usage + "?days=30")).json()
+                assert [v["break_before"] for v in series["points"]] == [False, False, True, True, True], (
+                    series
+                )
+                assert series["last_observed_at"] == series["points"][-1]["at"]
+                targets = "wheel/targets?spin_id=1"
+                assert (await c.get(targets)).json() == {"ids": [1], "more": False}
+                assert (await c.get(targets + "&after=1")).json()["ids"] == []
                 first_page = (await c.get("announcements?limit=1")).json()
                 assert first_page["next_before"] == 2, first_page
                 assert (await c.get("announcements?before=2")).json()["items"][0]["id"] == 1
@@ -261,6 +298,8 @@ async def main():
                 assert (await c.post("gate/phone", json=contact(user + 1, "09121234568"))).is_success
                 assert (await c.post("gate/terms", json={"version": 3})).is_success
                 assert (await c.post(dispute, json=report)).status_code == 404
+                assert (await c.get(usage)).status_code == 404
+                assert (await c.get(targets)).json()["ids"] == []
                 assert (await c.get(note)).status_code == 404
                 assert (await c.put(note, json={"note": "other"})).status_code == 404
                 assert [v["id"] for v in (await c.get("announcements?unread=true")).json()["items"]] == [

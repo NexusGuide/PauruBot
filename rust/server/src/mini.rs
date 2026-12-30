@@ -1,5 +1,6 @@
 //! Development Mini App routes. Use the same signed Telegram identity for every gate.
 mod help;
+mod history;
 mod inbox;
 mod preferences;
 mod reports;
@@ -29,6 +30,9 @@ use zeroize::Zeroizing;
 
 #[derive(Clone, Copy, PartialEq)]
 enum Op {
+    Usage,
+    Policy,
+    Targets,
     Dispute,
     Telemetry,
     Inbox,
@@ -63,6 +67,18 @@ pub fn routes() -> Router<App> {
         return Router::new();
     }
     Router::new()
+        .route(
+            "/api/webapp/services/{service_id}/usage",
+            get(handle).layer(Extension(Op::Usage)),
+        )
+        .route(
+            "/api/webapp/wallet/transfer-policy",
+            get(handle).layer(Extension(Op::Policy)),
+        )
+        .route(
+            "/api/webapp/wheel/targets",
+            get(handle).layer(Extension(Op::Targets)),
+        )
         .route(
             "/api/webapp/foxima/services/{service_id}/dispute",
             post(handle).layer(Extension(Op::Dispute)),
@@ -268,7 +284,10 @@ async fn run(
     }
     if matches!(
         op,
-        Op::Dispute
+        Op::Usage
+            | Op::Policy
+            | Op::Targets
+            | Op::Dispute
             | Op::Telemetry
             | Op::Inbox
             | Op::Mark
@@ -288,6 +307,18 @@ async fn run(
         }
         let id = path.get("ticket_id").copied().unwrap_or_default();
         let data = match op {
+            Op::Usage => {
+                history::series(
+                    &mut tx,
+                    who.shop,
+                    account.id,
+                    *path.get("service_id").ok_or(BAD)?,
+                    query,
+                )
+                .await?
+            }
+            Op::Policy => history::policy(&mut tx, who.shop).await?,
+            Op::Targets => history::targets(&mut tx, who.shop, account.id, query).await?,
             Op::Dispute => {
                 reports::dispute(
                     &mut tx,
