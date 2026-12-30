@@ -470,6 +470,48 @@ async def main():
                     .all()
                 )
                 assert actions == ["own.channel.set", "own.channel.remove"]
+                admins_url = "own/admins"
+                extra = {"telegram_id": user + 1}
+                assert (await c.post(admins_url, json=extra)).status_code == 403
+                await conn.execute(
+                    m.PanelAccount.__table__.insert(),
+                    {
+                        "shop_id": 1,
+                        "customer_id": cid,
+                        "panel_id": 1,
+                        "username": "admin",
+                        "password_enc": "unused",
+                    },
+                )
+                await conn.execute(text("UPDATE shops SET own_account_id=1,own_mode='own_panel' WHERE id=2"))
+                await conn.commit()
+                added = (await c.post(admins_url, json=extra)).json()
+                assert added["can_edit"] and len(added["admins"]) == 2, added
+                assert (await c.post(admins_url, json=extra)).status_code == 409
+                assert (await c.delete(f"own/admins/{user}")).status_code == 422
+                c.headers["x-telegram-init-data"] = child_data(user + 1)
+                assert not (await c.get(admins_url)).json()["can_edit"]
+                assert (await c.post(admins_url, json={"telegram_id": user + 2})).status_code == 403
+                c.headers["x-telegram-init-data"] = child_data(user)
+                for n in (2, 3):
+                    assert (await c.post(admins_url, json={"telegram_id": user + n})).is_success
+                assert (await c.post(admins_url, json={"telegram_id": user + 4})).json()[
+                    "detail"
+                ] == "own_admin_limit"
+                removed = await c.delete(f"own/admins/{user + 1}")
+                assert removed.is_success
+                assert (await c.delete(f"own/admins/{user + 1}")).status_code == 404
+                assert (await c.post(admins_url, json=extra)).is_success
+                assert (await c.delete(f"own/admins/{user + 1}")).is_success
+                versions = (
+                    await conn.execute(
+                        text(
+                            "SELECT is_active,session_version FROM staff WHERE telegram_id=:uid AND shop_id=2"
+                        ),
+                        {"uid": user + 1},
+                    )
+                ).one()
+                assert tuple(versions) == (False, 4)
                 thread_path = "own/partner-tickets"
                 opened = await c.post(thread_path, json={"subject": "نمونه", "body": "سوال"})
                 assert opened.status_code == 201, opened.text

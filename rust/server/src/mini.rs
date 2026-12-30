@@ -33,6 +33,8 @@ use zeroize::Zeroizing;
 
 #[derive(Clone, Copy, PartialEq)]
 enum Op {
+    AddAdmin,
+    RemoveAdmin,
     OwnAdmins,
     AddChannel,
     SetChannel,
@@ -84,7 +86,13 @@ pub fn routes() -> Router<App> {
     Router::new()
         .route(
             "/api/webapp/own/admins",
-            get(handle).layer(Extension(Op::OwnAdmins)),
+            get(handle)
+                .layer(Extension(Op::OwnAdmins))
+                .merge(post(handle).layer(Extension(Op::AddAdmin))),
+        )
+        .route(
+            "/api/webapp/own/admins/{telegram_id}",
+            delete(handle).layer(Extension(Op::RemoveAdmin)),
         )
         .route(
             "/api/webapp/own/channels",
@@ -343,7 +351,9 @@ async fn run(
     }
     if matches!(
         op,
-        Op::OwnAdmins
+        Op::AddAdmin
+            | Op::RemoveAdmin
+            | Op::OwnAdmins
             | Op::AddChannel
             | Op::SetChannel
             | Op::RemoveChannel
@@ -378,7 +388,9 @@ async fn run(
         }
         let id = path.get("ticket_id").copied().unwrap_or_default();
         let data = match op {
-            Op::OwnAdmins
+            Op::AddAdmin
+            | Op::RemoveAdmin
+            | Op::OwnAdmins
             | Op::AddChannel
             | Op::SetChannel
             | Op::RemoveChannel
@@ -392,7 +404,10 @@ async fn run(
                     &who,
                     account.id,
                     op,
-                    path.get("row_id").copied().unwrap_or(id),
+                    path.get("row_id")
+                        .or_else(|| path.get("telegram_id"))
+                        .copied()
+                        .unwrap_or(id),
                     body,
                 )
                 .await?

@@ -259,6 +259,8 @@ reports and record rate-limited client events. Read-only views include
 hourly service usage, wallet transfer policy and wheel reward targets. Sold
 stock supports listing, metadata and private file downloads. Active merchants
 can list administrators, manage channels and manage partner ticket threads.
+Only the linked account owner can add or remove a merchant. Access changes
+invalidate prior sessions.
 Adding a channel calls Telegram to confirm bot administrator access. Text submissions enqueue notification jobs in
 the same transaction. Use a disposable PostgreSQL database and Redis instance,
 BOT_TOKEN and MASTER_KEY. These handlers write customer and audit records.

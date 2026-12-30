@@ -71,8 +71,20 @@ pub(super) async fn execute(
             .await?;
             Ok(json!({"channels":rows,"limit":5}))
         }
-        Op::OwnAdmins => {
+        Op::OwnAdmins | Op::AddAdmin | Op::RemoveAdmin => {
             let owner:Option<i64>=sqlx::query_scalar("SELECT c.telegram_id::bigint FROM shops s LEFT JOIN panel_accounts a ON a.id=s.own_account_id LEFT JOIN customers c ON c.id=a.customer_id WHERE s.id=$1").bind(shop).fetch_one(&mut **tx).await?;
+            if op != Op::OwnAdmins {
+                if owner != Some(who.user.id) {
+                    return Err(Fail(403, "own_admin_owner_only"));
+                }
+                let target = if op == Op::AddAdmin {
+                    let data: Value = serde_json::from_slice(&body).map_err(|_| BAD)?;
+                    data["telegram_id"].as_i64().ok_or(BAD)?
+                } else {
+                    ticket
+                };
+                change_admin(tx, shop, staff, who.user.id, op == Op::AddAdmin, target).await?;
+            }
             let rows:Vec<Value>=sqlx::query_scalar("SELECT json_build_object('telegram_id',telegram_id,'name',coalesce(display_name,''),'owner',coalesce(telegram_id=$2,false))
  FROM staff WHERE shop_id=$1 AND role='merchant' AND is_active ORDER BY coalesce(telegram_id=$2,false) DESC,id").bind(shop).bind(owner).fetch_all(&mut **tx).await?;
             Ok(json!({"admins":rows,"max":3,"can_edit":owner==Some(who.user.id)}))
@@ -143,4 +155,68 @@ pub(super) async fn execute(
         }
         _ => Err(BAD),
     }
+}
+async fn change_admin(
+    tx: &mut Transaction<'_, Postgres>,
+    shop: i64,
+    staff: i64,
+    owner: i64,
+    add: bool,
+    target: i64,
+) -> Result<()> {
+    if target == owner {
+        return Err(if add {
+            Fail(409, "own_admin_exists")
+        } else {
+            Fail(422, "own_admin_is_owner")
+        });
+    }
+    let action = if add {
+        if !(1..=10_000_000_000_000).contains(&target) {
+            return Err(BAD);
+        }
+        let enabled:bool=sqlx::query_scalar("SELECT parent_id IS NULL OR coalesce(
+ (SELECT (value->>'own_admins')::boolean FROM shop_settings WHERE shop_id=s.id AND key='child_bot_features' AND jsonb_typeof(value::jsonb->'own_admins')='boolean'),
+ (SELECT (value->>'own_admins')::boolean FROM shop_settings WHERE shop_id=s.parent_id AND key='child_bot_default_features' AND jsonb_typeof(value::jsonb->'own_admins')='boolean'),true)
+ FROM shops s WHERE s.id=$1 FOR UPDATE NOWAIT").bind(shop).fetch_one(&mut **tx).await?;
+        if !enabled {
+            return Err(Fail(403, "feature_locked_by_parent"));
+        }
+        let existing: Option<bool> = sqlx::query_scalar(
+            "SELECT is_active FROM staff WHERE shop_id=$1 AND telegram_id=$2 FOR UPDATE",
+        )
+        .bind(shop)
+        .bind(target)
+        .fetch_optional(&mut **tx)
+        .await?;
+        if existing == Some(true) {
+            return Err(Fail(409, "own_admin_exists"));
+        }
+        let count:i64=sqlx::query_scalar("SELECT count(*) FROM staff WHERE shop_id=$1 AND role='merchant' AND is_active AND telegram_id IS DISTINCT FROM $2").bind(shop).bind(owner).fetch_one(&mut **tx).await?;
+        if count >= 3 {
+            return Err(Fail(422, "own_admin_limit"));
+        }
+        if existing.is_some() {
+            sqlx::query("UPDATE staff SET role='merchant',is_active=true,session_version=session_version+1 WHERE shop_id=$1 AND telegram_id=$2").bind(shop).bind(target).execute(&mut **tx).await?;
+        } else {
+            sqlx::query("INSERT INTO staff(shop_id,telegram_id,role,display_name,is_active,session_version,created_at)
+ VALUES($1,$2,'merchant',coalesce((SELECT left(coalesce('@'||nullif(username,''),nullif(first_name,''),telegram_id::text),96)
+ FROM customers WHERE telegram_id=$2 AND shop_id IN ($1,(SELECT parent_id FROM shops WHERE id=$1)) ORDER BY shop_id=$1 DESC LIMIT 1),''),true,1,now())").bind(shop).bind(target).execute(&mut **tx).await?;
+        }
+        "own.admin.add"
+    } else {
+        sqlx::query("UPDATE staff SET is_active=false,session_version=session_version+1 WHERE shop_id=$1 AND telegram_id=$2 AND role='merchant' AND is_active RETURNING id").bind(shop).bind(target).fetch_optional(&mut **tx).await?.ok_or(Fail(404,"own_admin_not_found"))?;
+        "own.admin.remove"
+    };
+    sqlx::query(
+        "INSERT INTO audit_log(shop_id,actor_type,actor_id,action,entity,after,ip,created_at)
+ VALUES($1,'staff',$2,$3,'staff',$4,'telegram-webapp',now())",
+    )
+    .bind(shop)
+    .bind(staff)
+    .bind(action)
+    .bind(json!({"telegram_id":target}))
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
 }
