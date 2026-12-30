@@ -9,6 +9,7 @@ mod lottery;
 mod merchant;
 mod orders;
 mod payments;
+mod payout;
 mod preferences;
 mod receipts;
 mod reports;
@@ -48,6 +49,9 @@ enum Op {
     SetChannel,
     RemoveChannel,
     OwnPayment,
+    Destination,
+    Payouts,
+    RequestPayout,
     SaveFeatures,
     SavePayment,
     RemovePlan,
@@ -116,6 +120,16 @@ pub fn routes() -> Router<App> {
         return Router::new();
     }
     Router::new()
+        .route(
+            "/api/webapp/own/payout-destination",
+            put(handle).layer(Extension(Op::Destination)),
+        )
+        .route(
+            "/api/webapp/own/payout-requests",
+            get(handle)
+                .layer(Extension(Op::Payouts))
+                .merge(post(handle).layer(Extension(Op::RequestPayout))),
+        )
         .route(
             "/api/webapp/own/features",
             put(handle).layer(Extension(Op::SaveFeatures)),
@@ -488,6 +502,9 @@ async fn run(
             | Op::SetChannel
             | Op::RemoveChannel
             | Op::OwnPayment
+            | Op::Destination
+            | Op::Payouts
+            | Op::RequestPayout
             | Op::SaveFeatures
             | Op::SavePayment
             | Op::RemovePlan
@@ -549,6 +566,9 @@ async fn run(
             | Op::SetChannel
             | Op::RemoveChannel
             | Op::OwnPayment
+            | Op::Destination
+            | Op::Payouts
+            | Op::RequestPayout
             | Op::SaveFeatures
             | Op::SavePayment
             | Op::RemovePlan
@@ -724,7 +744,7 @@ async fn run(
             }
             _ => return Err(BAD),
         };
-        if op == Op::SaveFeatures && data.get("detail").is_some() {
+        if matches!(op, Op::SaveFeatures | Op::RequestPayout) && data.get("detail").is_some() {
             return Ok((StatusCode::UNPROCESSABLE_ENTITY, Json(data)).into_response());
         }
         tx.commit().await?;
@@ -734,7 +754,7 @@ async fn run(
                 .query_async(&mut redis)
                 .await;
         }
-        if matches!(op, Op::PartnerNew | Op::Apply) {
+        if matches!(op, Op::PartnerNew | Op::Apply | Op::RequestPayout) {
             return Ok((StatusCode::CREATED, Json(data)).into_response());
         }
         return Ok(Json(data).into_response());

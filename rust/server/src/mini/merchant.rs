@@ -76,11 +76,19 @@ pub(super) async fn execute(
             .await?;
             Ok(json!({"channels":rows,"limit":5}))
         }
-        Op::OwnAdmins | Op::AddAdmin | Op::RemoveAdmin => {
+        Op::Payouts
+        | Op::RequestPayout
+        | Op::Destination
+        | Op::OwnAdmins
+        | Op::AddAdmin
+        | Op::RemoveAdmin => {
             let owner:Option<i64>=sqlx::query_scalar("SELECT c.telegram_id::bigint FROM shops s LEFT JOIN panel_accounts a ON a.id=s.own_account_id LEFT JOIN customers c ON c.id=a.customer_id WHERE s.id=$1").bind(shop).fetch_one(&mut **tx).await?;
             if op != Op::OwnAdmins {
                 if owner != Some(who.user.id) {
                     return Err(Fail(403, "own_admin_owner_only"));
+                }
+                if matches!(op, Op::Payouts | Op::RequestPayout | Op::Destination) {
+                    return payout::execute(tx, shop, op, body).await;
                 }
                 let target = if op == Op::AddAdmin {
                     let data: Value = serde_json::from_slice(&body).map_err(|_| BAD)?;

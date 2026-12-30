@@ -683,6 +683,10 @@ async def main():
                     await session.commit()
                 await conn.commit()
 
+                # Start the merchant scenarios in a separate window for the random test identity.
+                async with Redis.from_url(os.environ["REDIS_URL"]) as kv:
+                    await kv.delete(f"rl:webapp:{user}")
+
                 def child_data(uid):
                     return sign_init_data({"auth_date": now, "user": json.dumps({"id": uid})}, child_token)
 
@@ -921,6 +925,48 @@ async def main():
                 rules["extra_gb"]["price"] = 4500
                 clamped = (await c.put(features, json=rules)).json()["features"]["trial"]
                 assert clamped == {"enabled": True, "days": 1, "gb": 2, "daily_quota": 4}
+                payouts = "own/payout-requests"
+                assert (await c.get(payouts)).status_code == 403
+                c.headers["x-telegram-init-data"] = child_data(user)
+                from paurubot.db.models.partner import PartnerOrderLedger
+
+                oid = (
+                    await conn.execute(text("SELECT id FROM orders WHERE shop_id=2 AND plan_id=3"))
+                ).scalar_one()
+                await conn.execute(
+                    PartnerOrderLedger.__table__.insert(),
+                    {
+                        "shop_id": 2,
+                        "parent_shop_id": 1,
+                        "order_id": oid,
+                        "partner_share": 1000,
+                        "sale_amount": 2000,
+                    },
+                )
+                await conn.execute(
+                    text("UPDATE partner_bot_configs SET min_payout_amount=100 WHERE shop_id=2")
+                )
+                await conn.commit()
+                below = await c.post(payouts, json={"amount": 99})
+                assert below.json() == {"detail": {"error": "payout_below_minimum", "min_amount": 100}}, (
+                    below.text
+                )
+                assert (await c.post(payouts, json={"amount": 500})).json()["detail"][
+                    "error"
+                ] == "payout_destination_required"
+                saved = await c.put("own/payout-destination", json={"value": " 1234 ", "holder": " Sample "})
+                assert saved.json()["payout_destination"] == {
+                    "method": "card",
+                    "value": "1234",
+                    "holder": "Sample",
+                }, saved.text
+                attempts = await asyncio.gather(*(c.post(payouts, json={"amount": 750}) for _ in range(2)))
+                assert sorted(a.status_code for a in attempts) == [201, 422], [a.text for a in attempts]
+                assert next(a.json() for a in attempts if a.status_code == 422)["detail"]["available"] == 250
+                history = (await c.get(payouts)).json()
+                assert len(history["items"]) == 1 and history["items"][0]["destination"] == "1234"
+                assert history["summary"]["remaining_payable"] == 1000
+                c.headers["x-telegram-init-data"] = child_data(user + 2)
                 thread_path = "own/partner-tickets"
                 opened = await c.post(thread_path, json={"subject": "نمونه", "body": "سوال"})
                 assert opened.status_code == 201, opened.text
