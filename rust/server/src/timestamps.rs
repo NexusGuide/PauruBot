@@ -30,6 +30,7 @@ pub(crate) fn row(record: &mut Value) {
         "last_customer_at",
         "last_staff_at",
         "last_login_at",
+        "last_used_at",
         "last_seen_at",
         "read_at",
         "seen_at",

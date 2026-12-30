@@ -1,4 +1,5 @@
 //! Browser session validation, inventory and sign-out. Raw cookie values never leave this boundary.
+pub(crate) mod keys;
 pub mod login;
 mod manage;
 use super::App;
@@ -28,6 +29,7 @@ struct Session {
 }
 #[derive(Clone, Copy)]
 pub(crate) enum Action<'a> {
+    Keys(keys::Request<'a>),
     Search(&'a str),
     ManageShop(super::management::Request<'a>),
     Readiness,
@@ -51,6 +53,10 @@ pub(crate) enum Action<'a> {
 impl Action<'_> {
     fn writes(self) -> bool {
         matches!(self, Self::ManageShop(r) if r.writes())
+            || matches!(
+                self,
+                Self::Keys(keys::Request::Create(_) | keys::Request::Revoke(_))
+            )
             || matches!(self, Self::EditCustomer(_))
             || matches!(self, Self::Services(request) if request.writes())
             || matches!(self, Self::Change(_))
@@ -166,6 +172,7 @@ async fn read(app: &App, headers: &HeaderMap, action: Action<'_>) -> Result<Valu
     if matches!(
         action,
         Action::Profile
+            | Action::Keys(_)
             | Action::Search(_)
             | Action::ManageShop(_)
             | Action::Readiness
@@ -313,7 +320,9 @@ impl From<sqlx::Error> for Failure {
 async fn identity(app: &App, data: Session, action: Action<'_>) -> Result<Value, Failure> {
     use sqlx::Row;
     let mut tx = app.db.begin().await?;
-    sqlx::query(if action.writes() {
+    sqlx::query(if matches!(action, Action::Keys(_)) && action.writes() {
+        "SET TRANSACTION ISOLATION LEVEL READ COMMITTED, READ WRITE"
+    } else if action.writes() {
         "SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ WRITE"
     } else {
         "SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY"
@@ -363,6 +372,11 @@ async fn identity(app: &App, data: Session, action: Action<'_>) -> Result<Value,
         parent = Some(shop);
         shop = id;
         mode = child_mode;
+    }
+    if let Action::Keys(request) = action {
+        let value = keys::execute(&mut tx, &data, shop, request).await?;
+        tx.commit().await?;
+        return Ok(value);
     }
     let mut result = json!({"id":data.staff_id,"shop_id":shop,"home_shop_id":data.shop_id,"acting_shop":acting,
  "username":staff.try_get::<Option<String>,_>("username")?,"display_name":staff.try_get::<Option<String>,_>("display_name")?,

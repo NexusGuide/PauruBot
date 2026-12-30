@@ -1022,7 +1022,49 @@ def probe(env, cache, key, token):
             assert child["languages"] == ["en"] and not child["trial_enabled"]
             assert child["rialit_api_key"] == {"set": False}
             login(1)
-            return exercise(c, login)
+            from concurrent.futures import ThreadPoolExecutor
+
+            path = "/api/auth/api-keys"
+            headers = {"x-csrf-token": "test"}
+            assert c.get(path).json() == {"items": []}
+            assert c.post(path, json={"name": "test"}).status_code == 403
+            for expiry in ("2001-01-01T00:00:00Z", "2099-01-01T00:00:00", "invalid"):
+                assert (
+                    c.post(path, headers=headers, json={"name": "test", "expires_at": expiry}).status_code
+                    == 422
+                )
+            made = c.post(
+                path, headers=headers, json={"name": " demo ", "expires_at": "2099-01-01T00:00:00Z"}
+            )
+            assert made.is_success, made.status_code
+            assert made.headers["cache-control"] == "no-store"
+            item = made.json()["item"]
+            assert item["name"] == "demo" and item["read_only"]
+            secret = made.json()["key"]
+            assert secret.startswith("pbk_" + item["prefix"] + "_")
+            assert c.get(path).json() == {"items": [item]}
+            assert secret not in c.get(path).text and "key_hash" not in c.get(path).text
+            route = path + "/" + str(item["id"])
+            login(2)
+            assert c.get(path).json() == {"items": []}
+            assert c.delete(route, headers=headers).status_code == 404
+            login(1)
+            assert c.delete(route).status_code == 403
+            revoked = c.delete(route, headers=headers).json()["item"]
+            assert revoked["revoked_at"] and c.delete(route, headers=headers).json()["item"] == revoked
+
+            def issue(n):
+                return c.post(path, headers=headers, json={"name": str(n)}).status_code
+
+            with ThreadPoolExecutor(max_workers=3) as pool:
+                results = list(pool.map(issue, range(12)))
+            assert sorted(results) == [200] * 10 + [409] * 2, results
+            for row in c.get(path).json()["items"]:
+                if not row["revoked_at"]:
+                    assert c.delete(path + "/" + str(row["id"]), headers=headers).is_success
+            from paurubot.auth.staff import _key_hash
+
+            return exercise(c, login), item["prefix"], _key_hash(secret.split("_", 2)[2])
     finally:
         proc.terminate()
         proc.wait(timeout=10)
@@ -1063,12 +1105,29 @@ async def main():
                 DATABASE_URL=url + "?options=-csearch_path%3D" + schema,
                 ENVIRONMENT="test",
                 PAURU_RUST_MANAGEMENT_WRITES="1",
+                PAURU_RUST_LOGIN="1",
                 PAURU_RUST_PORT="0",
                 PUBLIC_URL="http://127.0.0.1",
             )
-            board, detail, directory, lotteries, ranking, lid, reports = await asyncio.to_thread(
-                probe, env, cache, key, token
+            (
+                (board, detail, directory, lotteries, ranking, lid, reports),
+                prefix,
+                digest,
+            ) = await asyncio.to_thread(probe, env, cache, key, token)
+            assert await conn.scalar(
+                text("SELECT key_hash=:digest FROM staff_api_keys WHERE prefix=:prefix"),
+                {"digest": digest, "prefix": prefix},
             )
+            assert (
+                await conn.execute(
+                    text(
+                        "SELECT count(*) FROM staff_api_keys WHERE revoked_at IS NOT NULL AND length(key_hash)=64"
+                    )
+                )
+            ).scalar_one() == 11
+            assert (
+                await conn.execute(text("SELECT count(*) FROM audit_log WHERE entity='staff_api_key'"))
+            ).scalar_one() == 22
             from types import SimpleNamespace
 
             from paurubot.api.routes.admin import partner_bots

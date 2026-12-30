@@ -27,10 +27,13 @@ pub fn routes() -> Router<App> {
             Ok("test" | "development")
         )
     {
-        router.merge(super::manage::routes()).route(
-            "/api/auth/login",
-            post(login).layer(DefaultBodyLimit::max(8192)),
-        )
+        router
+            .merge(super::keys::routes())
+            .merge(super::manage::routes())
+            .route(
+                "/api/auth/login",
+                post(login).layer(DefaultBodyLimit::max(8192)),
+            )
     } else {
         router
     }

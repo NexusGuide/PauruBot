@@ -81,6 +81,8 @@ The same listener supports paginated GET requests for `/api/admin/orders` and `/
 
 ## Local browser flow
 
+The development login flag also enables browser-only personal API key management. Only the creation response includes the secret. Bearer authentication is not yet available on the Rust listener.
+
 Use an isolated migrated development database with an existing owner, a test Redis instance and the frontend built with `npm ci && npm run build` in `frontend/`. Set `ENVIRONMENT=development` and `PAURU_RUST_LOGIN=1` before starting the listener, then open `http://127.0.0.1:8081/admin/`. This enables password login, switching into a direct child shop, returning to the home shop and revoking other sessions. Each writes to the development data stores. The listener deliberately treats all login traffic as loopback, including the shared address throttle. Do not expose it through a reverse proxy.
 
 Password login uses the existing Argon2id hashes, lock counters and hashed Redis session keys. The login flag is ignored outside development and test environments. Session changes also require the CSRF header. Shop switching preserves Redis expiry. The PostgreSQL audit log and Redis are separate systems, so a connection failure can leave a session change without an audit row.
