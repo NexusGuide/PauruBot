@@ -82,3 +82,183 @@ pub(super) async fn change(
         .await?;
     Ok(crate::timestamps::normalize(json!({"ticket":ticket})))
 }
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Submission {
+    subject: Option<String>,
+    text: String,
+    request_key: Option<String>,
+    department_id: Option<i64>,
+    service_id: Option<i64>,
+}
+
+impl Submission {
+    fn parse(body: &[u8], opening: bool) -> Result<Self> {
+        let raw: Value = serde_json::from_slice(body).map_err(|_| BAD)?;
+        if !opening
+            && ["subject", "department_id", "service_id"]
+                .iter()
+                .any(|k| raw.get(k).is_some())
+        {
+            return Err(BAD);
+        }
+        let mut data: Self = serde_json::from_value(raw).map_err(|_| BAD)?;
+        data.text = data.text.trim().to_owned();
+        if !(1..=4000).contains(&data.text.chars().count())
+            || data.department_id.is_some_and(|id| id < 1)
+            || data.service_id.is_some_and(|id| id < 1)
+        {
+            return Err(BAD);
+        }
+        if opening {
+            let subject = data.subject.as_mut().ok_or(BAD)?;
+            *subject = subject.trim().to_owned();
+            if !(1..=128).contains(&subject.chars().count()) {
+                return Err(BAD);
+            }
+        }
+        if let Some(key) = data.request_key.as_mut() {
+            *key = key.trim().to_owned();
+            if !(16..=64).contains(&key.len())
+                || !key
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
+            {
+                return Err(BAD);
+            }
+        }
+        Ok(data)
+    }
+    fn digest(&self) -> String {
+        use sha2::{Digest, Sha256};
+        // Preserve json.dumps(sort_keys=True, ensure_ascii=False) separators across runtimes.
+        let payload = match &self.subject {
+            Some(s) => format!(
+                r#"{{"department_id": {}, "service_id": {}, "subject": {}, "text": {}}}"#,
+                json!(self.department_id),
+                json!(self.service_id),
+                json!(s),
+                json!(self.text)
+            ),
+            None => format!(r#"{{"text": {}}}"#, json!(self.text)),
+        };
+        format!("{:x}", Sha256::digest(payload))
+    }
+}
+
+async fn view(tx: &mut Transaction<'_, Postgres>, id: i64) -> Result<Value> {
+    let ticket: Value = sqlx::query_scalar(&format!("SELECT {VIEW} FROM tickets WHERE id=$1"))
+        .bind(id)
+        .fetch_one(&mut **tx)
+        .await?;
+    Ok(crate::timestamps::normalize(json!({"ticket":ticket})))
+}
+
+pub(super) async fn submit(
+    tx: &mut Transaction<'_, Postgres>,
+    shop: i64,
+    a: &Account,
+    reply: Option<i64>,
+    body: Bytes,
+) -> Result<Value> {
+    use pauru_server::queue::{Job, enqueue};
+    let data = Submission::parse(&body, reply.is_none())?;
+    let digest = data.digest();
+    let cfg = &a.settings;
+    let code = if reply.is_some() { 409 } else { 400 };
+    sqlx::query("SELECT id FROM customers WHERE shop_id=$1 AND id=$2 FOR UPDATE")
+        .bind(shop)
+        .bind(a.id)
+        .fetch_one(&mut **tx)
+        .await?;
+    let days = cfg["ticket_reopen_days"].as_i64().unwrap_or(0);
+    let (closed, reopen) = if let Some(id) = reply {
+        sqlx::query_as::<_,(bool,bool)>("SELECT status='closed',coalesce($4::bigint BETWEEN 1 AND 90 AND now()<closed_at+($4*interval '1 day'),false) FROM tickets WHERE id=$1 AND customer_id=$2 AND shop_id=$3 FOR UPDATE").bind(id).bind(a.id).bind(shop).bind(if (1..=90).contains(&days){days}else{0}).fetch_optional(&mut **tx).await?.ok_or(Fail(404,"ticket_not_found"))?
+    } else {
+        (false, false)
+    };
+    if let Some(key) = &data.request_key {
+        let previous: Option<(i64, Option<String>)> = if let Some(id) = reply {
+            sqlx::query_as("SELECT ticket_id::bigint,request_hash FROM ticket_messages WHERE ticket_id=$1 AND author_type='customer' AND author_id=$2 AND request_key=$3").bind(id).bind(a.id).bind(key).fetch_optional(&mut **tx).await?
+        } else {
+            sqlx::query_as("SELECT id::bigint,request_hash FROM tickets WHERE shop_id=$1 AND customer_id=$2 AND request_key=$3").bind(shop).bind(a.id).bind(key).fetch_optional(&mut **tx).await?
+        };
+        if let Some((id, old)) = previous {
+            if old.as_ref() != Some(&digest) {
+                return Err(Fail(409, "ticket_request_conflict"));
+            }
+            return view(tx, id).await;
+        }
+    }
+    let context = if let Some(service) = data.service_id {
+        let mut value:Value=sqlx::query_scalar("SELECT json_build_object('id',id,'status',status,'used_bytes',used_bytes,'data_limit',data_limit,'expire_at',expire_at,'online_at',online_at,'synced_at',synced_at,'checked','stored','panel_down',false) FROM services WHERE shop_id=$1 AND customer_id=$2 AND id=$3 AND status<>'deleted'").bind(shop).bind(a.id).bind(service).fetch_optional(&mut **tx).await?.ok_or(Fail(404,"service_not_found"))?;
+        crate::timestamps::row(&mut value);
+        Some(value)
+    } else {
+        None
+    };
+    if reply.is_none() && cfg["ticket_intake"] == false {
+        return Err(Fail(code, "ticket_intake_paused"));
+    }
+    if data.text.chars().count() as i64 > cfg["ticket_body_max"].as_i64().unwrap_or(3500) {
+        return Err(Fail(code, "ticket_body_long"));
+    }
+    let limit = cfg["ticket_message_limit"].as_i64().unwrap_or(0);
+    if limit > 0 {
+        let count:i64=sqlx::query_scalar("SELECT count(*) FROM ticket_messages m JOIN tickets t ON t.id=m.ticket_id WHERE t.shop_id=$1 AND t.customer_id=$2 AND m.author_type='customer' AND m.created_at>=now()-($3::bigint*interval '1 minute')").bind(shop).bind(a.id).bind(cfg["ticket_window_minutes"].as_i64().unwrap_or(10)).fetch_one(&mut **tx).await?;
+        if count >= limit {
+            return Err(Fail(code, "ticket_rate_limited"));
+        }
+    }
+    if closed && !reopen {
+        return Err(Fail(code, "ticket_closed"));
+    }
+    if reply.is_none() {
+        let enabled:bool=sqlx::query_scalar("SELECT parent_id IS NULL OR coalesce(
+ (SELECT (value->>'tickets')::boolean FROM shop_settings WHERE shop_id=s.id AND key='child_bot_features' AND jsonb_typeof(value::jsonb->'tickets')='boolean'),
+ (SELECT (value->>'tickets')::boolean FROM shop_settings WHERE shop_id=s.parent_id AND key='child_bot_default_features' AND jsonb_typeof(value::jsonb->'tickets')='boolean'),true) FROM shops s WHERE id=$1").bind(shop).fetch_one(&mut **tx).await?;
+        if !enabled {
+            return Err(Fail(code, "feature_locked_by_parent"));
+        }
+    }
+    if reply.is_none() || closed {
+        let count: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM tickets WHERE customer_id=$1 AND status<>'closed'",
+        )
+        .bind(a.id)
+        .fetch_one(&mut **tx)
+        .await?;
+        if count >= cfg["ticket_open_limit"].as_i64().unwrap_or(3) {
+            return Err(Fail(code, "ticket_limit"));
+        }
+    }
+    let id = if let Some(id) = reply {
+        sqlx::query("UPDATE tickets SET status='open',closed_at=NULL,updated_at=now(),last_customer_at=now() WHERE id=$1").bind(id).execute(&mut **tx).await?;
+        id
+    } else {
+        if let Some(desk) = data.department_id {
+            let valid:bool=sqlx::query_scalar("SELECT EXISTS(SELECT FROM ticket_departments WHERE id=$1 AND shop_id=$2 AND is_active)").bind(desk).bind(shop).fetch_one(&mut **tx).await?;
+            if !valid {
+                return Err(Fail(code, "ticket_department_unknown"));
+            }
+        }
+        sqlx::query_scalar("INSERT INTO tickets(shop_id,customer_id,subject,status,source,department_id,service_id,service_context,request_key,request_hash,last_customer_at,created_at,updated_at) VALUES($1,$2,$3,'open','webapp',$4,$5,$6,$7,$8,now(),now(),now()) RETURNING id::bigint").bind(shop).bind(a.id).bind(data.subject).bind(data.department_id).bind(data.service_id).bind(context).bind(&data.request_key).bind(&digest).fetch_one(&mut **tx).await?
+    };
+    let message:i64=sqlx::query_scalar("INSERT INTO ticket_messages(ticket_id,author_type,author_id,text,request_key,request_hash,created_at) VALUES($1,'customer',$2,$3,$4,$5,now()) RETURNING id::bigint").bind(id).bind(a.id).bind(data.text).bind(reply.and(data.request_key)).bind(reply.map(|_|digest)).fetch_one(&mut **tx).await?;
+    enqueue(
+        tx,
+        Job {
+            shop: Some(shop),
+            queue: "notify",
+            kind: "ticket_new_message",
+            payload: &json!({"ticket_id":id,"message_id":message}),
+            dedupe: None,
+            maximum: 8,
+            delay_seconds: 0.,
+        },
+        None,
+    )
+    .await?;
+    view(tx, id).await
+}

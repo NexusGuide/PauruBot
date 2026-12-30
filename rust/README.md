@@ -252,7 +252,9 @@ an expiring service key and an ephemeral HTTP listener on loopback.
 With ENVIRONMENT=test or development and PAURU_RUST_WEBAPP=1, the local
 server enables GET join, gate, wallet/history and services/groups, and POST
 join/check, gate/phone, gate/terms, me/alerts, me/marketing and me/locale
-under /api/webapp. Use a disposable PostgreSQL database and Redis instance,
+under /api/webapp. Ticket routes support list, thread, open, reply, close and
+rating public staff messages. Text submissions enqueue notification jobs in
+the same transaction. Use a disposable PostgreSQL database and Redis instance,
 BOT_TOKEN and MASTER_KEY. These handlers write customer and audit records.
 Configured membership checks may contact Telegram. The local rate limiter
 uses the loopback address, and plain-text terms decode only common named

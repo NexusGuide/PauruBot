@@ -20,6 +20,28 @@ def normalize(path: str) -> str:
     return re.sub(r"{[^}]+}", "{}", path)
 
 
+def registrations(source: str) -> set[tuple[str, str]]:
+    routes = set()
+    for match in ROUTE.finditer(source):
+        path, method = match.groups()
+        routes.add((method, normalize(path)))
+        # Axum can merge multiple method routers under the same .route().
+        # Stop at the closing parenthesis so a later router cannot leak in.
+        depth = 2
+        for token in re.finditer(r'"(?:\\.|[^"\\])*"|[()]|\.merge\(\s*(\w+)\(', source[match.end() :]):
+            if token.group(1):
+                depth += 2
+                if token.group(1) in METHODS:
+                    routes.add((token.group(1), normalize(path)))
+            elif token[0] == "(":
+                depth += 1
+            elif token[0] == ")":
+                depth -= 1
+                if not depth:
+                    break
+    return routes
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--list", action="store_true", help="show missing operations")
@@ -33,9 +55,9 @@ def main() -> None:
         if method in METHODS
     }
     native = {
-        (method, normalize(path))
+        operation
         for source in (ROOT / "rust/server/src").rglob("*.rs")
-        for path, method in ROUTE.findall(source.read_text(encoding="utf-8"))
+        for operation in registrations(source.read_text(encoding="utf-8"))
     }
     missing = api.keys() - native
     print(f"Matched {len(api.keys() & native)} of {len(api)} documented /api/ operations")

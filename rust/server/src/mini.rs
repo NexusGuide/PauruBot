@@ -40,6 +40,8 @@ enum Op {
     Thread,
     Close,
     React,
+    Open,
+    Reply,
 }
 pub fn routes() -> Router<App> {
     if !matches!(
@@ -52,7 +54,13 @@ pub fn routes() -> Router<App> {
     Router::new()
         .route(
             "/api/webapp/tickets",
-            get(handle).layer(Extension(Op::Tickets)),
+            get(handle)
+                .layer(Extension(Op::Tickets))
+                .merge(post(handle).layer(Extension(Op::Open))),
+        )
+        .route(
+            "/api/webapp/tickets/{ticket_id}/reply",
+            post(handle).layer(Extension(Op::Reply)),
         )
         .route(
             "/api/webapp/tickets/{ticket_id}",
@@ -220,12 +228,25 @@ async fn run(
     if !missing.is_empty() {
         return Err(Fail(403, "join_required"));
     }
-    if matches!(op, Op::Tickets | Op::Thread | Op::Close | Op::React) {
+    if matches!(
+        op,
+        Op::Tickets | Op::Thread | Op::Close | Op::React | Op::Open | Op::Reply
+    ) {
         if let Some(reason) = account.requirement(false) {
             return Err(Fail(403, reason));
         }
         let id = path.get("ticket_id").copied().unwrap_or_default();
         let data = match op {
+            Op::Open | Op::Reply => {
+                tickets::submit(
+                    &mut tx,
+                    who.shop,
+                    &account,
+                    (op == Op::Reply).then_some(id),
+                    body,
+                )
+                .await?
+            }
             Op::Tickets => tickets::list(&mut tx, who.shop, &account, query).await?,
             Op::Thread => tickets::detail(&mut tx, who.shop, &account, id, query).await?,
             Op::Close => tickets::change(&mut tx, who.shop, account.id, id, None, body).await?,

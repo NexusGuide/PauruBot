@@ -1,6 +1,7 @@
 """Exercise the development Mini App with synthetic identities, without Telegram calls."""
 
 import asyncio
+import hashlib
 import json
 import os
 import secrets
@@ -158,6 +159,54 @@ async def main():
                 assert (await c.get("tickets/1")).status_code == 404
                 assert (await c.post("tickets/2/close")).status_code == 404
                 assert (await c.put(rating, json={"reaction": "up"})).status_code == 404
+                opening = {"subject": "پیگیری", "text": "سلام", "request_key": "test-key-1234567"}
+                assert (await c.post("tickets", json=dict(opening, service_id=999))).status_code == 404
+                assert (await c.post("tickets", json=dict(opening, department_id=999))).status_code == 400
+                created = (await c.post("tickets", json=opening)).json()
+                assert "ticket" in created, created
+                tid = created["ticket"]["id"]
+                assert (await c.post("tickets", json=opening)).json() == created
+                assert (await c.post("tickets", json=dict(opening, text="different"))).status_code == 409
+                expected = dict(subject="پیگیری", text="سلام", department_id=None, service_id=None)
+                digest = hashlib.sha256(
+                    json.dumps(expected, sort_keys=True, ensure_ascii=False).encode()
+                ).hexdigest()
+                assert (
+                    await conn.execute(text("SELECT request_hash FROM tickets WHERE id=:id"), {"id": tid})
+                ).scalar_one() == digest
+                reply = {"text": "پاسخ", "request_key": "test-key-7654321"}
+                path = f"tickets/{tid}/reply"
+                answer = (await c.post(path, json=reply)).json()
+                assert "ticket" in answer, answer
+                assert (await c.post(path, json=reply)).json() == answer
+                assert (await c.post(path, json=dict(reply, text="different"))).status_code == 409
+                assert len((await c.get(f"tickets/{tid}")).json()["messages"]) == 2
+                assert (await c.post(f"tickets/{tid}/close")).is_success
+                assert (await c.post(path, json={"text": "closed"})).json()["detail"] == "ticket_closed"
+                assert (
+                    await conn.execute(text("SELECT count(*) FROM jobs WHERE kind='ticket_new_message'"))
+                ).scalar_one() == 2
+                await conn.execute(
+                    m.ShopSetting.__table__.insert(),
+                    [
+                        {"shop_id": 1, "key": "ticket_reopen_days", "value": 2},
+                        {"shop_id": 1, "key": "ticket_message_limit", "value": 3},
+                        {"shop_id": 1, "key": "ticket_open_limit", "value": 1},
+                    ],
+                )
+                await conn.commit()
+                reopened = (await c.post(path, json={"text": "reopen"})).json()
+                assert reopened["ticket"]["status"] == "open", reopened
+                assert (await c.post(path, json={"text": "limited"})).json()[
+                    "detail"
+                ] == "ticket_rate_limited"
+                assert (await c.post(path, json=reply)).is_success
+                assert (await c.post("tickets", json=opening)).is_success
+                await conn.execute(text("DELETE FROM shop_settings WHERE key='ticket_message_limit'"))
+                await conn.commit()
+                assert (await c.post("tickets", json=dict(opening, request_key=None))).json()[
+                    "detail"
+                ] == "ticket_limit"
                 c.headers["x-telegram-init-data"] = raw
                 await conn.execute(text("UPDATE customers SET is_banned=true"))
                 await conn.commit()
