@@ -414,7 +414,11 @@ def sessions(client: httpx.Client, url: str, staff: int, writes: bool) -> None:
             assert client.post(child, headers=merchant).json() == {"ok": True}
             assert admin("audit?entity=customer").json()["total"] == 3
         else:
-            assert client.patch(customer_url, headers=headers, json={}).status_code == 404
+            # Customer detail remains readable even when its PATCH handler is disabled.
+            disabled = client.patch(customer_url, headers=headers, json={})
+            assert disabled.status_code == 405, (disabled.status_code, disabled.text)
+            allowed = {method.strip() for method in disabled.headers["allow"].split(",")}
+            assert "GET" in allowed and "PATCH" not in allowed
             assert client.post(again, headers=headers).status_code == 404
         logout = "/api/auth/logout"
         assert client.post(logout, headers=headers).status_code == 403
@@ -569,7 +573,7 @@ async def main() -> None:
                 ALTER TABLE customers ADD COLUMN created_at timestamptz DEFAULT now();
                 ALTER TABLE services ADD COLUMN customer_id bigint DEFAULT 12, ADD COLUMN status text DEFAULT 'active';
                 ALTER TABLE ledger_accounts ADD COLUMN customer_id bigint;
-                INSERT INTO ledger_accounts VALUES(1,'wallet','user:12',80,12);
+                INSERT INTO ledger_accounts VALUES(1,'wallet','wallet:12',80,12);
                 ALTER TABLE reseller_profiles ADD COLUMN billing_mode text DEFAULT 'prepaid',
                   ADD COLUMN billing_debt bigint DEFAULT 0, ADD COLUMN credit_limit bigint DEFAULT 0,
                   ADD COLUMN suspended_at timestamptz, ADD COLUMN discount_override int, ADD COLUMN group_id bigint;

@@ -216,14 +216,14 @@ def categories_kb(
 def plan_title(t: Texts, plan: Plan) -> str:
     """Plan name with its own emoji and badge (CAT-02)."""
     style = plan.button_style if isinstance(plan.button_style, dict) else {}
+    badge = t(f"badge_{style['badge']}") if style.get("badge") else ""
     if native is not None:
-        badge = t("badge_" + str(style["badge"])) if style.get("badge") else ""
         return str(native.kb_plan_title(plan.title, str(style.get("emoji") or ""), badge))
     title = plan.title
     if style.get("emoji"):
         title = f"{style['emoji']} {title}"
     if style.get("badge"):
-        title = f"{title} {t('badge_' + str(style['badge']))}"
+        title = f"{title} {badge}"
     return title
 
 

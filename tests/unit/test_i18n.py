@@ -25,6 +25,7 @@ def used_keys() -> set[str]:
                 keys.update(re.findall(r'"([a-z0-9_]+)"', match.group(2)))
             elif match.group(3):
                 keys.add(match.group(3))
+    keys |= {f"badge_{badge}" for badge in ("hot", "new", "best", "sale")}
     keys |= {f"status_{s.value}" for s in ServiceStatus}
     keys |= {f"order_kind_{k.value}" for k in OrderKind}
     keys |= {f"checkout_header_{k.value}" for k in OrderKind}

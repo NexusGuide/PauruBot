@@ -23,8 +23,14 @@ def money(amount: int | None) -> str:
 # Extended Arabic-Indic (U+06F0..) and Arabic-Indic (U+0660..) digits, built from code points.
 _EXT_DIGITS = "".join(chr(0x06F0 + i) for i in range(10))
 _ARABIC_DIGITS = "".join(chr(0x0660 + i) for i in range(10))
+_NATIVE_DIGITS = frozenset("0123456789" + _EXT_DIGITS + _ARABIC_DIGITS)
 PERSIAN_DIGITS = str.maketrans("0123456789", _EXT_DIGITS)
 LATIN_DIGITS = str.maketrans(_EXT_DIGITS + _ARABIC_DIGITS, "0123456789" * 2)
+
+
+def native_digits_supported(text: str) -> bool:
+    """Keep Python's Unicode fallback for digits outside the native parser's alphabets."""
+    return all(not ch.isdigit() or ch in _NATIVE_DIGITS for ch in text)
 
 
 def to_latin_digits(text: str) -> str:
@@ -36,9 +42,7 @@ def to_latin_digits(text: str) -> str:
 def parse_int(text: str | None) -> int | None:
     if not text:
         return None
-    if native is not None and not any(
-        c.isdigit() and c not in "0123456789۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩" for c in text
-    ):
+    if native is not None and native_digits_supported(text):
         parsed: int | None = native.flow_integer(text)
         return parsed
     cleaned = to_latin_digits(text).strip().replace(",", "").replace("\u066c", "").replace(" ", "")

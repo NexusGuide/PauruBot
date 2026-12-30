@@ -7,7 +7,7 @@ take one free trial per spelling.
 
 from __future__ import annotations
 
-from paurubot.core.formatting import to_latin_digits
+from paurubot.core.formatting import native_digits_supported, to_latin_digits
 from paurubot.native import core as native
 
 MAX_DIGITS = 15  # E.164
@@ -15,9 +15,7 @@ MAX_DIGITS = 15  # E.164
 
 def normalize(raw: str | None) -> str | None:
     """International digits without "+" (e.g. "989121234567"), or None when it is not a number."""
-    if native is not None and not any(
-        c.isdigit() and c not in "0123456789۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩" for c in raw or ""
-    ):
+    if native is not None and native_digits_supported(raw or ""):
         result: str | None = native.op_phone(raw or "")
         return result
     digits = "".join(ch for ch in to_latin_digits(raw or "") if ch.isdigit())

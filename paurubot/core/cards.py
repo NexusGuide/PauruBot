@@ -11,7 +11,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from paurubot.core import settings as shop_settings
-from paurubot.core.formatting import to_latin_digits
+from paurubot.core.formatting import native_digits_supported, to_latin_digits
 from paurubot.db.base import utcnow
 from paurubot.db.models import Customer, Payment, PaymentStatus, VerifiedCard
 from paurubot.native import core as native
@@ -29,9 +29,7 @@ class CardError(Exception):
 
 
 def digits(text: str) -> str:
-    if native is not None and not any(
-        c.isdigit() and c not in "0123456789۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩" for c in text or ""
-    ):
+    if native is not None and native_digits_supported(text or ""):
         return str(native.op_card_digits(text or ""))
     return "".join(ch for ch in to_latin_digits(text or "") if ch.isdigit())
 
