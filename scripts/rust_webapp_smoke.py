@@ -448,6 +448,52 @@ async def main():
                 assert (await c.get("payments")).json()["items"] == []
                 assert (await c.get("payments/1")).status_code == 404
                 assert (await c.get("payments/1/resume")).status_code == 404
+                from paurubot.api.routes.webapp_receipts import receipt_view
+
+                assert (await c.get("payments/1/receipt-state")).status_code == 404
+                assert (await c.get("receipts")).json()["items"] == []
+                customer_two = (
+                    await conn.execute(select(m.Customer.id).where(m.Customer.telegram_id == user + 1))
+                ).scalar_one()
+                async with AsyncSession(conn) as session:
+                    changed = m.Payment(
+                        shop_id=1,
+                        customer_id=customer_two,
+                        purpose="topup",
+                        provider="card",
+                        idempotency_key=str(uuid4()),
+                        status="pending",
+                        amount=2500,
+                        expires_at=datetime.now(UTC) + timedelta(days=1),
+                        meta={
+                            "fix_requests": [
+                                {
+                                    "kind": "amount",
+                                    "note": "اصلاح مبلغ 🧾",
+                                    "at": datetime.now(UTC).isoformat(),
+                                    "by": 1234,
+                                    "receipt_file_id": "hidden",
+                                }
+                            ]
+                        },
+                    )
+                    session.add(changed)
+                    await session.flush()
+                    payment_id = changed.id
+                    await session.refresh(changed)
+                    expected_receipt = receipt_view(changed)
+                    await session.commit()
+                await conn.commit()
+                receipt_path = f"payments/{payment_id}/receipt-state"
+                receipt = (await c.get(receipt_path)).json()
+                assert receipt == expected_receipt, (receipt, expected_receipt)
+                assert (await c.get("receipts")).json() == {"items": [receipt], "next_before": None}
+                assert (await c.get(f"receipts?before={payment_id}")).json()["items"] == []
+                await conn.execute(
+                    text("UPDATE payments SET status='verifying' WHERE id=:pid"), {"pid": payment_id}
+                )
+                await conn.commit()
+                assert (await c.get(receipt_path)).json()["phase"] == "under_review"
                 other_lot = (await c.get("lottery")).json()["lottery"]
                 assert not other_lot["joined"] and not other_lot["board"][0]["is_me"]
                 await conn.execute(text("UPDATE lotteries SET mode='points',points_per=1000"))

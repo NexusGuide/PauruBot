@@ -266,6 +266,8 @@ Lottery standings reuse management scoring and mask names for customers.
 The root shop accepts partner applications. Installation status is visible
 only to the customer named in the progress record. Customers can list open
 payments and resume saved checkout instructions without provider calls.
+Receipt views include correction state and a Python-compatible revision.
+Correction timestamps are expected in the server-generated ISO format.
 Adding a channel calls Telegram to confirm bot administrator access. Text submissions enqueue notification jobs in
 the same transaction. Use a disposable PostgreSQL database and Redis instance,
 BOT_TOKEN and MASTER_KEY. These handlers write customer and audit records.

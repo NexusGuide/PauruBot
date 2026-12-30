@@ -9,6 +9,7 @@ mod lottery;
 mod merchant;
 mod payments;
 mod preferences;
+mod receipts;
 mod reports;
 mod stock;
 mod tickets;
@@ -61,6 +62,8 @@ enum Op {
     Payments,
     Payment,
     Resume,
+    Receipts,
+    Receipt,
     Inventory,
     Content,
     File,
@@ -101,6 +104,14 @@ pub fn routes() -> Router<App> {
         return Router::new();
     }
     Router::new()
+        .route(
+            "/api/webapp/receipts",
+            get(handle).layer(Extension(Op::Receipts)),
+        )
+        .route(
+            "/api/webapp/payments/{payment_id}/receipt-state",
+            get(handle).layer(Extension(Op::Receipt)),
+        )
         .route(
             "/api/webapp/payments",
             get(handle).layer(Extension(Op::Payments)),
@@ -448,6 +459,8 @@ async fn run(
             | Op::Payments
             | Op::Payment
             | Op::Resume
+            | Op::Receipts
+            | Op::Receipt
             | Op::Inventory
             | Op::Content
             | Op::File
@@ -529,6 +542,16 @@ async fn run(
                     account.id,
                     path.get("payment_id").copied(),
                     op,
+                    query,
+                )
+                .await?
+            }
+            Op::Receipts | Op::Receipt => {
+                receipts::execute(
+                    &mut tx,
+                    who.shop,
+                    account.id,
+                    path.get("payment_id").copied(),
                     query,
                 )
                 .await?
