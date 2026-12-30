@@ -88,7 +88,7 @@ pub(super) async fn execute(
     Ok(next)
 }
 
-fn display<'a>(title: &'a str, cfg: &Value) -> &'a str {
+pub(super) fn display<'a>(title: &'a str, cfg: &Value) -> &'a str {
     if cfg["location_show_prefix"] != false {
         return title;
     }

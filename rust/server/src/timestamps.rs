@@ -39,6 +39,8 @@ pub(crate) fn row(record: &mut Value) {
         "expire_at",
         "synced_at",
         "online_at",
+        "client_at",
+        "limited_at",
         "keep_until",
         "cleanup_warned_at",
         "run_at",

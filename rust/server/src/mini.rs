@@ -12,6 +12,7 @@ mod payments;
 mod preferences;
 mod receipts;
 mod reports;
+mod services;
 mod stock;
 mod tickets;
 use crate::App;
@@ -67,6 +68,9 @@ enum Op {
     Receipt,
     Order,
     CancelOrder,
+    Services,
+    Rename,
+    Volume,
     Inventory,
     Content,
     File,
@@ -107,6 +111,18 @@ pub fn routes() -> Router<App> {
         return Router::new();
     }
     Router::new()
+        .route(
+            "/api/webapp/services",
+            get(handle).layer(Extension(Op::Services)),
+        )
+        .route(
+            "/api/webapp/services/{service_id}/rename",
+            post(handle).layer(Extension(Op::Rename)),
+        )
+        .route(
+            "/api/webapp/services/{service_id}/volume-alert",
+            post(handle).layer(Extension(Op::Volume)),
+        )
         .route(
             "/api/webapp/orders/{order_id}",
             get(handle).layer(Extension(Op::Order)),
@@ -474,6 +490,9 @@ async fn run(
             | Op::Receipt
             | Op::Order
             | Op::CancelOrder
+            | Op::Services
+            | Op::Rename
+            | Op::Volume
             | Op::Inventory
             | Op::Content
             | Op::File
@@ -576,6 +595,18 @@ async fn run(
                     account.id,
                     *path.get("order_id").ok_or(BAD)?,
                     op == Op::CancelOrder,
+                )
+                .await?
+            }
+            Op::Services => services::list(&mut tx, who.shop, account.id, query).await?,
+            Op::Rename | Op::Volume => {
+                services::change(
+                    &mut tx,
+                    who.shop,
+                    account.id,
+                    *path.get("service_id").ok_or(BAD)?,
+                    op,
+                    body,
                 )
                 .await?
             }

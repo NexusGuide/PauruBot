@@ -537,6 +537,83 @@ async def main():
                 assert (await c.get("tickets/1")).status_code == 404
                 assert (await c.post("tickets/2/close")).status_code == 404
                 assert (await c.put(rating, json={"reaction": "up"})).status_code == 404
+                from paurubot.api.routes.webapp import service_view
+                from paurubot.core.settings import defaults
+
+                assert (await c.post("services/1/rename", json={"label": "foreign"})).status_code == 404
+                assert (
+                    await c.post("services/1/volume-alert", json={"alerts_muted": True})
+                ).status_code == 404
+                async with AsyncSession(conn) as session:
+                    for idx, kind in enumerate(
+                        [
+                            "pasarguard",
+                            "marzban",
+                            "sui",
+                            "wgdashboard",
+                            "mikrotik",
+                            "ibsng",
+                            "rebecca",
+                            "xui",
+                            "guard",
+                        ]
+                    ):
+                        panel = m.Panel(
+                            shop_id=1,
+                            name=kind,
+                            kind=kind,
+                            base_url="https://example.invalid",
+                            username="test",
+                            password_enc="test",
+                            national_mode=kind == "guard",
+                        )
+                        session.add(panel)
+                        await session.flush()
+                        session.add(
+                            m.Service(
+                                shop_id=1,
+                                customer_id=customer_two,
+                                panel_id=panel.id,
+                                panel_username="sample" + str(idx),
+                                status="active",
+                                sub_token=uuid4().hex,
+                                panel_data={"password": "fixture"},
+                                alerts_sent={"previous": True},
+                            )
+                        )
+                    await session.commit()
+                await conn.commit()
+                async with AsyncSession(conn) as session:
+                    owned = (
+                        await session.scalars(
+                            select(m.Service)
+                            .where(m.Service.customer_id == customer_two)
+                            .order_by(m.Service.id.desc())
+                        )
+                    ).all()
+                    expected = [service_view(v, defaults()) for v in owned]
+                await conn.commit()
+                actual = (await c.get("services")).json()
+                assert "items" in actual, actual
+                assert len(actual["items"]) == len(expected)
+                for observed, reference in zip(actual["items"], expected, strict=True):
+                    assert observed == reference, {
+                        k for k in observed.keys() | reference.keys() if observed.get(k) != reference.get(k)
+                    }
+                first = (await c.get("services?limit=2&status=active&group=0")).json()
+                assert len(first["items"]) == 2 and first["next_before"] == first["items"][1]["id"]
+                assert (await c.get("services?status=deleted")).status_code == 422
+                assert (await c.post("services/2/rename", json={"label": "  test%  "})).json()["service"][
+                    "label"
+                ] == "test%"
+                assert len((await c.get("services", params={"q": "%"})).json()["items"]) == 1
+                for flag in [True, False]:
+                    assert (await c.post("services/2/volume-alert", json={"alerts_muted": flag})).json()[
+                        "service"
+                    ]["volume_muted"] == flag
+                assert (
+                    await conn.execute(text("SELECT alerts_sent FROM services WHERE id=2"))
+                ).scalar_one() == {"previous": True}
                 opening = {"subject": "پیگیری", "text": "سلام", "request_key": "test-key-1234567"}
                 assert (await c.post("tickets", json=dict(opening, service_id=999))).status_code == 404
                 assert (await c.post("tickets", json=dict(opening, department_id=999))).status_code == 400
