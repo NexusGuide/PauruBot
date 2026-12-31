@@ -363,3 +363,46 @@ pub(super) async fn reject_payment(c: &mut Context<'_>, id: i64, body: &Value) -
     crate::commerce::payment_view(&mut row);
     Ok(timestamps::normalize(json!({"payment":row})))
 }
+
+pub(super) async fn old_receipts(c: &mut Context<'_>, body: &Value) -> Result<Value> {
+    #[derive(serde::Deserialize)]
+    struct Batch {
+        ids: Vec<i64>,
+        hours: i32,
+        #[serde(default)]
+        apply: bool,
+    }
+    let batch: Batch =
+        serde_json::from_value(body.clone()).map_err(|_| Failure::Invalid(vec![]))?;
+    if !(1..=25).contains(&batch.ids.len()) || !(1..=8760).contains(&batch.hours) {
+        return Err(Failure::Invalid(vec!["ids", "hours"]));
+    }
+    let lock = if batch.apply {
+        " FOR UPDATE SKIP LOCKED"
+    } else {
+        ""
+    };
+    // An invalid or timezone-free receipt timestamp cannot authorize rejection.
+    let sql = format!(
+        r"SELECT id FROM payments WHERE shop_id=$1 AND id=ANY($2)
+        AND provider='card' AND status='verifying' AND coalesce(receipt_file_id,'')<>''
+        AND coalesce(claim_token,'')='' AND lease_until IS NULL AND paid_at IS NULL
+        AND fulfilled_at IS NULL AND coalesce(provider_tx_id,'')=''
+        AND CASE WHEN meta->>'receipt_at' ~ '^[0-9]{{4}}-[0-9]{{2}}-[0-9]{{2}}[T ][0-9]{{2}}:[0-9]{{2}}(:[0-9]{{2}}([.][0-9]+)?)?(Z|[+-][0-9]{{2}}:?[0-9]{{2}})$'
+           AND pg_input_is_valid(meta->>'receipt_at','timestamp with time zone')
+           THEN (meta->>'receipt_at')::timestamptz<=now()-$3::int*interval '1 hour' ELSE false END
+        ORDER BY id{lock}"
+    );
+    let ids: Vec<i64> = sqlx::query_scalar(&sql)
+        .bind(c.shop)
+        .bind(batch.ids)
+        .bind(batch.hours)
+        .fetch_all(&mut *c.db)
+        .await?;
+    if batch.apply {
+        for id in &ids {
+            reject_payment(c, *id, &json!({})).await?;
+        }
+    }
+    Ok(json!({"ids":ids}))
+}

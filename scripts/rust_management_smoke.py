@@ -103,6 +103,29 @@ async def seed(db, initial):
                 status="paid",
                 idempotency_key="paid",
             ),
+            *[
+                m.Payment(
+                    shop_id=1,
+                    customer_id=1,
+                    purpose="topup",
+                    provider="card",
+                    amount=130,
+                    status="verifying",
+                    receipt_file_id="fake",
+                    idempotency_key=f"old-{idx}",
+                    meta={"receipt_at": stamp},
+                    claim_token="locked" if idx == 4 else None,
+                )
+                for idx, stamp in enumerate(
+                    [
+                        "2020-01-01T10:00:00+00:00",
+                        "2020-02-31T10:00:00Z",
+                        "2099-01-01T10:00:00Z",
+                        "2020-01-01T10:00:00",
+                        "2020-01-01T10:00:00Z",
+                    ]
+                )
+            ],
             m.Ticket(shop_id=1, customer_id=1, subject="demo support", status="closed"),
             m.ServiceClaim(shop_id=1, customer_id=1, panel_id=1, panel_username="claim"),
             m.Order(shop_id=1, customer_id=1, kind="purchase", status="failed", amount=150),
@@ -503,6 +526,14 @@ def exercise(c, login, cache):
     assert denied["failure_reason"] == "rejected" and not denied["reviewable"]
     assert "idempotency_key" not in denied and "receipt_file_id" not in denied
     call("POST", reject, {}, 409)
+    assert call("GET", "payments/1/receipt", status=404)["error"] == "no_receipt"
+    call("GET", "payments/999/receipt", status=404)
+    batch = "payments/batch/old-receipts"
+    call("POST", batch, {"ids": [], "hours": 1}, 422)
+    body = {"ids": [3, 4, 5, 6, 7, 3], "hours": 24}
+    assert call("POST", batch, body) == {"ids": [3]}
+    assert call("POST", batch, dict(body, apply=True)) == {"ids": [3]}
+    assert call("POST", batch, dict(body, apply=True)) == {"ids": []}
     results = get("search?q=demo")["items"]
     assert [r["kind"] for r in results] == ["customer", "service", "ticket"]
     assert get("search?q=%25%25")["items"] == []
@@ -1824,7 +1855,7 @@ async def main():
                         255 if filename in ("apple-touch-icon.png", "icon-maskable-512.png") else 0
                     )
             assert (
-                await conn.scalar(text("SELECT count(*) FROM audit_log WHERE action='payment.rejected'")) == 1
+                await conn.scalar(text("SELECT count(*) FROM audit_log WHERE action='payment.rejected'")) == 2
             )
             assert (
                 await conn.scalar(

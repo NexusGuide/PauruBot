@@ -106,13 +106,16 @@ pub(super) async fn download(
     Ok(Some(data))
 }
 pub(super) async fn receipt(who: &Identity, id: &str) -> Result<Response> {
+    receipt_for(&who.token, id).await
+}
+pub(super) async fn receipt_for(token: &str, id: &str) -> Result<Response> {
     let client = reqwest::Client::builder()
         .no_proxy()
         .redirect(reqwest::redirect::Policy::none())
         .timeout(std::time::Duration::from_secs(10))
         .build()
         .map_err(|_| TELEGRAM)?;
-    let bytes = download(&client, &who.token, id, 20 * 1024 * 1024)
+    let bytes = download(&client, token, id, 20 * 1024 * 1024)
         .await?
         .ok_or(TELEGRAM)?;
     Ok((

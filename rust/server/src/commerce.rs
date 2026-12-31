@@ -18,6 +18,7 @@ pub fn routes() -> Router<App> {
     Router::new()
         .route("/api/admin/orders", get(orders))
         .route("/api/admin/payments", get(payments))
+        .route("/api/admin/payments/{payment_id}/receipt", get(receipt))
 }
 #[derive(serde::Deserialize)]
 pub struct Filters {
@@ -34,6 +35,13 @@ pub struct Filters {
 pub enum Report<'a> {
     Orders(&'a Filters),
     Payments(&'a Filters),
+}
+async fn receipt(
+    State(app): State<App>,
+    headers: HeaderMap,
+    axum::extract::Path(id): axum::extract::Path<i64>,
+) -> Response {
+    sessions::response(&app, &headers, Action::PaymentReceipt(id)).await
 }
 async fn orders(
     State(app): State<App>,

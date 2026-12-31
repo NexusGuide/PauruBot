@@ -42,6 +42,7 @@ pub(crate) enum Action<'a> {
     Dashboard(super::dashboard::Window, bool),
     Directory(super::directory::Request<'a>),
     Report(super::admin::Report<'a>),
+    PaymentReceipt(i64),
     Tickets(super::tickets::Request<'a>),
     Listing(super::catalog::Listing),
     Change(super::job_actions::Change<'a>),
@@ -185,6 +186,7 @@ async fn read(app: &App, headers: &HeaderMap, action: Action<'_>) -> Result<Valu
             | Action::Builds
             | Action::Services(_)
             | Action::Customers(_)
+            | Action::PaymentReceipt(_)
             | Action::Commerce(_)
             | Action::Inbox(_)
             | Action::Dashboard(..)
@@ -242,6 +244,9 @@ pub(crate) fn invalid(headers: &HeaderMap, fields: &[&str]) -> Response {
 pub(crate) async fn response(app: &App, headers: &HeaderMap, action: Action<'_>) -> Response {
     let (status, mut body) = match timeout(Duration::from_secs(3), read(app, headers, action)).await
     {
+        Ok(Ok(scope)) if matches!(action, Action::PaymentReceipt(_)) => {
+            return super::mini::admin_receipt(app, scope).await;
+        }
         Ok(Ok(scope))
             if matches!(
                 action,
@@ -573,6 +578,23 @@ async fn authorized(
         let payload = filters.fetch(&mut tx, shop, role == "reseller").await?;
         tx.commit().await?;
         return Ok(payload);
+    }
+    if let Action::PaymentReceipt(id) = action {
+        if role == "reseller"
+            || data.acting_shop_id.is_some_and(|target| target != shop)
+            || !grants.contains(&"payments.read")
+        {
+            return Err(Failure::Forbidden);
+        }
+        let file: Option<String> =
+            sqlx::query_scalar("SELECT receipt_file_id FROM payments WHERE id=$1 AND shop_id=$2")
+                .bind(id)
+                .bind(shop)
+                .fetch_optional(&mut *tx)
+                .await?
+                .ok_or(Failure::NotFound)?;
+        tx.commit().await?;
+        return Ok(json!({"shop":shop,"file":file}));
     }
     if let Action::Commerce(report) = action {
         if data.acting_shop_id.is_some_and(|target| target != shop)

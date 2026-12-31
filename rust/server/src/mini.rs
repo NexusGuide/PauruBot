@@ -1130,3 +1130,34 @@ fn plain_terms() {
         "قوانین\n& A B"
     );
 }
+
+pub(crate) async fn admin_receipt(app: &App, scope: Value) -> Response {
+    let failure = |code, key: &str| {
+        (
+            code,
+            [("cache-control", "no-store")],
+            Json(json!({"error":key})),
+        )
+            .into_response()
+    };
+    let Some(file) = scope["file"].as_str().filter(|s| !s.is_empty()) else {
+        return failure(StatusCode::NOT_FOUND, "no_receipt");
+    };
+    let unavailable = || failure(StatusCode::BAD_GATEWAY, "telegram_unavailable");
+    let Some(shop) = scope["shop"].as_i64() else {
+        return unavailable();
+    };
+    let Ok(Some(token)) = crate::sessions::login::recovery::bot(app, shop).await else {
+        return unavailable();
+    };
+    match logo::receipt_for(&token, file).await {
+        Ok(mut response) => {
+            response.headers_mut().insert(
+                "vary",
+                axum::http::HeaderValue::from_static("Cookie, Authorization"),
+            );
+            response
+        }
+        Err(_) => unavailable(),
+    }
+}
