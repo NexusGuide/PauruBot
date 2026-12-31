@@ -253,7 +253,7 @@ fn order_view(row: &mut Value) {
     }
     row["details"] = details;
 }
-fn payment_view(row: &mut Value) {
+pub(crate) fn payment_view(row: &mut Value) {
     let Some(map) = row.as_object_mut() else {
         return;
     };

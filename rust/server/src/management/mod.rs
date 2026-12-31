@@ -148,6 +148,7 @@ enum Op {
     Overrides,
     Media,
     Cards,
+    RejectPayment,
     UpdateCron,
     RunCron,
     Brand,
@@ -506,6 +507,10 @@ pub fn routes() -> Router<App> {
         return router;
     }
     router
+        .route(
+            "/api/admin/payments/{payment_id}/reject",
+            post(handle).layer(Extension(RejectPayment)),
+        )
         .route(
             "/api/admin/system/crons/{name}",
             put(handle).layer(Extension(UpdateCron)),
@@ -1094,6 +1099,7 @@ async fn handle(
             | SaveDiscount
             | Update
             | Note
+            | RejectPayment
             | UpdateCron
             | SaveButtons
     ) {
@@ -1297,6 +1303,7 @@ impl Request<'_> {
             return permissions.contains(&"resellers.manage");
         }
         let key = match self.op {
+            RejectPayment => "payments.review",
             Brand | SaveBrand | UpdateCron | RunCron => "settings.write",
             Crons => "settings.read",
             MigrationLast => "backups.manage",
@@ -1412,6 +1419,10 @@ impl Request<'_> {
                 messages::execute(&mut ctx, self, off).await
             }
             Settings | FxSettings => foxima::settings(&mut ctx, self.op, off).await,
+            RejectPayment => {
+                actions::reject_payment(&mut ctx, self.id.ok_or(Failure::NotFound)?, self.body)
+                    .await
+            }
             Brand | SaveBrand => brand::execute(&mut ctx, self).await,
             UpdateCron | RunCron => system::change(&mut ctx, self).await,
             MigrationLast | Crons => system::read(&mut ctx, self.op).await,

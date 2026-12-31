@@ -33,6 +33,8 @@ jobs:
     uses: ./.github/workflows/ci.yml
 
   image:
+    # Migration batches run CI without publishing a dev image.
+    if: github.event_name != 'push' || github.ref != 'refs/heads/dev' || !contains(github.event.head_commit.message, '[no-dev-image]')
     needs: checks
     runs-on: ubuntu-latest
     permissions:
@@ -130,6 +132,7 @@ jobs:
   # Docker Hub refuses many Iranian addresses; keep copies of the base images next to ours on GHCR.
   # Each copy is signed like our image, so the installer can refuse a swapped one (audit SEC-04).
   mirror:
+    if: github.event_name != 'push' || github.ref != 'refs/heads/dev' || !contains(github.event.head_commit.message, '[no-dev-image]')
     needs: checks
     runs-on: ubuntu-latest
     permissions:

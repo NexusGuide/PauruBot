@@ -141,6 +141,13 @@ pub async fn reverse(
 /// One statement gives both checks the same snapshot. Return only discrepancies.
 /// NUMERIC sums are decoded as text to avoid narrowing a corrupt journal to BIGINT.
 pub async fn reconcile(db: &PgPool) -> Result<Vec<(String, String, String)>, sqlx::Error> {
+    let mut conn = db.acquire().await?;
+    reconcile_connection(&mut conn).await
+}
+
+pub async fn reconcile_connection(
+    db: &mut sqlx::PgConnection,
+) -> Result<Vec<(String, String, String)>, sqlx::Error> {
     sqlx::query_as("SELECT a.code::text,a.balance::text,coalesce(sum(e.amount),0)::text
  FROM ledger_accounts a LEFT JOIN ledger_entries e ON a.id=e.account_id
  GROUP BY a.id,a.code,a.balance HAVING a.balance<>coalesce(sum(e.amount),0)

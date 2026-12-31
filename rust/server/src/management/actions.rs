@@ -313,3 +313,53 @@ pub(super) async fn execute(c: &mut Context<'_>, r: Request<'_>, can_write: bool
         }
     }
 }
+
+pub(super) async fn reject_payment(c: &mut Context<'_>, id: i64, body: &Value) -> Result<Value> {
+    let reason = match body.get("reason") {
+        None => "",
+        Some(v) => v
+            .as_str()
+            .filter(|v| v.chars().count() <= 200 && !v.contains('\0'))
+            .ok_or(Failure::Invalid(vec!["reason"]))?,
+    };
+    let mut row:Value=sqlx::query_scalar("UPDATE payments p SET status='failed',
+        reviewed_by_staff_id=$3,reviewed_at=now(),updated_at=now(),review_note=nullif($4,''),failure_reason='rejected'
+        WHERE p.shop_id=$1 AND p.id=$2 AND p.status IN ('created','pending','verifying','disputed')
+        RETURNING (SELECT to_jsonb(v) FROM (SELECT p.id,p.customer_id,p.order_id,p.purpose,p.provider,p.status,p.amount,p.currency,
+        p.provider_amount,p.provider_currency,p.provider_tx_id,p.receipt_text,p.duplicate_of_id,p.review_note,
+        p.created_at,p.paid_at,p.fulfilled_at,p.reviewed_at,p.failure_reason,p.meta->'void' AS void,
+        p.meta->'late_tx' AS late_tx,p.meta->'disputed_tx' AS disputed_tx,p.meta->'disputed_amount' AS disputed_amount) v)")
+        .bind(c.shop).bind(id).bind(c.staff).bind(reason).fetch_optional(&mut *c.db).await?
+        .unwrap_or(Value::Null);
+    if row.is_null() {
+        c.owned("payments", id).await?;
+        return Err(Failure::Conflict("payment_already_reviewed"));
+    }
+    let label:String=sqlx::query_scalar("SELECT left(coalesce(nullif(display_name,''),nullif(username,''),'#'||id::text),96) FROM staff WHERE id=$1").bind(c.staff).fetch_one(&mut *c.db).await?;
+    c.audit(
+        "payment.rejected",
+        "payment",
+        Some(id),
+        None,
+        Some(json!({"reason":reason})),
+    )
+    .await?;
+    queue_job(
+        c,
+        "notify",
+        "payment_rejected",
+        json!({"payment_id":id,"reason":reason}),
+        None,
+    )
+    .await?;
+    queue_job(
+        c,
+        "notify",
+        "review_decided",
+        json!({"payment_id":id,"outcome":"rejected","by":label}),
+        None,
+    )
+    .await?;
+    crate::commerce::payment_view(&mut row);
+    Ok(timestamps::normalize(json!({"payment":row})))
+}

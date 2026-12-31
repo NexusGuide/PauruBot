@@ -70,6 +70,23 @@ async fn apply(db: &mut PgConnection, name: &str) -> Result<(u64, Vec<i64>), Box
 
 pub(super) async fn run(app: &App, name: &str) -> Result<(), Box<dyn Error>> {
     let mut tx = app.db.begin().await?;
+    if name == "ledger.reconcile" {
+        let limits = crate::sql_limits::Limits::load(true)?;
+        sqlx::query("SELECT set_config('statement_timeout',$1,true)")
+            .bind(format!("{}ms", limits.statement_ms))
+            .execute(&mut *tx)
+            .await?;
+        let drift = pauru_server::ledger::reconcile_connection(&mut tx).await?;
+        tx.commit().await?;
+        if !drift.is_empty() {
+            eprintln!("ledger drift detected: {:?}", &drift[..drift.len().min(20)]);
+        }
+        println!(
+            "{}",
+            serde_json::json!({"task":name,"affected":0,"discrepancies":drift.len()})
+        );
+        return Ok(());
+    }
     sqlx::query("SET TRANSACTION READ WRITE")
         .execute(&mut *tx)
         .await?;

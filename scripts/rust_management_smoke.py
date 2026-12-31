@@ -85,6 +85,24 @@ async def seed(db, initial):
                 expire_at=datetime.now(UTC) + timedelta(days=1),
             ),
             m.ShopDomain(shop_id=1, host="shop.test"),
+            m.Payment(
+                shop_id=1,
+                customer_id=1,
+                purpose="topup",
+                provider="card",
+                amount=130,
+                status="verifying",
+                idempotency_key="reject-me",
+            ),
+            m.Payment(
+                shop_id=1,
+                customer_id=1,
+                purpose="topup",
+                provider="card",
+                amount=130,
+                status="paid",
+                idempotency_key="paid",
+            ),
             m.Ticket(shop_id=1, customer_id=1, subject="demo support", status="closed"),
             m.ServiceClaim(shop_id=1, customer_id=1, panel_id=1, panel_username="claim"),
             m.Order(shop_id=1, customer_id=1, kind="purchase", status="failed", amount=150),
@@ -473,6 +491,18 @@ def exercise(c, login, cache):
     assert c.get("/api/admin/tickets/2/messages/5/attachment").status_code == 404
     assert c.get("/api/admin/tickets/2/messages/1/attachment").status_code == 404
     login(1)
+    reject = "payments/1/reject"
+    call("POST", reject, {"reason": "a" * 201}, 422)
+    call("POST", "payments/999/reject", {}, 404)
+    call("POST", "payments/2/reject", {}, 409)
+    login(3)
+    call("POST", reject, {}, 403)
+    login(1)
+    denied = call("POST", reject, {"reason": "رسید نامعتبر"})["payment"]
+    assert denied["status"] == "failed" and denied["review_note"] == "رسید نامعتبر"
+    assert denied["failure_reason"] == "rejected" and not denied["reviewable"]
+    assert "idempotency_key" not in denied and "receipt_file_id" not in denied
+    call("POST", reject, {}, 409)
     results = get("search?q=demo")["items"]
     assert [r["kind"] for r in results] == ["customer", "service", "ticket"]
     assert get("search?q=%25%25")["items"] == []
@@ -1279,6 +1309,7 @@ async def maintenance_tick(conn, env, cache):
     tasks.extend(
         ["usage_history.cleanup", "guests.cleanup", "foxima_temp_texts_sweep", "foxima_telemetry_prune"]
     )
+    tasks.append("ledger.reconcile")
     keys = [prefix + task for task in tasks for prefix in ("cron:state:", "cron:run_now:", "lock:periodic:")]
     other = "cron:run_now:payments.sweep"
     assert not cache.exists(*keys, other)
@@ -1298,7 +1329,10 @@ async def maintenance_tick(conn, env, cache):
         )
         out, err = await asyncio.wait_for(cmd.communicate(), 30)
         assert cmd.returncode == 0, err
-        return {json.loads(line)["task"] for line in out.splitlines()}
+        rows = [json.loads(line) for line in out.splitlines()]
+        ledger = next(r for r in rows if r["task"] == "ledger.reconcile")
+        assert ledger["affected"] == 0 and ledger["discrepancies"] == 0
+        return {r["task"] for r in rows}
 
     try:
         for key in [
@@ -1315,7 +1349,7 @@ async def maintenance_tick(conn, env, cache):
         assert await tick() == {tasks[2], *tasks[3:]}
         assert cache.exists(other)
         assert not cache.exists("cron:state:" + tasks[0])
-        for name, count in zip(tasks[1:], (1, 1, 2, 2, 2, 2, 2), strict=True):
+        for name, count in zip(tasks[1:], (1, 1, 2, 2, 2, 2, 2, 2), strict=True):
             key = "cron:state:" + name
             state = json.loads(cache.get(key))
             assert state["last_status"] == "ok" and state["run_count"] == count
@@ -1789,6 +1823,18 @@ async def main():
                     assert icon.getpixel((0, 0))[3] == (
                         255 if filename in ("apple-touch-icon.png", "icon-maskable-512.png") else 0
                     )
+            assert (
+                await conn.scalar(text("SELECT count(*) FROM audit_log WHERE action='payment.rejected'")) == 1
+            )
+            assert (
+                await conn.scalar(
+                    text(
+                        "SELECT count(*) FROM jobs WHERE kind IN ('payment_rejected','review_decided') AND shop_id=1 AND payload->>'payment_id'='1'"
+                    )
+                )
+                == 2
+            )
+            assert await conn.scalar(text("SELECT status FROM payments WHERE id=2")) == "paid"
             await recovery(conn, env, cache)
             await first_run(conn, env, cache)
         finally:

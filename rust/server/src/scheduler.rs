@@ -9,7 +9,7 @@ use std::{
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
 const CLAIM: &str = r#"
 if ARGV[1]=='0' and redis.call('EXISTS',KEYS[2])==0 then return 0 end
-if not redis.call('SET',KEYS[1],ARGV[2],'EX',120,'NX') then return 0 end
+if not redis.call('SET',KEYS[1],ARGV[2],'EX',ARGV[3],'NX') then return 0 end
 redis.call('DEL',KEYS[2])
 return 1"#;
 const FINISH: &str = r#"
@@ -55,6 +55,13 @@ impl Task {
         let lock = format!("lock:periodic:{}", self.name);
         let mut bytes = [0u8; 16];
         getrandom::getrandom(&mut bytes).map_err(|_| "entropy unavailable")?;
+        let timeout = if self.name == "ledger.reconcile" {
+            Duration::from_millis(u64::from(
+                crate::sql_limits::Limits::load(true)?.statement_ms,
+            )) + Duration::from_secs(5)
+        } else {
+            Duration::from_secs(90)
+        };
         let claimed: i64 = redis::cmd("EVAL")
             .arg(CLAIM)
             .arg(2)
@@ -62,14 +69,14 @@ impl Task {
             .arg(format!("cron:run_now:{}", self.name))
             .arg(u8::from(due))
             .arg(bytes.as_slice())
+            .arg(timeout.as_secs() + 30)
             .query_async(cache)
             .await?;
         if claimed == 0 {
             return Ok(());
         }
         self.next = start + interval;
-        let result =
-            tokio::time::timeout(Duration::from_secs(90), maintenance::run(app, self.name)).await;
+        let result = tokio::time::timeout(timeout, maintenance::run(app, self.name)).await;
         let ok = matches!(result, Ok(Ok(())));
         let time:String=sqlx::query_scalar("SELECT to_char(clock_timestamp() AT TIME ZONE 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS.US\"+00:00\"')").fetch_one(&app.db).await?;
         let state = json!({"last_run_at":time,"last_duration_ms":start.elapsed().as_millis(),"last_status":if ok{"ok"}else{"error"},"last_error":if ok{None}else{Some("maintenance failed")}});
@@ -100,7 +107,8 @@ pub(super) async fn run(app: &App, once: bool) -> Result<()> {
         .filter(|t| {
             matches!(
                 t.0,
-                "usage_history.cleanup"
+                "ledger.reconcile"
+                    | "usage_history.cleanup"
                     | "guests.cleanup"
                     | "foxima_temp_texts_sweep"
                     | "foxima_telemetry_prune"
