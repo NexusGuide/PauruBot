@@ -58,9 +58,6 @@ async fn settle(tx: &mut Tx<'_>, shop: i64, customer: i64, id: i64) -> Result<De
     let Some(o) = order else {
         return Ok(Some("order_expired"));
     };
-    if o["kind"] == "renew" || crate::commerce::truthy(&o["params"]["metered"]) {
-        return Err(Failure::Conflict("order_settlement_required"));
-    }
     let mut panel = None;
     if let Some(service) = o["service_id"].as_i64() {
         let row:Option<(Option<i64>,Option<Value>)>=sqlx::query_as("SELECT panel_id,pause_state FROM services WHERE shop_id=$1 AND customer_id=$2 AND id=$3 FOR UPDATE")
@@ -72,6 +69,24 @@ async fn settle(tx: &mut Tx<'_>, shop: i64, customer: i64, id: i64) -> Result<De
             return Ok(Some("service_not_found"));
         }
         panel = pid;
+    }
+    if crate::commerce::truthy(&o["params"]["metered"]) {
+        let days = if matches!(
+            o["kind"].as_str(),
+            Some("purchase" | "trial" | "account_purchase")
+        ) {
+            3
+        } else {
+            7
+        };
+        let blocked:bool=sqlx::query_scalar("SELECT EXISTS(SELECT FROM reseller_profiles r WHERE r.shop_id=$1 AND r.customer_id=$2 AND
+            (r.suspended_at IS NOT NULL OR (r.billing_mode IN ('usage','hourly') AND r.billing_debt>0
+            AND EXISTS(SELECT FROM shop_settings WHERE shop_id=$1 AND key='credit_monthly' AND value::jsonb='true')
+            AND EXISTS(SELECT FROM credit_months m WHERE m.profile_id=r.id AND m.remaining>0 AND m.due<=statement_timestamp()-make_interval(days=>$3)))))")
+          .bind(shop).bind(customer).bind(days).fetch_one(&mut **tx).await?;
+        if blocked {
+            return Ok(Some("credit_overdue"));
+        }
     }
     let amount = o["amount"]
         .as_i64()
@@ -133,7 +148,7 @@ async fn settle(tx: &mut Tx<'_>, shop: i64, customer: i64, id: i64) -> Result<De
     .bind(shop)
     .execute(&mut **tx)
     .await?;
-    queue::enqueue(
+    let job = queue::enqueue(
         tx,
         queue::Job {
             shop: Some(shop),
@@ -148,6 +163,19 @@ async fn settle(tx: &mut Tx<'_>, shop: i64, customer: i64, id: i64) -> Result<De
     )
     .await?
     .ok_or(Failure::Unavailable)?;
+    if o["kind"] == "renew" && o["service_id"].is_number() {
+        let (pause, due): (bool, Option<String>) =
+            sqlx::query_as(include_str!("renewal_schedule.sql"))
+                .bind(id)
+                .fetch_one(&mut **tx)
+                .await?;
+        if pause || due.is_some() {
+            sqlx::query("UPDATE orders SET params=(params::jsonb || jsonb_strip_nulls(jsonb_build_object('queued',true,'queued_until',$2::text::timestamptz)))::json WHERE id=$1")
+                .bind(id).bind(&due).execute(&mut **tx).await?;
+            sqlx::query("UPDATE jobs SET status=CASE WHEN $2 THEN 'paused' ELSE status END,run_at=coalesce($3::text::timestamptz,run_at) WHERE id=$1")
+                .bind(job).bind(pause).bind(&due).execute(&mut **tx).await?;
+        }
+    }
     Ok(None)
 }
 async fn redeem(tx: &mut Tx<'_>, shop: i64, customer: i64, id: i64, code: i64) -> Result<Decision> {

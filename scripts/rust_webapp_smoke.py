@@ -1483,6 +1483,81 @@ async def main():
                         )
                     ).scalar_one() == int(failure is None)
                     await conn.commit()
+                renewal_panel = await insert_fixture(
+                    m.Panel,
+                    name="test-renew",
+                    kind="guard",
+                    base_url="https://example.invalid",
+                    username="test",
+                    password_enc="test",
+                )
+                expiry = datetime.now(UTC) + timedelta(days=2)
+                custom = expiry + timedelta(days=1)
+                service = await insert_fixture(
+                    m.Service,
+                    customer_id=merchant_id,
+                    panel_id=renewal_panel,
+                    panel_username="renew-test",
+                    status="active",
+                    expire_at=expiry,
+                    data_limit=100,
+                    used_bytes=1,
+                    sub_token=uuid4().hex,
+                )
+                await conn.execute(
+                    m.ShopSetting.__table__.insert(),
+                    {"shop_id": 2, "key": "renew_queue_when_active", "value": True},
+                )
+                for options, wanted in [
+                    ({}, expiry),
+                    ({"volume_only": True}, None),
+                    ({"fixed_start": True, "queued_start_at": custom.isoformat()}, custom),
+                    ({"combined_start": True, "queued_start_at": custom.isoformat()}, expiry),
+                    ({"metered": True, "follow_expiry": True}, expiry),
+                ]:
+                    oid = await insert_fixture(
+                        m.Order,
+                        customer_id=merchant_id,
+                        kind="renew",
+                        status="pending",
+                        params=options,
+                        service_id=service,
+                        amount=50,
+                    )
+                    pid = await insert_fixture(
+                        m.Payment,
+                        customer_id=merchant_id,
+                        order_id=oid,
+                        purpose="order",
+                        provider="card",
+                        amount=50,
+                        status="verifying",
+                        idempotency_key=uuid4().hex,
+                    )
+                    await conn.commit()
+                    decision = await c.post(f"{review_url}/{pid}/approve")
+                    assert decision.json() == {"status": "paid", "order_settled": True}, (
+                        options,
+                        decision.text,
+                    )
+                    status, run_at, params = (
+                        await conn.execute(
+                            text(
+                                "SELECT j.status,j.run_at,o.params FROM jobs j JOIN orders o ON o.id=:oid WHERE j.dedupe_key=:key"
+                            ),
+                            {"oid": oid, "key": f"order:{oid}:provision"},
+                        )
+                    ).one()
+                    assert params["queued"] is True
+                    if wanted:
+                        assert (
+                            status == "queued"
+                            and run_at == wanted
+                            and datetime.fromisoformat(params["queued_until"]) == wanted
+                        )
+                    else:
+                        assert status == "paused" and "queued_until" not in params
+                    await conn.commit()
                 reason = "رسید ناخوانا"
                 rejected = await c.post(reject_url, json={"reason": reason})
                 assert rejected.json() == {"status": "failed"}, rejected.text
