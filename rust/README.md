@@ -379,3 +379,9 @@ Alembic revisions, run `PYTHONPATH=. python scripts/rust_migrations.py` from
 the repository root, review the SQL, and update the Rust HEAD constant. Check
 data-dependent revisions separately. The 0004 subscription token backfill runs
 in Rust. CI compares the plan with Alembic and tests fresh and legacy schemas.
+
+The `standalone` integration test runs the compiled server with a cleared
+environment and an unusable PATH. On an isolated local test schema it checks
+two upgrades, ledger reconciliation, token issuance, readiness, owner setup,
+login, dashboard access, logout and session rejection. Use an isolated Redis
+database for this test. It does not exercise external payment or bot networks.

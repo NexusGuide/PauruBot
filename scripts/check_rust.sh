@@ -12,6 +12,7 @@ export PAURU_TEST_DATABASE_URL="${DATABASE_URL:?set a local test database URL}"
   cargo test --workspace --locked
   cargo test --locked -p pauru-server --test postgres -- --ignored
   cargo test --locked -p pauru-server --bin pauru-server maintenance::tests::retention_and_replay -- --ignored --exact
+  PAURU_TEST_REDIS_URL="$REDIS_URL" cargo test --locked -p pauru-server --test standalone -- --ignored
   cargo clippy --workspace --all-targets --locked -- -D warnings
   cargo build --locked -p pauru-server -p pauru-python
 )
