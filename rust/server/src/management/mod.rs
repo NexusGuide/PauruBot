@@ -5,6 +5,7 @@ pub(crate) mod analytics;
 mod announcements;
 mod billing;
 mod bots;
+mod brand;
 mod campaigns;
 mod codes;
 mod desk;
@@ -149,6 +150,8 @@ enum Op {
     Cards,
     UpdateCron,
     RunCron,
+    Brand,
+    SaveBrand,
     Crons,
     MigrationLast,
     Telemetry,
@@ -219,6 +222,10 @@ pub struct Request<'a> {
 }
 pub fn routes() -> Router<App> {
     let router = Router::new()
+        .route(
+            "/api/admin/install-brand/{target}",
+            get(handle).layer(Extension(Brand)),
+        )
         .route(
             "/api/admin/system/crons",
             get(handle).layer(Extension(Crons)),
@@ -934,6 +941,12 @@ pub fn routes() -> Router<App> {
         )
         .layer(DefaultBodyLimit::max(65536))
         .route(
+            "/api/admin/install-brand/{target}",
+            post(handle)
+                .layer::<_, std::convert::Infallible>(Extension(SaveBrand))
+                .layer(DefaultBodyLimit::max(2 * 1024 * 1024 + 65536)),
+        )
+        .route(
             "/api/admin/manual-sales/import",
             post(handle)
                 .layer::<_, std::convert::Infallible>(Extension(ImportStock))
@@ -969,7 +982,9 @@ async fn handle(
         .filter(|_| {
             !matches!(
                 op,
-                UpdateCron
+                Brand
+                    | SaveBrand
+                    | UpdateCron
                     | RunCron
                     | DeleteButtons
                     | SetMedia
@@ -1013,7 +1028,17 @@ async fn handle(
         }
     }
     let mut body = Value::Null;
-    if op == ResetTrial && (bytes.is_empty() || bytes.as_ref() == b"null") {
+    if op == SaveBrand {
+        body = match brand::form(&headers, bytes).await {
+            Ok(v) => v,
+            Err(status) => {
+                return axum::response::IntoResponse::into_response((
+                    status,
+                    axum::Json(json!({"error":"install_image_invalid"})),
+                ));
+            }
+        };
+    } else if op == ResetTrial && (bytes.is_empty() || bytes.as_ref() == b"null") {
         body = json!({});
     } else if matches!(
         op,
@@ -1098,6 +1123,7 @@ async fn handle(
         locale: params.get("locale").map(String::as_str),
         text_key: params
             .get("key")
+            .or_else(|| params.get("target"))
             .or_else(|| params.get("name"))
             .map(String::as_str),
         binding,
@@ -1244,6 +1270,7 @@ impl Request<'_> {
                 | Overrides
                 | Media
                 | Cards
+                | Brand
                 | Crons
                 | MigrationLast
                 | Telemetry
@@ -1270,7 +1297,7 @@ impl Request<'_> {
             return permissions.contains(&"resellers.manage");
         }
         let key = match self.op {
-            UpdateCron | RunCron => "settings.write",
+            Brand | SaveBrand | UpdateCron | RunCron => "settings.write",
             Crons => "settings.read",
             MigrationLast => "backups.manage",
             Texts | SaveText | ResetTexts | ResetText => "texts.write",
@@ -1385,6 +1412,7 @@ impl Request<'_> {
                 messages::execute(&mut ctx, self, off).await
             }
             Settings | FxSettings => foxima::settings(&mut ctx, self.op, off).await,
+            Brand | SaveBrand => brand::execute(&mut ctx, self).await,
             UpdateCron | RunCron => system::change(&mut ctx, self).await,
             MigrationLast | Crons => system::read(&mut ctx, self.op).await,
             Files | Shelves | Overrides | Media | Cards | Telemetry | Deposits | Disputes

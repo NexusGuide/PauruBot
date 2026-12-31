@@ -319,6 +319,7 @@ def exercise(c, login, cache):
             route = re.sub(r"^texts/(fa|en)/[^/]+$", "texts/{}/{}", route)
             route = re.sub(r"^lotteries/\{\}/(draw|cancel)$", "lotteries/{}/{}", route)
             route = re.sub(r"^system/crons/[^/]+", "system/crons/{}", route)
+            route = re.sub(r"^install-brand/(app|admin)$", "install-brand/{}", route)
             passed.add((method, route.replace("section-media/start", "section-media/{}")))
         return r.json()
 
@@ -392,6 +393,36 @@ def exercise(c, login, cache):
         assert cache.get(run_key) == b"1" and 0 < cache.ttl(run_key) <= 300
     finally:
         cache.delete(run_key)
+    from io import BytesIO
+
+    from PIL import Image
+
+    brand = "/api/admin/install-brand/app"
+    assert get("install-brand/app") == {"available": True, "custom": False, "name": "", "revision": ""}
+    assert c.post(brand, files={"image": ("bad.png", b"bad")}).status_code == 422
+    raw = BytesIO()
+    Image.new("RGBA", (64, 32), "red").save(raw, "PNG")
+    upload = c.post(
+        brand,
+        data={"name": "  من  و   تو  "},
+        files={"image": ("brand.png", raw.getvalue(), "image/png")},
+        timeout=30,
+    )
+    assert upload.status_code == 200, upload.text[:150]
+    current = upload.json()
+    assert current["name"] == "من و تو" and current["custom"] and len(current["revision"]) == 16
+    assert get("install-brand/app") == {"available": True, **current}
+    assert not get("install-brand/admin")["custom"]
+    changed = c.post(brand, data={"name": "New"}).json()
+    assert changed["custom"] and changed["revision"] != current["revision"]
+    assert not c.post(brand, data={"reset_icon": "true"}).json()["custom"]
+    assert (
+        c.post(
+            "/api/admin/install-brand/admin", files={"image": ("brand.png", raw.getvalue())}, timeout=30
+        ).status_code
+        == 200
+    )
+    passed.add(("POST", "install-brand/{}"))
     results = get("search?q=demo")["items"]
     assert [r["kind"] for r in results] == ["customer", "service", "ticket"]
     assert get("search?q=%25%25")["items"] == []
@@ -1683,6 +1714,26 @@ async def main():
                 await conn.scalar(text("select count(*) from audit_log where shop_id!=1 or actor_id!=1")) == 0
             )
             assert await conn.scalar(text("select count(*) from audit_log where shop_id=1")) >= 30
+            from base64 import b64decode
+            from io import BytesIO
+
+            from PIL import Image
+
+            from paurubot.api.install_brand import SIZES
+
+            icons = (
+                await conn.scalar(
+                    text("SELECT value FROM shop_settings WHERE shop_id=1 AND key='install_admin'")
+                )
+            )["icons"]
+            assert set(icons) == set(SIZES)
+            for filename, size in SIZES.items():
+                with Image.open(BytesIO(b64decode(icons[filename]))) as icon:
+                    assert icon.size == (size, size) and icon.format == "PNG"
+                    assert icon.getpixel((size // 2, size // 2)) == (255, 0, 0, 255)
+                    assert icon.getpixel((0, 0))[3] == (
+                        255 if filename in ("apple-touch-icon.png", "icon-maskable-512.png") else 0
+                    )
             await recovery(conn, env, cache)
             await first_run(conn, env, cache)
         finally:
