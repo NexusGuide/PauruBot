@@ -107,6 +107,7 @@ enum Op {
     Usage,
     Policy,
     Targets,
+    WheelClaim,
     Dispute,
     Telemetry,
     Inbox,
@@ -352,6 +353,10 @@ pub fn routes() -> Router<App> {
         .route(
             "/api/webapp/wallet/transfer-policy",
             get(handle).layer(Extension(Op::Policy)),
+        )
+        .route(
+            "/api/webapp/wheel/claim",
+            post(handle).layer(Extension(Op::WheelClaim)),
         )
         .route(
             "/api/webapp/wheel/targets",
@@ -640,6 +645,7 @@ async fn run(
             | Op::Usage
             | Op::Policy
             | Op::Targets
+            | Op::WheelClaim
             | Op::Dispute
             | Op::Telemetry
             | Op::Inbox
@@ -872,6 +878,7 @@ async fn run(
                 .await?
             }
             Op::Policy => history::policy(&mut tx, who.shop).await?,
+            Op::WheelClaim => history::claim(&mut tx, who.shop, account.id, body).await?,
             Op::Targets => history::targets(&mut tx, who.shop, account.id, query).await?,
             Op::Dispute => {
                 reports::dispute(

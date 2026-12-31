@@ -1710,6 +1710,42 @@ async def main():
                 assert (await c.get(thread_path + "/1")).status_code == 403
                 assert (await c.get("own/admins")).status_code == 403
                 c.headers["x-telegram-init-data"] = other
+                claim = {"spin_id": 1, "service_id": 1}
+                assert (await c.post("wheel/claim", json=claim)).status_code == 409
+                c.headers["x-telegram-init-data"] = raw
+                assert (await c.post("wheel/claim", json=dict(claim, spin_id=0))).status_code == 422
+                assert (await c.post("wheel/claim", json=dict(claim, service_id=99999))).status_code == 409
+                await conn.execute(
+                    text(
+                        "UPDATE services SET status='active',data_limit=1024,expire_at=now()+interval '1 day' WHERE id=1"
+                    )
+                )
+                await conn.execute(
+                    text("UPDATE wheel_spins SET delivery=json_build_object('deadline',1) WHERE id=1")
+                )
+                await conn.commit()
+                assert (await c.post("wheel/claim", json=claim)).status_code == 409
+                await conn.execute(text("UPDATE wheel_spins SET delivery=NULL WHERE id=1"))
+                await conn.commit()
+                claims = await asyncio.gather(
+                    c.post("wheel/claim", json=claim), c.post("wheel/claim", json=claim)
+                )
+                assert sorted(r.status_code for r in claims) == [200, 409], [r.text for r in claims]
+                claimed = next(r.json()["order_id"] for r in claims if r.is_success)
+                assert (await c.get(targets)).json()["ids"] == []
+                assert (
+                    await conn.execute(
+                        text("SELECT amount,status,params FROM orders WHERE id=:oid AND source='wheel'"),
+                        {"oid": claimed},
+                    )
+                ).one() == (0, "paid", {"wheel_spin": 1, "extra_gb": 1})
+                assert (
+                    await conn.execute(
+                        text("SELECT count(*) FROM jobs WHERE dedupe_key=:key"),
+                        {"key": f"order:{claimed}:provision"},
+                    )
+                ).scalar_one() == 1
+                c.headers["x-telegram-init-data"] = other
                 await conn.execute(text("UPDATE customers SET is_banned=true"))
                 await conn.commit()
                 assert (await c.get("gate")).status_code == 403

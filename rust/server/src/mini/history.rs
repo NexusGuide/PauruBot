@@ -85,19 +85,85 @@ pub(super) async fn targets(
     if after < 0 {
         return Err(BAD);
     }
-    let mut ids:Vec<i64>=sqlx::query_scalar("SELECT s.id::bigint FROM wheel_spins w
- JOIN services s ON s.shop_id=w.shop_id AND s.customer_id=w.customer_id
- JOIN panels p ON p.id=s.panel_id AND p.shop_id=s.shop_id
- WHERE w.shop_id=$1 AND w.customer_id=$2 AND w.id=$3 AND s.id>$4
- AND coalesce(w.delivery->>'order_id','') IN ('','0','false')
- AND (coalesce(w.delivery->>'deadline','') IN ('','0') OR
- CASE WHEN (w.delivery->>'deadline') ~ '^[0-9]+$' THEN (w.delivery->>'deadline')::numeric>floor(extract(epoch from now())) ELSE false END)
- AND s.status='active' AND NOT s.is_trial AND coalesce(s.disabled_reason,'')=''
- AND coalesce(s.pause_state->>'until','') IN ('','0','false') AND p.is_active AND NOT p.national_mode
- AND p.kind NOT IN ('mikrotik','ibsng') AND (s.expire_at IS NULL OR s.expire_at>now())
- AND ((w.kind='days' AND s.expire_at IS NOT NULL) OR (w.kind='volume' AND s.data_limit<>0))
- ORDER BY s.id LIMIT 11").bind(shop).bind(id).bind(spin).bind(after).fetch_all(&mut **tx).await?;
+    let mut ids: Vec<i64> = sqlx::query_scalar(concat!(
+        include_str!("eligible_prize.sql"),
+        " ORDER BY s.id LIMIT 11"
+    ))
+    .bind(shop)
+    .bind(id)
+    .bind(spin)
+    .bind(after)
+    .fetch_all(&mut **tx)
+    .await?;
     let more = ids.len() > 10;
     ids.truncate(10);
     Ok(json!({"ids":ids,"more":more}))
+}
+
+pub(super) async fn claim(
+    tx: &mut Transaction<'_, Postgres>,
+    shop: i64,
+    user: i64,
+    body: Bytes,
+) -> Result<Value> {
+    use pauru_server::queue;
+    const UNAVAILABLE: Fail = Fail(409, "wheel_unavailable");
+    #[derive(serde::Deserialize)]
+    struct Claim {
+        spin_id: i32,
+        service_id: i32,
+    }
+    let Claim {
+        spin_id,
+        service_id,
+    } = serde_json::from_slice(&body).map_err(|_| BAD)?;
+    if spin_id <= 0 || service_id <= 0 {
+        return Err(BAD);
+    }
+    let (kind,value):(String,i64)=sqlx::query_as("SELECT kind,value::bigint FROM wheel_spins WHERE shop_id=$1 AND customer_id=$2 AND id=$3 AND value>0 AND kind IN ('volume','days') FOR UPDATE")
+        .bind(shop).bind(user).bind(spin_id).fetch_optional(&mut **tx).await?.ok_or(UNAVAILABLE)?;
+    sqlx::query(concat!(
+        include_str!("eligible_prize.sql"),
+        " AND s.id=$5 FOR UPDATE OF s"
+    ))
+    .bind(shop)
+    .bind(user)
+    .bind(spin_id)
+    .bind(0_i32)
+    .bind(service_id)
+    .fetch_optional(&mut **tx)
+    .await?
+    .ok_or(UNAVAILABLE)?;
+    let (action, params) = if kind == "days" {
+        (
+            "extra_days",
+            json!({"wheel_spin":spin_id,"extra_days":value}),
+        )
+    } else {
+        (
+            "extra_volume",
+            json!({"wheel_spin":spin_id,"extra_gb":value}),
+        )
+    };
+    let order:i64=sqlx::query_scalar("INSERT INTO orders(shop_id,customer_id,service_id,kind,params,status,source,amount,base_price,reseller_discount,code_discount,paid_at,created_at,updated_at)
+        VALUES($1,$2,$3,$4,$5,'paid','wheel',0,0,0,0,now(),now(),now()) RETURNING id::bigint")
+        .bind(shop).bind(user).bind(service_id).bind(action).bind(params).fetch_one(&mut **tx).await?;
+    sqlx::query("UPDATE wheel_spins SET delivery=(coalesce(delivery::jsonb,'{}'::jsonb)||jsonb_build_object('order_id',$1::bigint))::json WHERE id=$2 AND shop_id=$3")
+        .bind(order).bind(spin_id).bind(shop).execute(&mut **tx).await?;
+    queue::enqueue(
+        tx,
+        queue::Job {
+            shop: Some(shop),
+            queue: "provision",
+            kind: "order",
+            payload: &json!({"order_id":order}),
+            dedupe: Some(&format!("order:{order}:provision")),
+            maximum: 8,
+            delay_seconds: 0.,
+        },
+        None,
+    )
+    .await?
+    .ok_or(DOWN)?;
+    Ok(json!({"order_id":order}))
 }
