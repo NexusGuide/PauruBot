@@ -75,6 +75,7 @@ pub(crate) enum Failure {
     ChildNotFound,
     Insufficient,
     BadSort,
+    NotManual,
     NotFound,
     Conflict(&'static str),
     Forbidden,
@@ -290,6 +291,7 @@ pub(crate) async fn response(app: &App, headers: &HeaderMap, action: Action<'_>)
             StatusCode::BAD_REQUEST,
             json!({"error":"insufficient_balance"}),
         ),
+        Ok(Err(Failure::NotManual)) => (StatusCode::BAD_REQUEST, json!({"error":"not_manual"})),
         Ok(Err(Failure::BadSort)) => (
             StatusCode::UNPROCESSABLE_ENTITY,
             json!({"error":"bad_sort"}),

@@ -534,6 +534,20 @@ def exercise(c, login, cache):
     assert call("POST", batch, body) == {"ids": [3]}
     assert call("POST", batch, dict(body, apply=True)) == {"ids": [3]}
     assert call("POST", batch, dict(body, apply=True)) == {"ids": []}
+    approve = "payments/5/approve"
+    login(3)
+    call("POST", approve, status=403)
+    login(1)
+    call("POST", "payments/999/approve", status=404)
+    approved = call("POST", approve)
+    assert (
+        approved["payment"]["status"] == "paid"
+        and approved["payment"]["fulfilled_at"]
+        and not approved["order_settled"]
+    )
+    assert approved["payment"]["voidable"] and "receipt_file_id" not in approved["payment"]
+    call("POST", approve, status=409)
+    call("POST", "payments/5/reject", {}, 409)
     results = get("search?q=demo")["items"]
     assert [r["kind"] for r in results] == ["customer", "service", "ticket"]
     assert get("search?q=%25%25")["items"] == []
@@ -1758,7 +1772,7 @@ async def main():
                 await conn.scalar(
                     text("select balance from ledger_accounts where shop_id=1 and code='wallet:1'")
                 )
-                == 277
+                == 407
             )
             assert await conn.scalar(text("select count(*) from ledger_journals where kind='reward'")) == 1
             assert await conn.scalar(text("select count(*) from jobs where kind='lottery_result'")) == 2

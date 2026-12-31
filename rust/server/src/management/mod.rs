@@ -150,6 +150,7 @@ enum Op {
     Cards,
     OldReceipts,
     RejectPayment,
+    ApprovePayment,
     UpdateCron,
     RunCron,
     Brand,
@@ -511,6 +512,10 @@ pub fn routes() -> Router<App> {
         .route(
             "/api/admin/payments/batch/old-receipts",
             post(handle).layer(Extension(OldReceipts)),
+        )
+        .route(
+            "/api/admin/payments/{payment_id}/approve",
+            post(handle).layer(Extension(ApprovePayment)),
         )
         .route(
             "/api/admin/payments/{payment_id}/reject",
@@ -1310,7 +1315,7 @@ impl Request<'_> {
         }
         let key = match self.op {
             OldReceipts if !permissions.contains(&"payments.read") => return false,
-            OldReceipts | RejectPayment => "payments.review",
+            OldReceipts | RejectPayment | ApprovePayment => "payments.review",
             Brand | SaveBrand | UpdateCron | RunCron => "settings.write",
             Crons => "settings.read",
             MigrationLast => "backups.manage",
@@ -1366,13 +1371,16 @@ impl Request<'_> {
     }
     pub async fn execute(
         self,
-        db: &mut PgConnection,
+        db: &mut sqlx::Transaction<'_, sqlx::Postgres>,
         shop: i64,
         staff: i64,
         locked: bool,
         grants: &[&str],
         off: &serde_json::Map<String, Value>,
     ) -> Result<Value> {
+        if matches!(self.op, ApprovePayment) {
+            return approve(db, shop, staff, self.id.ok_or(Failure::NotFound)?).await;
+        }
         let mut ctx = Context {
             db,
             shop,
@@ -1427,6 +1435,7 @@ impl Request<'_> {
             }
             Settings | FxSettings => foxima::settings(&mut ctx, self.op, off).await,
             OldReceipts => actions::old_receipts(&mut ctx, self.body).await,
+            ApprovePayment => unreachable!(),
             RejectPayment => {
                 actions::reject_payment(&mut ctx, self.id.ok_or(Failure::NotFound)?, self.body)
                     .await
@@ -1530,4 +1539,95 @@ pub(crate) async fn record_approval(
     ctx.audit("payment.approved", "payment", Some(id), None, None)
         .await?;
     actions::announce_review(&mut ctx, id, "approved").await
+}
+// Keep the decision, wallet credit and notification records in one transaction.
+// Never mark an order paid until the order settlement path can run here too.
+pub(crate) async fn approve(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    shop: i64,
+    staff: i64,
+    id: i64,
+) -> Result<Value> {
+    let row:Value=sqlx::query_scalar("SELECT jsonb_build_object('provider',provider,'status',status,'meta',meta,
+        'wallet',purpose='topup' AND order_id IS NULL,'available',fulfilled_at IS NULL AND paid_at IS NULL AND (lease_until IS NULL OR lease_until<now()))
+        FROM payments WHERE shop_id=$1 AND id=$2 FOR UPDATE")
+        .bind(shop).bind(id).fetch_optional(&mut **tx).await?.ok_or(Failure::NotFound)?;
+    let status = row["status"].as_str().ok_or(Failure::Unavailable)?;
+    let meta = &row["meta"];
+    let credit = meta["disputed_amount"]
+        .as_i64()
+        .or_else(|| meta["disputed_amount"].as_str()?.trim().parse().ok())
+        .filter(|n| {
+            *n > 0 && status == "disputed" && crate::commerce::truthy(&meta["disputed_tx"])
+        });
+    let card = row["provider"] == "card";
+    let conflict = Failure::Conflict("payment_already_reviewed");
+    let (reference, amount) = if card {
+        (format!("card:{id}"), None)
+    } else if credit.is_some() {
+        (
+            meta["disputed_tx"]
+                .as_str()
+                .ok_or(Failure::Invalid(vec![]))?
+                .to_owned(),
+            credit,
+        )
+    } else if crate::commerce::truthy(&meta["late_tx"]) {
+        (
+            meta["late_tx"]
+                .as_str()
+                .ok_or(Failure::Invalid(vec![]))?
+                .to_owned(),
+            None,
+        )
+    } else {
+        return Err(Failure::NotManual);
+    };
+    if row["available"] != true
+        || (amount.is_none() && !matches!(status, "created" | "pending" | "verifying"))
+    {
+        return Err(conflict);
+    }
+    if row["wallet"] != true {
+        return Err(Failure::Conflict("order_settlement_required"));
+    }
+    let update = sqlx::query(
+        "UPDATE payments SET status='paid',provider_tx_id=$3,paid_at=now(),reviewed_at=now(),
+        reviewed_by_staff_id=$4,updated_at=now(),amount=coalesce($5::bigint,amount),
+        failure_reason=CASE WHEN $5 IS NOT NULL THEN NULL ELSE failure_reason END
+        WHERE id=$1 AND shop_id=$2",
+    )
+    .bind(id)
+    .bind(shop)
+    .bind(reference)
+    .bind(staff)
+    .bind(amount)
+    .execute(&mut **tx)
+    .await;
+    if let Err(e) = update {
+        if e.as_database_error()
+            .is_some_and(|db| db.is_unique_violation())
+        {
+            return Err(Failure::Conflict("payment_already_reviewed"));
+        }
+        return Err(Failure::Unavailable);
+    }
+    if !matches!(
+        pauru_server::topup::apply(tx, shop, id, None).await,
+        Ok(pauru_server::topup::Outcome::Credited { .. })
+    ) {
+        return Err(Failure::Unavailable);
+    }
+    crate::management::record_approval(tx, shop, staff, id)
+        .await
+        .map_err(|_| Failure::Unavailable)?;
+    let mut row:Value=sqlx::query_scalar("SELECT to_jsonb(v) FROM (SELECT p.id,p.customer_id,p.order_id,p.purpose,p.provider,p.status,p.amount,p.currency,
+        p.provider_amount,p.provider_currency,p.provider_tx_id,p.receipt_text,p.duplicate_of_id,p.review_note,
+        p.created_at,p.paid_at,p.fulfilled_at,p.reviewed_at,p.failure_reason,p.meta->'void' AS void,
+        p.meta->'late_tx' AS late_tx,p.meta->'disputed_tx' AS disputed_tx,p.meta->'disputed_amount' AS disputed_amount
+        FROM payments p WHERE p.shop_id=$1 AND p.id=$2) v").bind(shop).bind(id).fetch_one(&mut **tx).await?;
+    crate::commerce::payment_view(&mut row);
+    Ok(timestamps::normalize(
+        json!({"payment":row,"order_settled":false}),
+    ))
 }

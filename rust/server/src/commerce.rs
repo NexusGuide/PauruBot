@@ -214,7 +214,7 @@ fn positive(v: &Value) -> Option<i64> {
         .or_else(|| v.as_str()?.trim().parse().ok())
         .filter(|n| *n > 0)
 }
-fn truthy(v: &Value) -> bool {
+pub(crate) fn truthy(v: &Value) -> bool {
     match v {
         Value::Null => false,
         Value::Bool(b) => *b,

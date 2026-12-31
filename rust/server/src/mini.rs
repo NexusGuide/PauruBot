@@ -767,13 +767,21 @@ async fn run(
             }
             Op::ReviewApprove => {
                 let staff = reviews::authorize(&mut tx, &who).await?;
-                reviews::approve(
+                let result = crate::management::approve(
                     &mut tx,
                     who.shop,
                     staff,
                     *path.get("payment_id").ok_or(BAD)?,
                 )
-                .await?
+                .await
+                .map_err(|e| match e {
+                    crate::sessions::Failure::NotFound => Fail(404, "not_found"),
+                    crate::sessions::Failure::NotManual => Fail(400, "not_manual"),
+                    crate::sessions::Failure::Conflict(msg) => Fail(409, msg),
+                    crate::sessions::Failure::Invalid(_) => BAD,
+                    _ => DOWN,
+                })?;
+                json!({"status":result["payment"]["status"],"order_settled":result["order_settled"]})
             }
             Op::ReviewReject => {
                 let staff = reviews::authorize(&mut tx, &who).await?;
