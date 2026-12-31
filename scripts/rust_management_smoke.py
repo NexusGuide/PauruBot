@@ -103,6 +103,24 @@ async def seed(db, initial):
                     "worker.heartbeat": {"enabled": False, "interval_seconds": 10},
                 },
             ),
+            m.TicketMessage(
+                ticket_id=1,
+                author_type="staff",
+                attachment_mime="text/plain",
+                attachment_name="attachment.txt",
+                attachment_data=b"hello",
+                attachment_size=5,
+            ),
+            m.TicketMessage(
+                ticket_id=1,
+                author_type="staff",
+                attachment_mime="text/plain",
+                attachment_name="attachment.txt",
+                attachment_data=b"private",
+                attachment_size=7,
+                is_internal=True,
+            ),
+            m.TicketMessage(ticket_id=1, author_type="staff", attachment_expired=True),
             m.ShopSetting(shop_id=1, key="languages", value=["en"]),
             m.ShopSetting(shop_id=3, key="languages", value=["fa"]),
             m.ShopSetting(shop_id=3, key="trial_enabled", value=True),
@@ -206,6 +224,7 @@ async def seed(db, initial):
             customer_id=3,
             permissions=[
                 "reports.read",
+                "tickets.read",
                 "services.write",
                 "resellers.bot",
                 "dashboard.view",
@@ -228,6 +247,21 @@ async def seed(db, initial):
             debt_after=0,
         )
         for i in range(1, 503)
+    )
+    db.add(m.Ticket(shop_id=1, customer_id=3, subject="reseller support", status="closed"))
+    await db.flush()
+    db.add_all(
+        [
+            m.TicketMessage(
+                ticket_id=2,
+                author_type="staff",
+                attachment_mime="text/plain",
+                attachment_data=payload,
+                attachment_size=len(payload),
+                is_internal=hidden,
+            )
+            for payload, hidden in [(b"visible", False), (b"secret", True)]
+        ]
     )
     db.add(m.ResellerProfile(shop_id=1, customer_id=4, parent_id=1))
     db.add(m.Staff(shop_id=1, role="reseller", reseller_profile_id=1))
@@ -423,6 +457,22 @@ def exercise(c, login, cache):
         == 200
     )
     passed.add(("POST", "install-brand/{}"))
+    file_url = "/api/admin/tickets/1/messages/1/attachment"
+    internal = "/api/admin/tickets/1/messages/2/attachment"
+    file_result = c.get(file_url)
+    assert file_result.content == b"hello", file_result.status_code
+    assert "private" in file_result.headers["cache-control"]
+    assert c.get(internal).content == b"private"
+    assert c.get("/api/admin/tickets/1/messages/3/attachment").status_code == 410
+    assert c.get("/api/admin/tickets/999/messages/1/attachment").status_code == 404
+    assert c.get("/api/admin/tickets/1/messages/999/attachment").status_code == 404
+    login(3)
+    assert c.get(file_url).status_code == 404
+    assert c.get(internal).status_code == 404
+    assert c.get("/api/admin/tickets/2/messages/4/attachment").content == b"visible"
+    assert c.get("/api/admin/tickets/2/messages/5/attachment").status_code == 404
+    assert c.get("/api/admin/tickets/2/messages/1/attachment").status_code == 404
+    login(1)
     results = get("search?q=demo")["items"]
     assert [r["kind"] for r in results] == ["customer", "service", "ticket"]
     assert get("search?q=%25%25")["items"] == []
@@ -1669,7 +1719,12 @@ async def main():
             assert await conn.scalar(text("select options->'allowed_group_ids' from panels where id=2")) == [
                 "a"
             ]
-            assert await conn.scalar(text("select count(*) from ticket_messages where is_internal")) == 1
+            assert (
+                await conn.scalar(
+                    text("select count(*) from ticket_messages where is_internal and text='internal'")
+                )
+                == 1
+            )
             assert await conn.scalar(text("select count(*) from audit_log where action='ticket.reopen'")) == 1
             assert await conn.scalar(text("select count(*) from jobs where kind='private_code'")) == 1
             ciphertext = await conn.scalar(text("select payload_enc from stock_items where note='test'"))

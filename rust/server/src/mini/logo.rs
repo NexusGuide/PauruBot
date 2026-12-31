@@ -33,7 +33,7 @@ async fn fetch(who: &Identity) -> Result<String> {
     let Some(id) = closest(&photos) else {
         return Ok("-".into());
     };
-    let Some(data) = download(&client, who, id, LIMIT).await? else {
+    let Some(data) = download(&client, &who.token, id, LIMIT).await? else {
         return Ok("-".into());
     };
     Ok(if data.is_empty() {
@@ -74,11 +74,11 @@ pub(super) async fn serve(redis: &mut MultiplexedConnection, who: &Identity) -> 
 }
 pub(super) async fn download(
     client: &reqwest::Client,
-    who: &Identity,
+    token: &str,
     id: &str,
     limit: usize,
 ) -> Result<Option<Vec<u8>>> {
-    let info = channel::telegram(client, &who.token, "getFile", json!({"file_id":id}))
+    let info = channel::telegram(client, token, "getFile", json!({"file_id":id}))
         .await
         .ok_or(TELEGRAM)?;
     let path = info["file_path"].as_str().ok_or(TELEGRAM)?;
@@ -90,10 +90,7 @@ pub(super) async fn download(
         return Err(TELEGRAM);
     }
     let mut response = client
-        .get(format!(
-            "https://api.telegram.org/file/bot{}/{path}",
-            who.token.as_str()
-        ))
+        .get(format!("https://api.telegram.org/file/bot{}/{path}", token))
         .send()
         .await
         .and_then(reqwest::Response::error_for_status)
@@ -115,7 +112,7 @@ pub(super) async fn receipt(who: &Identity, id: &str) -> Result<Response> {
         .timeout(std::time::Duration::from_secs(10))
         .build()
         .map_err(|_| TELEGRAM)?;
-    let bytes = download(&client, who, id, 20 * 1024 * 1024)
+    let bytes = download(&client, &who.token, id, 20 * 1024 * 1024)
         .await?
         .ok_or(TELEGRAM)?;
     Ok((

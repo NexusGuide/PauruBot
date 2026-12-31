@@ -83,7 +83,7 @@ fn notice(name: &str, code: &str) -> String {
     });
     format!("{en}\n\n{fa}\n<code>{code}</code>")
 }
-async fn bot(app: &App, shop: i64) -> Result<Option<Zeroizing<String>>, Failure> {
+pub(crate) async fn bot(app: &App, shop: i64) -> Result<Option<Zeroizing<String>>, Failure> {
     let (personal,encrypted):(bool,Option<String>)=sqlx::query_as("SELECT reseller_profile_id IS NOT NULL OR own_account_id IS NOT NULL OR own_owner_customer_id IS NOT NULL,bot_token_enc FROM shops WHERE id=$1 AND status='active'").bind(shop).fetch_optional(&app.db).await?.unwrap_or((true,None));
     if !personal {
         return Ok(std::env::var("BOT_TOKEN")

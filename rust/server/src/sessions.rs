@@ -242,6 +242,18 @@ pub(crate) fn invalid(headers: &HeaderMap, fields: &[&str]) -> Response {
 pub(crate) async fn response(app: &App, headers: &HeaderMap, action: Action<'_>) -> Response {
     let (status, mut body) = match timeout(Duration::from_secs(3), read(app, headers, action)).await
     {
+        Ok(Ok(scope))
+            if matches!(
+                action,
+                Action::Tickets(super::tickets::Request::Attachment(..))
+            ) =>
+        {
+            let Action::Tickets(super::tickets::Request::Attachment(ticket, message)) = action
+            else {
+                unreachable!()
+            };
+            return super::mini::media::staff(app, scope, ticket, message).await;
+        }
         Ok(Ok(value)) if matches!(action, Action::Report(super::admin::Report::Export(_))) => {
             return super::admin::download(value);
         }

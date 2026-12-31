@@ -10,7 +10,7 @@ mod history;
 mod inbox;
 mod logo;
 mod lottery;
-mod media;
+pub(crate) mod media;
 mod merchant;
 mod orders;
 mod payments;
@@ -828,8 +828,7 @@ async fn run(
             Op::Attachment => {
                 return media::download(
                     tx,
-                    &who,
-                    account.id,
+                    media::Access::Customer(&who, account.id),
                     id,
                     *path.get("message_id").ok_or(BAD)?,
                 )

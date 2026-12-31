@@ -118,26 +118,49 @@ pub(super) async fn quota(
     Ok(())
 }
 
+pub(super) enum Access<'a> {
+    Customer(&'a Identity, i64),
+    Staff(&'a App, i64, Option<i64>),
+}
+
+pub(crate) async fn staff(app: &App, scope: Value, ticket: i64, message: i64) -> Response {
+    let result = async {
+        let shop = scope["shop"].as_i64().ok_or(DOWN)?;
+        let owner = match scope.get("owner") {
+            Some(Value::Null) => None,
+            Some(n) => Some(n.as_i64().ok_or(DOWN)?),
+            None => return Err(DOWN),
+        };
+        let tx = app.db.begin().await?;
+        download(tx, Access::Staff(app, shop, owner), ticket, message).await
+    }
+    .await;
+    match result {
+        Ok(response) => response,
+        Err(Fail(status, key)) => (
+            StatusCode::from_u16(status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR),
+            [("cache-control", "no-store")],
+            Json(json!({"error":key})),
+        )
+            .into_response(),
+    }
+}
+
 pub(super) async fn download(
     mut tx: Transaction<'_, Postgres>,
-    who: &Identity,
-    customer: i64,
+    access: Access<'_>,
     ticket: i64,
     message: i64,
 ) -> Result<Response> {
     use sqlx::Row;
-    let owned: bool = sqlx::query_scalar(
-        "SELECT EXISTS(SELECT FROM tickets WHERE id=$1 AND shop_id=$2 AND customer_id=$3)",
-    )
-    .bind(ticket)
-    .bind(who.shop)
-    .bind(customer)
-    .fetch_one(&mut *tx)
-    .await?;
-    if !owned {
-        return Err(Fail(404, "ticket_not_found"));
+    let (shop, customer, missing) = match access {
+        Access::Customer(who, id) => (who.shop, Some(id), "ticket_not_found"),
+        Access::Staff(_, shop, id) => (shop, id, "not_found"),
+    };
+    let row=sqlx::query("SELECT m.id,m.attachment_expired,m.attachment_data,m.attachment_mime,m.attachment_name,m.attachment_file_id FROM tickets t LEFT JOIN ticket_messages m ON m.ticket_id=t.id AND m.id=$4 AND ($3::bigint IS NULL OR NOT m.is_internal) WHERE t.id=$1 AND t.shop_id=$2 AND ($3 IS NULL OR t.customer_id=$3)").bind(ticket).bind(shop).bind(customer).bind(message).fetch_optional(&mut *tx).await?.ok_or(Fail(404,missing))?;
+    if row.try_get::<Option<i64>, _>("id")?.is_none() {
+        return Err(MISSING);
     }
-    let row=sqlx::query("SELECT attachment_expired,attachment_data,attachment_mime,attachment_name,attachment_file_id FROM ticket_messages WHERE ticket_id=$1 AND id=$2 AND NOT is_internal").bind(ticket).bind(message).fetch_optional(&mut *tx).await?.ok_or(MISSING)?;
     tx.commit().await?;
     if row.try_get::<bool, _>("attachment_expired")? {
         return Err(Fail(410, "ticket_file_expired"));
@@ -163,7 +186,18 @@ pub(super) async fn download(
             .timeout(std::time::Duration::from_secs(15))
             .build()
             .map_err(|_| UNAVAILABLE)?;
-        let data = logo::download(&client, who, &id, MAX)
+        let personal;
+        let token = match access {
+            Access::Customer(who, _) => who.token.as_str(),
+            Access::Staff(app, shop, _) => {
+                personal = crate::sessions::login::recovery::bot(app, shop)
+                    .await
+                    .map_err(|_| UNAVAILABLE)?
+                    .ok_or(UNAVAILABLE)?;
+                personal.as_str()
+            }
+        };
+        let data = logo::download(&client, token, &id, MAX)
             .await
             .map_err(|_| UNAVAILABLE)?
             .ok_or(LARGE)?;

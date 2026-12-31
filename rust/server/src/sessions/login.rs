@@ -1,6 +1,6 @@
 //! Optional development password login. The listener only accepts local peers.
 mod otp;
-mod recovery;
+pub(crate) mod recovery;
 mod setup;
 use super::{Action, App, Failure, Session, identity, invalid, request_id};
 use argon2::{Argon2, PasswordHash, PasswordVerifier};

@@ -16,6 +16,10 @@ use sqlx::PgConnection;
 
 pub fn routes() -> Router<App> {
     Router::new()
+        .route(
+            "/api/admin/tickets/{ticket_id}/messages/{message_id}/attachment",
+            get(attachment),
+        )
         .route("/api/admin/tickets", get(list))
         .route("/api/admin/tickets/stats", get(stats))
         .route("/api/admin/tickets/{id}", get(detail))
@@ -26,6 +30,7 @@ pub enum Request<'a> {
     List(&'a Filters),
     Stats,
     Detail(i64),
+    Attachment(i64, i64),
 }
 #[derive(Deserialize, Default)]
 pub struct Filters {
@@ -47,6 +52,18 @@ async fn list(
         return sessions::invalid(&headers, &[]);
     };
     sessions::response(&app, &headers, Action::Tickets(Request::List(&f))).await
+}
+async fn attachment(
+    State(app): State<App>,
+    headers: HeaderMap,
+    Path((ticket, message)): Path<(i64, i64)>,
+) -> Response {
+    sessions::response(
+        &app,
+        &headers,
+        Action::Tickets(Request::Attachment(ticket, message)),
+    )
+    .await
 }
 async fn detail(State(app): State<App>, headers: HeaderMap, Path(id): Path<i64>) -> Response {
     sessions::response(&app, &headers, Action::Tickets(Request::Detail(id))).await
@@ -70,6 +87,7 @@ impl Request<'_> {
         owner: Option<i64>,
     ) -> Result<Value, Failure> {
         match self {
+            Self::Attachment(_, _) => Ok(json!({"shop":shop,"owner":owner})),
             Self::List(f) => {
                 let limit = f.limit.unwrap_or(25);
                 let offset = f.offset.unwrap_or(0);
