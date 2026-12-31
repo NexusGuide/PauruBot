@@ -95,6 +95,7 @@ enum Op {
     TransferConfirm,
     Reviews,
     ReviewImage,
+    ReviewReject,
     StaffDashboard,
     Inventory,
     Content,
@@ -145,6 +146,10 @@ pub fn routes() -> Router<App> {
         .route(
             "/api/webapp/staff/reviews",
             get(handle).layer(Extension(Op::Reviews)),
+        )
+        .route(
+            "/api/webapp/staff/reviews/{payment_id}/reject",
+            post(handle).layer(Extension(Op::ReviewReject)),
         )
         .route(
             "/api/webapp/staff/reviews/{payment_id}/receipt",
@@ -608,6 +613,7 @@ async fn run(
             | Op::TransferConfirm
             | Op::Reviews
             | Op::ReviewImage
+            | Op::ReviewReject
             | Op::StaffDashboard
             | Op::Inventory
             | Op::Content
@@ -752,6 +758,27 @@ async fn run(
             }
             Op::TransferConfirm => {
                 transfers::confirm(&mut tx, who.shop, account.id, &master, body).await?
+            }
+            Op::ReviewReject => {
+                let staff = reviews::authorize(&mut tx, &who).await?;
+                let data: Value = serde_json::from_slice(&body).map_err(|_| BAD)?;
+                if !data.is_object() {
+                    return Err(BAD);
+                }
+                crate::management::reject_review(
+                    &mut tx,
+                    who.shop,
+                    staff,
+                    *path.get("payment_id").ok_or(BAD)?,
+                    &data,
+                )
+                .await
+                .map_err(|e| match e {
+                    crate::sessions::Failure::Invalid(_) => BAD,
+                    crate::sessions::Failure::NotFound => Fail(404, "not_found"),
+                    crate::sessions::Failure::Conflict(msg) => Fail(409, msg),
+                    _ => DOWN,
+                })?
             }
             Op::Reviews | Op::ReviewImage => {
                 reviews::authorize(&mut tx, &who).await?;

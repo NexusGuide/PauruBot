@@ -1,8 +1,8 @@
 use super::*;
 const DENIED: Fail = Fail(403, "forbidden");
-pub(super) async fn authorize(tx: &mut Transaction<'_, Postgres>, who: &Identity) -> Result<()> {
-    let role: String = sqlx::query_scalar(
-        "SELECT role FROM staff WHERE shop_id=$1 AND telegram_id=$2 AND is_active FOR SHARE",
+pub(super) async fn authorize(tx: &mut Transaction<'_, Postgres>, who: &Identity) -> Result<i64> {
+    let (staff,role):(i64,String) = sqlx::query_as(
+        "SELECT id::bigint,role FROM staff WHERE shop_id=$1 AND telegram_id=$2 AND is_active FOR SHARE",
     )
     .bind(who.shop)
     .bind(who.user.id)
@@ -12,7 +12,7 @@ pub(super) async fn authorize(tx: &mut Transaction<'_, Postgres>, who: &Identity
     if role == "reseller" || !pauru_core::access::allows(&role, "payments.review", None) {
         return Err(DENIED);
     }
-    Ok(())
+    Ok(staff)
 }
 fn truth(v: &Value) -> bool {
     match v {

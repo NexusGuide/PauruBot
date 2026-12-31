@@ -1497,3 +1497,20 @@ impl Context<'_> {
         Ok(())
     }
 }
+
+pub(crate) async fn reject_review(
+    db: &mut PgConnection,
+    shop: i64,
+    staff: i64,
+    id: i64,
+    body: &Value,
+) -> Result<Value> {
+    let mut ctx = Context {
+        db,
+        shop,
+        staff,
+        cid: None,
+    };
+    let result = actions::reject_payment(&mut ctx, id, body).await?;
+    Ok(serde_json::json!({"status":result["payment"]["status"]}))
+}

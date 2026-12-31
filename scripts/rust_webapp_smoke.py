@@ -1346,6 +1346,33 @@ async def main():
                 )
                 await conn.commit()
                 assert (await c.get(review_url)).status_code == 403
+                reject_url = f"{review_url}/{review_ids[0]}/reject"
+                assert (await c.post(reject_url, json={})).status_code == 403
+                c.headers["x-telegram-init-data"] = child_data(user + 2)
+                assert (await c.post(reject_url, json={"reason": "a" * 201})).status_code == 422
+                assert (await c.post(f"{review_url}/{review_ids[-1]}/reject", json={})).status_code == 409
+                assert (await c.post(f"{review_url}/9999999/reject", json={})).status_code == 404
+                reason = "رسید ناخوانا"
+                rejected = await c.post(reject_url, json={"reason": reason})
+                assert rejected.json() == {"status": "failed"}, rejected.text
+                assert (await c.post(reject_url, json={})).status_code == 409
+                assert review_ids[0] not in [v["id"] for v in (await c.get(review_url)).json()["items"]]
+                assert (
+                    await conn.execute(
+                        text("SELECT review_note FROM payments WHERE id=:id AND shop_id=2"),
+                        {"id": review_ids[0]},
+                    )
+                ).scalar_one() == reason
+                assert (
+                    await conn.execute(
+                        text(
+                            "SELECT count(*) FROM jobs WHERE shop_id=2 AND kind IN ('payment_rejected','review_decided') AND payload->>'payment_id'=:id"
+                        ),
+                        {"id": str(review_ids[0])},
+                    )
+                ).scalar_one() == 2
+                await conn.commit()
+                c.headers["x-telegram-init-data"] = child_data(user + 3)
                 scoped = (await c.get(dashboard_url)).json()
                 assert set(scoped) == {"reseller", "active_services", "orders_month", "spent_month"}, scoped
                 assert scoped["reseller"]["balance"] == 6000
