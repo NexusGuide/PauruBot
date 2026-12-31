@@ -18,6 +18,7 @@ mod partners;
 mod plans;
 mod records;
 mod reports;
+mod settlement;
 pub(crate) mod stock;
 mod system;
 mod tools;
@@ -1588,9 +1589,7 @@ pub(crate) async fn approve(
     {
         return Err(conflict);
     }
-    if row["wallet"] != true {
-        return Err(Failure::Conflict("order_settlement_required"));
-    }
+
     let update = sqlx::query(
         "UPDATE payments SET status='paid',provider_tx_id=$3,paid_at=now(),reviewed_at=now(),
         reviewed_by_staff_id=$4,updated_at=now(),amount=coalesce($5::bigint,amount),
@@ -1612,12 +1611,17 @@ pub(crate) async fn approve(
         }
         return Err(Failure::Unavailable);
     }
-    if !matches!(
-        pauru_server::topup::apply(tx, shop, id, None).await,
-        Ok(pauru_server::topup::Outcome::Credited { .. })
-    ) {
-        return Err(Failure::Unavailable);
-    }
+    let settled = if row["wallet"] == true {
+        if !matches!(
+            pauru_server::topup::apply(tx, shop, id, None).await,
+            Ok(pauru_server::topup::Outcome::Credited { .. })
+        ) {
+            return Err(Failure::Unavailable);
+        }
+        false
+    } else {
+        settlement::fulfill(tx, shop, id).await?
+    };
     crate::management::record_approval(tx, shop, staff, id)
         .await
         .map_err(|_| Failure::Unavailable)?;
@@ -1628,6 +1632,6 @@ pub(crate) async fn approve(
         FROM payments p WHERE p.shop_id=$1 AND p.id=$2) v").bind(shop).bind(id).fetch_one(&mut **tx).await?;
     crate::commerce::payment_view(&mut row);
     Ok(timestamps::normalize(
-        json!({"payment":row,"order_settled":false}),
+        json!({"payment":row,"order_settled":settled}),
     ))
 }

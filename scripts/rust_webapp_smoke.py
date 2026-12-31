@@ -1402,6 +1402,87 @@ async def main():
                 assert sorted(r.status_code for r in decisions) == [200, 409], [r.text for r in decisions]
                 assert (await conn.execute(wallet, {"id": merchant_id})).scalar_one() == before + 193
                 await conn.commit()
+
+                async def insert_fixture(model, **fields):
+                    return (
+                        await conn.execute(
+                            model.__table__.insert().returning(model.id), {"shop_id": 2, **fields}
+                        )
+                    ).scalar_one()
+
+                plan_id = await insert_fixture(m.Plan, title="Reviewed order", delivery="stock")
+                code_id = await insert_fixture(m.DiscountCode, code="review-test", value=10, max_uses=1)
+                expected_wallet = before + 193
+                for failure in (
+                    "out_of_stock",
+                    None,
+                    "discount_already_used",
+                    "order_expired",
+                    "insufficient_balance",
+                ):
+                    if failure is None:
+                        await insert_fixture(
+                            m.StockItem, plan_id=plan_id, payload_enc="synthetic", digest=uuid4().hex
+                        )
+                    oid = await insert_fixture(
+                        m.Order,
+                        customer_id=merchant_id,
+                        kind="purchase",
+                        status="canceled" if failure == "order_expired" else "pending",
+                        params={"stock_plan_id": plan_id},
+                        plan_id=plan_id,
+                        discount_code_id=code_id,
+                        code_discount=10,
+                        amount=10**10 if failure == "insufficient_balance" else 90,
+                    )
+                    pid = await insert_fixture(
+                        m.Payment,
+                        customer_id=merchant_id,
+                        order_id=oid,
+                        purpose="order",
+                        provider="card",
+                        amount=90,
+                        status="verifying",
+                        idempotency_key=uuid4().hex,
+                    )
+                    await conn.commit()
+                    link = f"{review_url}/{pid}/approve"
+                    decision = await c.post(link)
+                    assert decision.json() == {"status": "paid", "order_settled": failure is None}, (
+                        failure,
+                        decision.text,
+                    )
+                    assert (await c.post(link)).status_code == 409
+                    if failure:
+                        expected_wallet += 90
+                    assert (await conn.execute(wallet, {"id": merchant_id})).scalar_one() == expected_wallet
+                    assert (
+                        await conn.execute(
+                            text("SELECT count(*) FROM jobs WHERE dedupe_key=:key"),
+                            {"key": f"order:{oid}:provision"},
+                        )
+                    ).scalar_one() == int(failure is None)
+                    assert (
+                        await conn.execute(
+                            text("SELECT payload->>'order_error' FROM jobs WHERE dedupe_key=:key"),
+                            {"key": f"payment:{pid}:notify"},
+                        )
+                    ).scalar_one() == failure
+                    assert (
+                        await conn.execute(
+                            text("SELECT count(*) FROM discount_redemptions WHERE order_id=:oid"),
+                            {"oid": oid},
+                        )
+                    ).scalar_one() == int(failure is None)
+                    assert (
+                        await conn.execute(
+                            text(
+                                "SELECT count(*) FROM stock_items WHERE order_id=:oid AND status='reserved'"
+                            ),
+                            {"oid": oid},
+                        )
+                    ).scalar_one() == int(failure is None)
+                    await conn.commit()
                 reason = "رسید ناخوانا"
                 rejected = await c.post(reject_url, json={"reason": reason})
                 assert rejected.json() == {"status": "failed"}, rejected.text
