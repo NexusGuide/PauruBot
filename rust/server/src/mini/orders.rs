@@ -59,3 +59,42 @@ pub(super) async fn execute(
     crate::timestamps::row(&mut item);
     Ok(json!({"order":item}))
 }
+
+pub(super) async fn pay(
+    tx: &mut Transaction<'_, Postgres>,
+    shop: i64,
+    customer: i64,
+    id: i64,
+    body: Bytes,
+) -> Result<Value> {
+    let data: Value = serde_json::from_slice(&body).map_err(|_| BAD)?;
+    let method = data["method"]
+        .as_str()
+        .filter(|s| {
+            (2..=32).contains(&s.len())
+                && s.bytes()
+                    .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'_')
+        })
+        .ok_or(BAD)?;
+    let status: String = sqlx::query_scalar(
+        "SELECT status FROM orders WHERE shop_id=$1 AND customer_id=$2 AND id=$3 FOR UPDATE",
+    )
+    .bind(shop)
+    .bind(customer)
+    .bind(id)
+    .fetch_optional(&mut **tx)
+    .await?
+    .ok_or(MISSING)?;
+    if status != "pending" {
+        return Err(Fail(409, "order_expired"));
+    }
+    if method != "wallet" {
+        return Err(Fail(400, "payment_method_unavailable"));
+    }
+    // An error aborts the caller's entire transaction, including any provisional debit.
+    match crate::management::settlement::settle(tx, shop, customer, id).await {
+        Ok(None) => execute(tx, shop, customer, id, false).await,
+        Ok(Some(key)) | Err(crate::sessions::Failure::Conflict(key)) => Err(Fail(400, key)),
+        Err(_) => Err(DOWN),
+    }
+}

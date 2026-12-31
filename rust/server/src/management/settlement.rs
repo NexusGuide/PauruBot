@@ -52,7 +52,7 @@ pub(super) async fn fulfill(tx: &mut Tx<'_>, shop: i64, id: i64) -> Result<bool>
     Ok(error.is_none())
 }
 
-async fn settle(tx: &mut Tx<'_>, shop: i64, customer: i64, id: i64) -> Result<Decision> {
+pub(crate) async fn settle(tx: &mut Tx<'_>, shop: i64, customer: i64, id: i64) -> Result<Decision> {
     let order:Option<Value>=sqlx::query_scalar("SELECT to_jsonb(o) FROM orders o WHERE id=$1 AND shop_id=$2 AND customer_id=$3 AND status='pending' AND (expires_at IS NULL OR expires_at>clock_timestamp()) FOR UPDATE")
         .bind(id).bind(shop).bind(customer).fetch_optional(&mut **tx).await?;
     let Some(o) = order else {

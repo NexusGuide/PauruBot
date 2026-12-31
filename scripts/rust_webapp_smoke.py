@@ -1558,6 +1558,49 @@ async def main():
                     else:
                         assert status == "paused" and "queued_until" not in params
                     await conn.commit()
+                direct_id = await insert_fixture(
+                    m.Order, customer_id=merchant_id, kind="purchase", status="pending", amount=75
+                )
+                expensive_id = await insert_fixture(
+                    m.Order, customer_id=merchant_id, kind="purchase", status="pending", amount=10**10
+                )
+                empty_id = await insert_fixture(
+                    m.Order,
+                    customer_id=merchant_id,
+                    kind="purchase",
+                    status="pending",
+                    amount=25,
+                    plan_id=plan_id,
+                    params={"stock_plan_id": plan_id},
+                )
+                await conn.commit()
+                endpoint = f"orders/{direct_id}/pay"
+                wallet_method = {"method": "wallet"}
+                c.headers["x-telegram-init-data"] = child_data(user + 1)
+                assert (await c.post(endpoint, json=wallet_method)).status_code == 404
+                c.headers["x-telegram-init-data"] = child_data(user + 2)
+                assert (await c.post(endpoint, json={"method": "BAD!"})).status_code == 422
+                for target, detail in [(expensive_id, "insufficient_balance"), (empty_id, "out_of_stock")]:
+                    failure = await c.post(f"orders/{target}/pay", json=wallet_method)
+                    assert failure.status_code == 400 and failure.json()["detail"] == detail, failure.text
+                assert (await conn.execute(wallet, {"id": merchant_id})).scalar_one() == expected_wallet
+                await conn.commit()
+                purchases = await asyncio.gather(
+                    c.post(endpoint, json=wallet_method), c.post(endpoint, json=wallet_method)
+                )
+                assert sorted(r.status_code for r in purchases) == [200, 409], [r.text for r in purchases]
+                assert (
+                    next(r.json() for r in purchases if r.is_success)
+                    == (await c.get(f"orders/{direct_id}")).json()
+                )
+                assert (await conn.execute(wallet, {"id": merchant_id})).scalar_one() == expected_wallet - 75
+                assert (
+                    await conn.execute(
+                        text("SELECT count(*) FROM jobs WHERE dedupe_key=:key"),
+                        {"key": f"order:{direct_id}:provision"},
+                    )
+                ).scalar_one() == 1
+                await conn.commit()
                 reason = "رسید ناخوانا"
                 rejected = await c.post(reject_url, json={"reason": reason})
                 assert rejected.json() == {"status": "failed"}, rejected.text

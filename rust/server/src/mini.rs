@@ -84,6 +84,7 @@ enum Op {
     Receipt,
     Order,
     CancelOrder,
+    PayOrder,
     Services,
     Rename,
     Volume,
@@ -223,6 +224,10 @@ pub fn routes() -> Router<App> {
         .route(
             "/api/webapp/orders/{order_id}",
             get(handle).layer(Extension(Op::Order)),
+        )
+        .route(
+            "/api/webapp/orders/{order_id}/pay",
+            post(handle).layer(Extension(Op::PayOrder)),
         )
         .route(
             "/api/webapp/orders/{order_id}/cancel",
@@ -607,6 +612,7 @@ async fn run(
             | Op::Receipt
             | Op::Order
             | Op::CancelOrder
+            | Op::PayOrder
             | Op::Services
             | Op::Rename
             | Op::Volume
@@ -723,6 +729,16 @@ async fn run(
                     account.id,
                     path.get("payment_id").copied(),
                     query,
+                )
+                .await?
+            }
+            Op::PayOrder => {
+                orders::pay(
+                    &mut tx,
+                    who.shop,
+                    account.id,
+                    *path.get("order_id").ok_or(BAD)?,
+                    body,
                 )
                 .await?
             }

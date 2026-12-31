@@ -18,7 +18,7 @@ mod partners;
 mod plans;
 mod records;
 mod reports;
-mod settlement;
+pub(crate) mod settlement;
 pub(crate) mod stock;
 mod system;
 mod tools;
