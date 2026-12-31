@@ -1195,6 +1195,9 @@ def probe(env, cache, key, token, initial, replacement):
 
 async def maintenance_tick(conn, env, cache):
     tasks = ["jobs.cleanup", "audit.cleanup", "tickets.auto_close", "ticket_media.cleanup"]
+    tasks.extend(
+        ["usage_history.cleanup", "guests.cleanup", "foxima_temp_texts_sweep", "foxima_telemetry_prune"]
+    )
     keys = [prefix + task for task in tasks for prefix in ("cron:state:", "cron:run_now:", "lock:periodic:")]
     other = "cron:run_now:payments.sweep"
     assert not cache.exists(*keys, other)
@@ -1224,14 +1227,14 @@ async def maintenance_tick(conn, env, cache):
             other,
         ]:
             assert cache.set(key, "1", nx=True, ex=120)
-        assert await tick() == {tasks[1], tasks[3]}
+        assert await tick() == {tasks[1], *tasks[3:]}
         assert cache.exists("cron:run_now:" + tasks[2], other) == 2
         assert not cache.exists("cron:run_now:" + tasks[1])
         cache.delete("lock:periodic:" + tasks[2])
-        assert await tick() == {tasks[2], tasks[3]}
+        assert await tick() == {tasks[2], *tasks[3:]}
         assert cache.exists(other)
         assert not cache.exists("cron:state:" + tasks[0])
-        for name, count in zip(tasks[1:], (1, 1, 2), strict=True):
+        for name, count in zip(tasks[1:], (1, 1, 2, 2, 2, 2, 2), strict=True):
             key = "cron:state:" + name
             state = json.loads(cache.get(key))
             assert state["last_status"] == "ok" and state["run_count"] == count

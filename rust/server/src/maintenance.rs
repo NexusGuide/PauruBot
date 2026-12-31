@@ -40,6 +40,23 @@ async fn apply(db: &mut PgConnection, name: &str) -> Result<(u64, Vec<i64>), Box
             let ids = sqlx::query_scalar::<_, i64>(CLOSE).fetch_all(db).await?;
             return Ok((ids.len() as u64, ids));
         }
+        "usage_history.cleanup" => "DELETE FROM service_usage WHERE (service_id,bucket_at) IN
+        (SELECT service_id,bucket_at FROM service_usage WHERE bucket_at<now()-interval '35 days'
+         ORDER BY bucket_at LIMIT 5000 FOR UPDATE SKIP LOCKED)",
+        "guests.cleanup" => "DELETE FROM customers c WHERE c.guest_token IS NOT NULL AND c.telegram_id<0
+        AND c.created_at<now()-interval '7 days'
+        AND NOT EXISTS(SELECT FROM ledger_accounts WHERE customer_id=c.id)
+        AND NOT EXISTS(SELECT FROM services WHERE customer_id=c.id)
+        AND NOT EXISTS(SELECT FROM panel_accounts WHERE customer_id=c.id)
+        AND NOT EXISTS(SELECT FROM stock_items WHERE customer_id=c.id)
+        AND NOT EXISTS(SELECT FROM tickets WHERE customer_id=c.id)
+        AND NOT EXISTS(SELECT FROM payments WHERE customer_id=c.id AND status NOT IN ('failed','expired'))",
+        "foxima_temp_texts_sweep" => "DELETE FROM temporary_bot_texts WHERE expires_at<=now()",
+        "foxima_telemetry_prune" => {
+            let events=sqlx::query("DELETE FROM client_telemetry_events WHERE created_at<now()-interval '30 days'").execute(&mut *db).await?;
+            let posts=sqlx::query("DELETE FROM public_trust_queue WHERE status<>'pending' AND created_at<now()-interval '90 days'").execute(db).await?;
+            return Ok((events.rows_affected()+posts.rows_affected(),vec![]));
+        }
         "ticket_media.cleanup" => MEDIA,
         "jobs.cleanup" => JOBS,
         "audit.cleanup" => AUDIT,
@@ -101,6 +118,30 @@ mod tests {
     INSERT INTO ticket_messages(ticket_id,attachment_data) SELECT id,'x' FROM tickets;
     CREATE TEMP TABLE jobs(shop_id bigint,status text,finished_at timestamptz);
     INSERT INTO jobs VALUES(1,'done',now()-interval '8 days'),(2,'done',now()-interval '20 days'),(NULL,'canceled',now()-interval '15 days'),(1,'failed',now()-interval '60 days');
+    CREATE TEMP TABLE service_usage(service_id bigint,bucket_at timestamptz);
+    INSERT INTO service_usage SELECT i,now()-interval '36 days' FROM generate_series(1,5001) i;
+    INSERT INTO service_usage VALUES(1,now());
+    CREATE TEMP TABLE customers(id bigint,guest_token text,telegram_id bigint,created_at timestamptz);
+    INSERT INTO customers SELECT i,'guest',-i,now()-interval '8 days' FROM generate_series(1,10) i;
+    INSERT INTO customers VALUES(11,NULL,-11,now()-interval '9 days'),(12,'guest',12,now()-interval '10 days'),(13,'guest',-13,now());
+    CREATE TEMP TABLE payments(customer_id bigint,status text);
+    INSERT INTO payments VALUES (1,'expired'),(2,'failed'),(3,'pending'),(4,'paid'),(4,'expired');
+    CREATE TEMP TABLE ledger_accounts(customer_id bigint);
+    CREATE TEMP TABLE services(customer_id bigint);
+    CREATE TEMP TABLE panel_accounts(customer_id bigint);
+    CREATE TEMP TABLE stock_items(customer_id bigint);
+    ALTER TABLE tickets ADD COLUMN customer_id bigint;
+    UPDATE tickets SET customer_id=5;
+    INSERT INTO ledger_accounts VALUES(6);
+    INSERT INTO services VALUES(7);
+    INSERT INTO panel_accounts VALUES(8);
+    INSERT INTO stock_items VALUES(9);
+    CREATE TEMP TABLE temporary_bot_texts(expires_at timestamptz);
+    INSERT INTO temporary_bot_texts VALUES(now()),(now()+interval '1 day');
+    CREATE TEMP TABLE client_telemetry_events(created_at timestamptz);
+    INSERT INTO client_telemetry_events VALUES(now()),(now()-interval '31 days');
+    CREATE TEMP TABLE public_trust_queue(status text,created_at timestamptz);
+    INSERT INTO public_trust_queue VALUES('pending',now()-interval '91 days'),('sent',now()-interval '91 days'),('sent',now());
     CREATE TEMP TABLE audit_log(shop_id bigint,created_at timestamptz);
     INSERT INTO audit_log VALUES(1,now()-interval '181 days'),(2,now()-interval '181 days'),(NULL,now()-interval '181 days');").execute(&mut db).await.unwrap();
         assert_eq!(
@@ -108,6 +149,11 @@ mod tests {
             (1, vec![1])
         );
         for (task, expected) in [
+            ("usage_history.cleanup", 5000),
+            ("usage_history.cleanup", 1),
+            ("guests.cleanup", 3),
+            ("foxima_temp_texts_sweep", 1),
+            ("foxima_telemetry_prune", 2),
             ("ticket_media.cleanup", 20),
             ("ticket_media.cleanup", 1),
             ("jobs.cleanup", 2),
@@ -115,7 +161,18 @@ mod tests {
         ] {
             assert_eq!(apply(&mut db, task).await.unwrap().0, expected);
         }
+        assert_eq!(
+            sqlx::query_scalar::<_, i64>("SELECT id FROM customers ORDER BY id")
+                .fetch_all(&mut db)
+                .await
+                .unwrap(),
+            vec![3, 4, 5, 6, 7, 8, 9, 11, 12, 13]
+        );
         for task in [
+            "usage_history.cleanup",
+            "guests.cleanup",
+            "foxima_temp_texts_sweep",
+            "foxima_telemetry_prune",
             "tickets.auto_close",
             "ticket_media.cleanup",
             "jobs.cleanup",

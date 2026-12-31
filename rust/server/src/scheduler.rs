@@ -100,7 +100,14 @@ pub(super) async fn run(app: &App, once: bool) -> Result<()> {
         .filter(|t| {
             matches!(
                 t.0,
-                "jobs.cleanup" | "audit.cleanup" | "tickets.auto_close" | "ticket_media.cleanup"
+                "usage_history.cleanup"
+                    | "guests.cleanup"
+                    | "foxima_temp_texts_sweep"
+                    | "foxima_telemetry_prune"
+                    | "jobs.cleanup"
+                    | "audit.cleanup"
+                    | "tickets.auto_close"
+                    | "ticket_media.cleanup"
             )
         })
         .map(|(name, _, default, _)| Task {

@@ -345,13 +345,17 @@ consume manual-run flags or advertise a worker heartbeat.
 | ticket_media.cleanup | Expire stored payloads on up to 20 unlocked tickets closed and inactive for over 30 days. Keep message metadata. |
 | jobs.cleanup | Prune only finished done/canceled rows using shop retention and a 14-day fallback for global rows. |
 | audit.cleanup | Prune old shop audit rows. A zero retention setting preserves all rows. |
+| usage_history.cleanup | Prune up to 5,000 usage samples older than 35 days. |
+| guests.cleanup | Remove unpaid web guests older than seven days without ledger accounts, services, panel accounts, stock, tickets or unresolved payments. |
+| foxima_temp_texts_sweep | Remove expired temporary bot text overrides. |
+| foxima_telemetry_prune | Prune 30-day telemetry and 90-day nonpending trust posts atomically. |
 
 The server prints a JSON object with the task and affected row count. The panel
 writes immediate requests to Redis. A running scheduler is still required for
 automatic processing.
 
 Use `pauru-server maintenance-once` for one scheduled pass or
-`pauru-server maintenance-worker` for polling. Both operate only on the four
+`pauru-server maintenance-worker` for polling. Both operate only on the eight
 tasks listed above. They read root-shop overrides, honor manual requests even
 for disabled tasks and use the shared Redis task locks and telemetry. A busy
 lock leaves the manual flag available. Run one scheduler for these tasks per
