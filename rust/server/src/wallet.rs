@@ -243,3 +243,38 @@ pub async fn ensure_customer(
     )
     .await
 }
+
+/// Transfer a gateway collection into the bank using the same account checks as top-ups.
+pub async fn record_settlement(
+    tx: &mut Transaction<'_, Postgres>,
+    shop: i64,
+    provider: &str,
+    amount: i64,
+    staff: i64,
+    memo: &str,
+) -> Result<i64, Error> {
+    if amount <= 0 {
+        return Err(Error::InvalidAmount);
+    }
+    let bank = ensure(tx, shop, "bank", "bank", None).await?;
+    let gateway = ensure(tx, shop, &format!("gateway:{provider}"), "gateway", None).await?;
+    let nonce: String = sqlx::query_scalar("SELECT replace(gen_random_uuid()::text,'-','')")
+        .fetch_one(&mut **tx)
+        .await?;
+    let key = format!("settlement:{shop}:{nonce}");
+    let actor = format!("staff:{staff}");
+    let posted = post(
+        tx,
+        Journal {
+            shop,
+            kind: "settlement",
+            key: &key,
+            actor: Some(&actor),
+            memo: Some(memo),
+            ..Default::default()
+        },
+        &[(bank, -amount), (gateway, amount)],
+    )
+    .await?;
+    Ok(posted.id)
+}

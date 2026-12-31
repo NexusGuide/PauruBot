@@ -28,6 +28,15 @@ pub(super) const KINDS: &[&str] = &[
 ];
 impl Request<'_> {
     pub(crate) async fn finish_report(self, app: &App, shop: i64, data: &mut Value) -> Result<()> {
+        if matches!(self.op, TicketClose | TicketResolve)
+            && let Some(id) = self.id
+            && let Ok(mut cache) = app.cache.get_multiplexed_async_connection().await
+        {
+            let _: redis::RedisResult<i64> = redis::cmd("DEL")
+                .arg(format!("mark:ticket_alerted:{id}"))
+                .query_async(&mut cache)
+                .await;
+        }
         if matches!(self.op, Crons | MigrationLast) {
             return system::finish(app, shop, self.op, data).await;
         }

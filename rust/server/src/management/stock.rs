@@ -12,13 +12,16 @@ use zeroize::Zeroizing;
 const ENVELOPE: &str = "PAURU-STOCK-V1\n";
 const STORAGE_LIMIT: i64 = 10 * 1024 * 1024 * 1024;
 fn cipher() -> Result<Fernet> {
+    secret_cipher(b"stock")
+}
+pub(super) fn secret_cipher(purpose: &[u8]) -> Result<Fernet> {
     let master = Zeroizing::new(std::env::var("MASTER_KEY").map_err(|_| Failure::Unavailable)?);
     if master.chars().count() < 32 {
         return Err(Failure::Unavailable);
     }
     let mut key = Zeroizing::new([0u8; 32]);
     Hkdf::<Sha256>::new(Some(b"paurubot/secretbox/v1"), master.as_bytes())
-        .expand(b"stock", key.as_mut())
+        .expand(purpose, key.as_mut())
         .map_err(|_| Failure::Unavailable)?;
     let encoded = Zeroizing::new(URL_SAFE.encode(*key));
     Fernet::new(&encoded).ok_or(Failure::Unavailable)

@@ -266,6 +266,7 @@ async def seed(db, initial):
             permissions=[
                 "reports.read",
                 "tickets.read",
+                "tickets.reply",
                 "services.write",
                 "resellers.bot",
                 "dashboard.view",
@@ -387,7 +388,12 @@ def exercise(c, login, cache):
     assert len(expected) >= 117
 
     def call(method, path, body=None, status=200):
-        r = c.request(method, "/api/admin/" + path, json=body)
+        r = c.request(
+            method,
+            "/api/admin/" + path,
+            json=body,
+            timeout=25 if isinstance(body, dict) and "password" in body else c.timeout,
+        )
         assert r.status_code == status, (method, path, r.status_code, r.text[:200])
         if status in (200, 201):
             route = re.sub(r"/(\d+|[a-f0-9]{24})(?=/|$)", "/{}", path.split("?")[0])
@@ -1117,6 +1123,151 @@ def exercise(c, login, cache):
     reports["manual"] = get(manual)
     assert get(manual + "?offset=100")["items"] == []
     assert get(manual + "?search=%25")["total"] == 0
+    subject = dict(subject="Internal support", text="help")
+    call("POST", "tickets", subject, 404)
+    login(3)
+    call("POST", "tickets/1/reply", {"text": "foreign"}, 404)
+    call("POST", "tickets/1/close", status=404)
+    call("POST", "tickets/2/reply", {"text": "closed"}, 409)
+    call("POST", "tickets", dict(subject, department_id=99999), 409)
+    opened = [call("POST", "tickets", subject)["id"] for _ in range(3)]
+    call("POST", "tickets", subject, 409)
+    first, second, third = opened
+    assert call("POST", f"tickets/{first}/reply", {"text": "follow up"})["ok"]
+    call("POST", f"tickets/{first}/resolve", {"reason": "forbidden"}, 404)
+    assert call("POST", f"tickets/{third}/close")["ok"]
+    login(1)
+    assert call("POST", f"tickets/{first}/reply", {"text": "answer"})["ok"]
+    assert (
+        c.post(
+            f"/api/admin/tickets/{first}/attachments",
+            headers={"content-type": "application/octet-stream"},
+            content=b"x",
+        ).status_code
+        == 415
+    )
+    upload = c.post(
+        f"/api/admin/tickets/{first}/attachments",
+        headers={"content-type": "text/plain", "x-ticket-caption": "hello%20world"},
+        content=b"support file",
+    )
+    assert upload.status_code == 200, upload.text
+    passed.add(("POST", "tickets/{}/attachments"))
+    attachment = upload.json()
+    assert attachment["ticket"]["status"] == "answered"
+    assert (
+        c.get(f"/api/admin/tickets/{first}/messages/{attachment['id']}/attachment").content == b"support file"
+    )
+    path = f"tickets/{second}/resolve"
+    for invalid in [
+        {},
+        {"reason": " "},
+        {"duplicate_of": second},
+        {"duplicate_of": 1},
+        {"duplicate_of": third},
+    ]:
+        call("POST", path, invalid, 409)
+    assert call("POST", path, {"duplicate_of": first})["ok"]
+    call("POST", path, {"reason": "again"}, 409)
+    assert call("POST", f"tickets/{first}/resolve", {"reason": "completed"})["ok"]
+    for _ in range(2):
+        assert call("POST", "tickets/1/close")["ok"]
+    call("POST", "domains", {"host": "localhost"}, 422)
+    domain = call("POST", "domains", {"host": "HTTPS://Sub.Example.COM/links"})
+    assert domain["host"] == "sub.example.com" and domain["status"] == "pending"
+    call("POST", "domains", {"host": "sub.example.com"}, 409)
+    call("PUT", "domains/links", {"domain_id": domain["id"]}, 409)
+    assert put("domains/links", domain_id=None)["ok"]
+    assert delete(f"domains/{domain['id']}")["ok"]
+    call("DELETE", f"domains/{domain['id']}", status=404)
+    bot_path = "resellers/1/bot"
+    bot = get(bot_path)
+    assert bot["shop_id"] == 4 and "bot_token_enc" not in bot and "bot_enabled" in bot["settings"], bot
+    assert call("POST", bot_path + "/stop")["blocked"]
+    login(3)
+    call("GET", bot_path, status=403)
+    call("POST", "domains", {"host": "other.example.com"}, 403)
+    assert get("my-bot")["blocked"]
+    assert delete("my-bot")["blocked"]
+    login(1)
+    allowed = call("POST", bot_path + "/allow")
+    assert not allowed["blocked"] and not allowed["connected"] and allowed["status"] == "suspended"
+    seed = "0123456789abcdef01234567"
+    lookup = f"partner-bots/installs/{seed}"
+    cache.set("install:" + seed, json.dumps({"owner": "shop:2"}), ex=60)
+    try:
+        call("GET", lookup, status=404)
+        cache.set("install:" + seed, json.dumps({"owner": "shop:1", "percent": 75}), ex=60)
+        assert get(lookup)["percent"] == 75
+    finally:
+        cache.delete("install:" + seed)
+    cache.set("mark:home:smoke67", "1", ex=60)
+    cache.set("mark:other:smoke67", "1", ex=60)
+    try:
+        assert call("POST", "system/maintenance/clear-cache")["redis_keys"] >= 1
+        assert not cache.exists("mark:home:smoke67") and cache.exists("mark:other:smoke67")
+    finally:
+        cache.delete("mark:home:smoke67", "mark:other:smoke67")
+    clones = "partner-bots/3/clone-plans"
+    call("POST", clones, {"limit": 51}, 422)
+    call("POST", "partner-bots/2/clone-plans", {}, 404)
+    copied = call("POST", clones, {})
+    assert copied["cloned"] >= 1, copied
+    assert call("POST", clones, {})["cloned"] == 0
+    staff_body = dict(username="Smoke.Helper", role="support", telegram_id=89123)
+    login(3)
+    call("POST", "staff", staff_body, 403)
+    login(1)
+    call("POST", "staff", dict(staff_body, role="owner"), 422)
+    call("POST", "staff", dict(staff_body, role="reseller"), 422)
+    call("PATCH", "staff/1", {"is_active": False}, 422)
+    helper = call("POST", "staff", staff_body)
+    sid = helper["id"]
+    call("POST", "staff", dict(staff_body, username="smoke.helper", telegram_id=89124), 409)
+    path = f"staff/{sid}"
+    index = f"staff_sessions:{sid}"
+    session = "session:" + "e" * 64
+    cache.set(
+        session,
+        json.dumps(
+            dict(staff_id=sid, shop_id=1, session_version=1, created_at=1, ip="127.0.0.1", csrf="test")
+        ),
+        ex=120,
+    )
+    cache.sadd(index, session)
+    try:
+        assert call("PATCH", path, {"display_name": "Helper"})["display_name"] == "Helper"
+        assert cache.exists(session)
+        updated = call("PATCH", path, {"role": "finance", "password": "random-fixture-only"})
+        assert updated["role"] == "finance" and "password_hash" not in updated
+        assert not cache.exists(session)
+        assert not call("PATCH", path, {"is_active": False})["is_active"]
+    finally:
+        cache.delete(session, index)
+    from paurubot.api.routes.admin.system import LOOK_FIELDS, _portable
+
+    saved = get("settings/export")
+    assert set(saved["settings"]) == {k for k in SPECS if _portable(k)}
+    assert saved["format"] == "paurubot-settings" and "secret_fixture" not in json.dumps(saved)
+    look = get("settings/export?appearance=true")
+    assert look["settings"] == {k: v for k, v in saved["settings"].items() if k in LOOK_FIELDS}
+    assert look["texts"] == saved["texts"]
+    schedule = dict(enabled=True, every_hours=48, hour=3, keep=11, telegram=False)
+    call("PUT", "backups/schedule", dict(schedule, every_hours=25), 422)
+    changed = call("PUT", "backups/schedule", schedule)["schedule"]
+    assert schedule.items() <= changed.items()
+    assert get("backups")["schedule"] == changed
+    tg = "backups/telegram"
+    call("PUT", tg, {"bot_token": "wrong"}, 422)
+    fake = "123456:" + "X" * 32
+    assert put(tg, bot_token=fake, chat_ids=[-123]) == dict(bot=True, chat_ids=[-123])
+    assert put(tg, chat_ids=[123]) == get(tg) == dict(bot=True, chat_ids=[123])
+    assert put(tg, bot_token="") == dict(bot=False, chat_ids=[])
+    call("POST", "settlements", dict(provider="no_provider", amount=123), 422)
+    call("POST", "settlements", dict(provider="card", amount=0), 422)
+    payment = create("settlements", provider="card", amount=123, reference="smoke-bank")
+    current = c.get("/api/admin/settlements").json()["items"][0]
+    assert current["id"] == payment and current["amount"] == 123 and current["staff_id"] == 1
     reports["customers"] = {cid: get(f"customers/{cid}") for cid in (1, 3, 4)}
     assert reports["customers"][3]["balance"] == 11900
     call("GET", "customers/2", status=404)
@@ -1159,7 +1310,8 @@ def exercise(c, login, cache):
             login(3)
             call("GET", "customer-bots/3/logs", status=403)
             reports["mine"] = get("my-bot/logs")
-            assert "payload" not in reports["mine"]["items"][0]["meta"]
+            assert reports["mine"]["items"]
+            assert all("payload" not in (entry["meta"] or {}) for entry in reports["mine"]["items"])
         export = c.get("/api/admin/" + endpoint)
         assert export.status_code == 200 and export.content.startswith(b"\xef\xbb\xbfat,category")
         reports[endpoint] = export.content
@@ -1777,6 +1929,14 @@ async def main():
             assert await conn.scalar(text("select count(*) from ledger_journals where kind='reward'")) == 1
             assert await conn.scalar(text("select count(*) from jobs where kind='lottery_result'")) == 2
             assert await conn.scalar(text("select sum(amount) from ledger_entries")) == 0
+            lines = (
+                await conn.execute(
+                    text(
+                        "SELECT a.code,e.amount FROM settlements s JOIN ledger_entries e ON e.journal_id=s.journal_id JOIN ledger_accounts a ON a.id=e.account_id WHERE s.reference='smoke-bank' ORDER BY a.code"
+                    )
+                )
+            ).all()
+            assert lines == [("bank", -123), ("gateway:card", 123)]
             assert await conn.scalar(text("select count(*) from jobs where kind='wallet_adjusted'")) == 1
             assert await conn.scalar(text("select count(*) from jobs where dedupe_key like 'ban:1:%'")) == 1
             assert (
@@ -1805,6 +1965,31 @@ async def main():
                 == 1
             )
             assert await conn.scalar(text("select count(*) from audit_log where action='ticket.reopen'")) == 1
+            assert (
+                await conn.scalar(
+                    text(
+                        "select count(*) from audit_log where action in ('ticket.close','ticket.reject','ticket.duplicate')"
+                    )
+                )
+                == 3
+            )
+            assert await conn.scalar(text("select count(*) from jobs where kind='ticket_closed'")) == 3
+            assert (
+                await conn.scalar(
+                    text(
+                        "select count(*) from ticket_messages where author_type='customer' and author_id=3 and text='follow up'"
+                    )
+                )
+                == 1
+            )
+            assert (
+                await conn.scalar(
+                    text(
+                        "select count(*) from ticket_messages where author_type='staff' and text='hello world'"
+                    )
+                )
+                == 1
+            )
             assert await conn.scalar(text("select count(*) from jobs where kind='private_code'")) == 1
             ciphertext = await conn.scalar(text("select payload_enc from stock_items where note='test'"))
             assert "کارت تست" not in ciphertext and secretbox.decrypt("stock", ciphertext) == "کارت تست"
@@ -1844,9 +2029,15 @@ async def main():
             assert (
                 await conn.scalar(text("select count(*) from jobs where dedupe_key='broadcast:1:run:1'")) == 1
             )
-            assert (
-                await conn.scalar(text("select count(*) from audit_log where shop_id!=1 or actor_id!=1")) == 0
-            )
+            # The reseller disconnects their own bot. Everything else belongs to the owner.
+            delegated = (
+                await conn.execute(
+                    text(
+                        "SELECT shop_id,actor_id,action FROM audit_log WHERE shop_id IS DISTINCT FROM 1 OR actor_id IS DISTINCT FROM 1 ORDER BY action"
+                    )
+                )
+            ).all()
+            assert delegated == [(1, 3, "reseller_bot.stopped")], delegated
             assert await conn.scalar(text("select count(*) from audit_log where shop_id=1")) >= 30
             from base64 import b64decode
             from io import BytesIO

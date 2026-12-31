@@ -54,7 +54,7 @@ fn target(raw: &str) -> Result<(Value, &str)> {
     };
     Ok((chat, link))
 }
-pub(super) async fn telegram(
+pub(crate) async fn telegram(
     client: &reqwest::Client,
     token: &str,
     method: &str,

@@ -201,3 +201,81 @@ async fn redeem(tx: &mut Tx<'_>, shop: i64, customer: i64, id: i64, code: i64) -
     sqlx::query("INSERT INTO discount_redemptions(shop_id,code_id,customer_id,order_id,amount,created_at) SELECT shop_id,discount_code_id,customer_id,id,code_discount,now() FROM orders WHERE id=$1").bind(id).execute(&mut **tx).await?;
     Ok(None)
 }
+
+pub(super) async fn record(
+    db: &mut Tx<'_>,
+    shop: i64,
+    staff: i64,
+    r: Request<'_>,
+) -> Result<Value> {
+    #[derive(serde::Deserialize, serde::Serialize)]
+    struct Collection {
+        provider: String,
+        amount: i64,
+        reference: Option<String>,
+        note: Option<String>,
+    }
+    let b: Collection =
+        serde_json::from_value(r.body.clone()).map_err(|_| Failure::Invalid(vec![]))?;
+    if !(1..=1_000_000_000_000).contains(&b.amount)
+        || b.reference
+            .as_ref()
+            .is_some_and(|s| s.chars().count() > 128)
+        || b.note.as_ref().is_some_and(|s| s.chars().count() > 255)
+    {
+        return Err(Failure::Invalid(vec![]));
+    }
+    if !matches!(
+        b.provider.as_str(),
+        "card"
+            | "zarinpal"
+            | "stars"
+            | "usdt_trc20"
+            | "trx"
+            | "ton"
+            | "usdt_ton"
+            | "nowpayments"
+            | "plisio"
+            | "zibal"
+            | "aqayepardakht"
+            | "tetra98"
+            | "variza"
+            | "bbc"
+            | "cardpay"
+            | "abangateway"
+            | "blupal"
+            | "tronado"
+            | "cubepay"
+            | "atlaspay"
+            | "tonpay"
+            | "rialit"
+            | "tetraminator"
+    ) {
+        return Err(Failure::Rule("unknown_provider"));
+    }
+    let memo = b
+        .note
+        .as_deref()
+        .filter(|v| !v.is_empty())
+        .or(b.reference.as_deref().filter(|v| !v.is_empty()))
+        .unwrap_or(&b.provider);
+    let journal = wallet::record_settlement(db, shop, &b.provider, b.amount, staff, memo)
+        .await
+        .map_err(|_| Failure::Unavailable)?;
+    let id:i64=sqlx::query_scalar("INSERT INTO settlements(shop_id,provider,amount,reference,note,staff_id,journal_id,created_at) VALUES($1,$2,$3,$4,$5,$6,$7,now()) RETURNING id").bind(shop).bind(&b.provider).bind(b.amount).bind(&b.reference).bind(&b.note).bind(staff).bind(journal).fetch_one(&mut **db).await?;
+    Context {
+        db,
+        shop,
+        staff,
+        cid: r.cid,
+    }
+    .audit(
+        "settlement.record",
+        "settlement",
+        Some(id),
+        None,
+        Some(json!(b)),
+    )
+    .await?;
+    Ok(json!({"id":id}))
+}

@@ -75,6 +75,7 @@ pub(crate) enum Failure {
     ChildNotFound,
     Insufficient,
     BadSort,
+    HttpError(u16, &'static str),
     NotManual,
     NotFound,
     Conflict(&'static str),
@@ -243,7 +244,14 @@ pub(crate) fn invalid(headers: &HeaderMap, fields: &[&str]) -> Response {
         .into_response()
 }
 pub(crate) async fn response(app: &App, headers: &HeaderMap, action: Action<'_>) -> Response {
-    let (status, mut body) = match timeout(Duration::from_secs(3), read(app, headers, action)).await
+    // Password writes use the login budget for Argon2. Normal requests keep their short deadline.
+    let seconds = if matches!(action,Action::ManageShop(r) if r.hashes_password()) {
+        20
+    } else {
+        3
+    };
+    let (status, mut body) = match timeout(Duration::from_secs(seconds), read(app, headers, action))
+        .await
     {
         Ok(Ok(scope)) if matches!(action, Action::PaymentReceipt(_)) => {
             return super::mini::admin_receipt(app, scope).await;
@@ -290,6 +298,10 @@ pub(crate) async fn response(app: &App, headers: &HeaderMap, action: Action<'_>)
         Ok(Err(Failure::Insufficient)) => (
             StatusCode::BAD_REQUEST,
             json!({"error":"insufficient_balance"}),
+        ),
+        Ok(Err(Failure::HttpError(status, key))) => (
+            StatusCode::from_u16(status).unwrap_or(StatusCode::BAD_REQUEST),
+            json!({"error":key}),
         ),
         Ok(Err(Failure::NotManual)) => (StatusCode::BAD_REQUEST, json!({"error":"not_manual"})),
         Ok(Err(Failure::BadSort)) => (
@@ -741,4 +753,27 @@ pub async fn logout(State(app): State<App>, headers: HeaderMap) -> Response {
         }
     }
     result
+}
+
+pub(crate) async fn revoke_staff(app: &App, id: i64) -> Result<(), Failure> {
+    use redis::AsyncCommands;
+    let mut redis = app
+        .cache
+        .get_multiplexed_async_connection()
+        .await
+        .map_err(|_| Failure::Unavailable)?;
+    let index = format!("staff_sessions:{id}");
+    let keys: Vec<String> = redis
+        .smembers(&index)
+        .await
+        .map_err(|_| Failure::Unavailable)?;
+    for key in keys.into_iter().filter(|k| valid_key(k)) {
+        let raw: Option<String> = redis.get(&key).await.map_err(|_| Failure::Unavailable)?;
+        if let Some(value) = raw
+            && serde_json::from_str::<Session>(&value).is_ok_and(|s| s.staff_id == id)
+        {
+            redis::cmd("EVAL").arg("if redis.call('GET',KEYS[1]) == ARGV[1] then redis.call('DEL',KEYS[1]); redis.call('SREM',KEYS[2],KEYS[1]); end return 1").arg(2).arg(key).arg(&index).arg(value).query_async::<i64>(&mut redis).await.map_err(|_|Failure::Unavailable)?;
+        }
+    }
+    Ok(())
 }

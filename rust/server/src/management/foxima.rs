@@ -3,11 +3,7 @@ use super::*;
 use pauru_core::settings::{CATALOG, account_layout, spec, truthy};
 use serde_json::Map;
 
-pub(super) async fn settings(
-    ctx: &mut Context<'_>,
-    op: Op,
-    off: &Map<String, Value>,
-) -> Result<Value> {
+async fn loaded(ctx: &mut Context<'_>) -> Result<Map<String, Value>> {
     let rows=sqlx::query_as::<_,(String,Value)>("SELECT key,value FROM shop_settings WHERE shop_id=$1 AND key NOT IN ('install_app','install_admin')").bind(ctx.shop).fetch_all(&mut *ctx.db).await?;
     let mut data: Map<String, Value> = rows.into_iter().collect();
     // Follow dedicated bots only, stopping at the first shop that owns its language list.
@@ -20,6 +16,73 @@ pub(super) async fn settings(
     if let Some(v) = inherited {
         data.insert("languages".into(), v);
     }
+    Ok(data)
+}
+
+pub(super) async fn export(c: &mut Context<'_>, r: Request<'_>) -> Result<Value> {
+    let appearance = match r
+        .query
+        .get("appearance")
+        .map(|v| v.to_ascii_lowercase())
+        .as_deref()
+    {
+        Some("true" | "1" | "yes" | "on" | "y" | "t") => true,
+        None | Some("false" | "0" | "no" | "off" | "n" | "f") => false,
+        _ => return Err(Failure::Invalid(vec!["appearance"])),
+    };
+    let mut data = loaded(c).await?;
+    let mut settings = Map::new();
+    for s in &CATALOG.specs {
+        let key = s.key.as_str();
+        if s.secret
+            || matches!(s.group.as_str(), "backups" | "own" | "resale")
+            || key.starts_with("tonpay_custom_")
+            || matches!(
+                key,
+                "trial_generation"
+                    | "trial_panel_id"
+                    | "trial_panel_ids"
+                    | "custom_panel_id"
+                    | "custom_location_id"
+                    | "service_import_panel_ids"
+                    | "guest_plan_ids"
+                    | "start_media"
+                    | "app_cache_chat_id"
+            )
+        {
+            continue;
+        }
+        if appearance
+            && !matches!(
+                key,
+                "menu_layout"
+                    | "button_styles"
+                    | "button_looks"
+                    | "premium_emoji_enabled"
+                    | "premium_emojis"
+                    | "menu_mode"
+                    | "menu_cleanup"
+            )
+        {
+            continue;
+        }
+        settings.insert(
+            key.to_owned(),
+            data.remove(key).unwrap_or_else(|| s.default.clone()),
+        );
+    }
+    let texts:Vec<Value>=sqlx::query_scalar("SELECT jsonb_build_object('locale',locale,'key',key,'value',value) FROM bot_texts WHERE shop_id=$1 ORDER BY key,locale").bind(c.shop).fetch_all(&mut *c.db).await?;
+    c.audit("settings.export", "shop", Some(c.shop), None, None)
+        .await?;
+    Ok(json!({"format":"paurubot-settings","version":1,"settings":settings,"texts":texts}))
+}
+
+pub(super) async fn settings(
+    ctx: &mut Context<'_>,
+    op: Op,
+    off: &Map<String, Value>,
+) -> Result<Value> {
+    let mut data = loaded(ctx).await?;
     data.extend(off.clone());
     let mut groups = Map::new();
     let mut values = Map::new();

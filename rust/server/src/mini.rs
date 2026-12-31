@@ -2,7 +2,7 @@
 mod accounts;
 mod apply;
 mod cards;
-mod channel;
+pub(crate) mod channel;
 mod discounts;
 mod gifts;
 mod help;
@@ -489,7 +489,7 @@ pub fn routes() -> Router<App> {
         )
 }
 #[derive(Debug)]
-struct Fail(u16, &'static str);
+pub(crate) struct Fail(pub(crate) u16, pub(crate) &'static str);
 const DOWN: Fail = Fail(503, "unavailable");
 const BAD: Fail = Fail(422, "invalid_body");
 type Result<T> = std::result::Result<T, Fail>;

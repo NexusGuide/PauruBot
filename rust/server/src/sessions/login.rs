@@ -512,3 +512,13 @@ pub(crate) async fn issue_setup_token(app: &App) -> Result<String, &'static str>
     stored.ok_or("setup token already exists")?;
     Ok(code)
 }
+
+pub(crate) async fn staff_hash(password: String) -> Result<String, Failure> {
+    let slot = SLOTS.try_acquire().map_err(|_| Failure::Unavailable)?;
+    tokio::task::spawn_blocking(move || {
+        let _slot = slot;
+        hash_password(&password)
+    })
+    .await
+    .map_err(|_| Failure::Unavailable)?
+}

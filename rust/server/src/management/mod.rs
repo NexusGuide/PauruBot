@@ -3,6 +3,7 @@
 mod actions;
 pub(crate) mod analytics;
 mod announcements;
+mod backups;
 mod billing;
 mod bots;
 mod brand;
@@ -12,9 +13,11 @@ mod desk;
 mod detail;
 mod foxima;
 mod growth;
+mod infrastructure;
 pub(crate) mod lotteries;
 mod messages;
 mod partners;
+mod personnel;
 mod plans;
 mod records;
 mod reports;
@@ -144,6 +147,12 @@ enum Op {
     SaveText,
     Settings,
     FxSettings,
+    ExportSettings,
+    RecordSettlement,
+    BackupList,
+    BackupSchedule,
+    BackupTelegram,
+    SaveBackupTelegram,
     Files,
     Shelves,
     Overrides,
@@ -179,6 +188,19 @@ enum Op {
     Remove(Kind),
     Price,
     Channels,
+    PartnerInstall,
+    CloneStarter,
+    CreateStaff,
+    EditStaff,
+    ClearCache,
+    AddDomain,
+    RemoveDomain,
+    LinkDomain,
+    MyBot,
+    DisconnectBot,
+    ResellerBot,
+    StopBot,
+    AllowBot,
     Domains,
     Claims,
     Cancellations,
@@ -201,6 +223,11 @@ enum Op {
     RemoveBroadcast,
     RemoveDiscount,
     RemoveGift,
+    TicketOpen,
+    TicketReply,
+    TicketFile,
+    TicketClose,
+    TicketResolve,
     Note,
     Reopen,
     Update,
@@ -210,6 +237,7 @@ enum Op {
 #[derive(Clone, Copy)]
 pub struct Request<'a> {
     app: &'a App,
+    upload: Option<(&'a HeaderMap, &'a Bytes)>,
     report_profile: Option<i64>,
     query: &'a HashMap<String, String>,
     op: Op,
@@ -226,6 +254,38 @@ pub struct Request<'a> {
 }
 pub fn routes() -> Router<App> {
     let router = Router::new()
+        .route(
+            "/api/admin/settlements",
+            post(handle).layer(Extension(RecordSettlement)),
+        )
+        .route(
+            "/api/admin/backups",
+            get(handle).layer(Extension(BackupList)),
+        )
+        .route(
+            "/api/admin/backups/schedule",
+            put(handle).layer(Extension(BackupSchedule)),
+        )
+        .route(
+            "/api/admin/backups/telegram",
+            get(handle).layer(Extension(BackupTelegram)),
+        )
+        .route(
+            "/api/admin/backups/telegram",
+            put(handle).layer(Extension(SaveBackupTelegram)),
+        )
+        .route(
+            "/api/admin/settings/export",
+            get(handle).layer(Extension(ExportSettings)),
+        )
+        .route(
+            "/api/admin/staff",
+            post(handle).layer(Extension(CreateStaff)),
+        )
+        .route(
+            "/api/admin/staff/{staff_id}",
+            axum::routing::patch(handle).layer(Extension(EditStaff)),
+        )
         .route(
             "/api/admin/install-brand/{target}",
             get(handle).layer(Extension(Brand)),
@@ -380,7 +440,48 @@ pub fn routes() -> Router<App> {
             "/api/admin/channels",
             get(handle).layer(Extension(Channels)),
         )
+        .route(
+            "/api/admin/partner-bots/installs/{install_id}",
+            get(handle).layer(Extension(PartnerInstall)),
+        )
+        .route(
+            "/api/admin/partner-bots/{shop_id}/clone-plans",
+            post(handle).layer(Extension(CloneStarter)),
+        )
+        .route(
+            "/api/admin/system/maintenance/clear-cache",
+            post(handle).layer(Extension(ClearCache)),
+        )
         .route("/api/admin/domains", get(handle).layer(Extension(Domains)))
+        .route(
+            "/api/admin/domains",
+            post(handle).layer(Extension(AddDomain)),
+        )
+        .route(
+            "/api/admin/domains/{domain_id}",
+            delete(handle).layer(Extension(RemoveDomain)),
+        )
+        .route(
+            "/api/admin/domains/links",
+            put(handle).layer(Extension(LinkDomain)),
+        )
+        .route("/api/admin/my-bot", get(handle).layer(Extension(MyBot)))
+        .route(
+            "/api/admin/my-bot",
+            delete(handle).layer(Extension(DisconnectBot)),
+        )
+        .route(
+            "/api/admin/resellers/{profile_id}/bot",
+            get(handle).layer(Extension(ResellerBot)),
+        )
+        .route(
+            "/api/admin/resellers/{profile_id}/bot/stop",
+            post(handle).layer(Extension(StopBot)),
+        )
+        .route(
+            "/api/admin/resellers/{profile_id}/bot/allow",
+            post(handle).layer(Extension(AllowBot)),
+        )
         .route(
             "/api/admin/service-claims",
             get(handle).layer(Extension(Claims)),
@@ -912,6 +1013,22 @@ pub fn routes() -> Router<App> {
             put(handle).layer(Extension(SaveGift)),
         )
         .route(
+            "/api/admin/tickets",
+            post(handle).layer(Extension(TicketOpen)),
+        )
+        .route(
+            "/api/admin/tickets/{id}/close",
+            post(handle).layer(Extension(TicketClose)),
+        )
+        .route(
+            "/api/admin/tickets/{id}/resolve",
+            post(handle).layer(Extension(TicketResolve)),
+        )
+        .route(
+            "/api/admin/tickets/{id}/reply",
+            post(handle).layer(Extension(TicketReply)),
+        )
+        .route(
             "/api/admin/tickets/{id}/note",
             post(handle).layer(Extension(Note)),
         )
@@ -957,6 +1074,12 @@ pub fn routes() -> Router<App> {
         )
         .layer(DefaultBodyLimit::max(65536))
         .route(
+            "/api/admin/tickets/{id}/attachments",
+            post(handle)
+                .layer::<_, std::convert::Infallible>(Extension(TicketFile))
+                .layer(DefaultBodyLimit::max(crate::mini::media::MAX)),
+        )
+        .route(
             "/api/admin/install-brand/{target}",
             post(handle)
                 .layer::<_, std::convert::Infallible>(Extension(SaveBrand))
@@ -998,7 +1121,8 @@ async fn handle(
         .filter(|_| {
             !matches!(
                 op,
-                Brand
+                PartnerInstall
+                    | Brand
                     | SaveBrand
                     | UpdateCron
                     | RunCron
@@ -1045,7 +1169,7 @@ async fn handle(
     }
     let mut body = Value::Null;
     if op == SaveBrand {
-        body = match brand::form(&headers, bytes).await {
+        body = match brand::form(&headers, bytes.clone()).await {
             Ok(v) => v,
             Err(status) => {
                 return axum::response::IntoResponse::into_response((
@@ -1109,7 +1233,18 @@ async fn handle(
             | SaveGift
             | SaveDiscount
             | Update
+            | CloneStarter
+            | CreateStaff
+            | RecordSettlement
+            | SaveBackupTelegram
+            | BackupSchedule
+            | EditStaff
+            | AddDomain
+            | LinkDomain
             | Note
+            | TicketOpen
+            | TicketResolve
+            | TicketReply
             | OldReceipts
             | RejectPayment
             | UpdateCron
@@ -1133,6 +1268,7 @@ async fn handle(
     }
     let req = Request {
         app: &app,
+        upload: (op == TicketFile).then_some((&headers, &bytes)),
         report_profile: None,
         query: &query,
         op,
@@ -1141,6 +1277,7 @@ async fn handle(
         locale: params.get("locale").map(String::as_str),
         text_key: params
             .get("key")
+            .or_else(|| params.get("install_id"))
             .or_else(|| params.get("target"))
             .or_else(|| params.get("name"))
             .map(String::as_str),
@@ -1161,7 +1298,9 @@ impl Request<'_> {
     pub fn parent_only(self) -> bool {
         matches!(
             self.op,
-            Defaults
+            CloneStarter
+                | PartnerInstall
+                | Defaults
                 | Features
                 | Partners
                 | Partner
@@ -1191,7 +1330,14 @@ impl Request<'_> {
     pub fn for_reseller(mut self, id: i64) -> Result<Self> {
         if !matches!(
             self.op,
-            Sales
+            MyBot
+                | DisconnectBot
+                | TicketOpen
+                | TicketReply
+                | TicketFile
+                | TicketClose
+                | TicketResolve
+                | Sales
                 | SalesCsv
                 | TopCustomers
                 | Funnel
@@ -1230,13 +1376,17 @@ impl Request<'_> {
     pub fn created(self) -> bool {
         self.op == CreatePreset
     }
+    pub fn hashes_password(self) -> bool {
+        matches!(self.op, CreateStaff | EditStaff) && self.body["password"].is_string()
+    }
     pub fn audited_view(self) -> bool {
-        matches!(self.op, ShowStock | StockContent)
+        matches!(self.op, ExportSettings | ShowStock | StockContent)
     }
     pub fn writes(self) -> bool {
         !matches!(
             self.op,
-            Defaults
+            PartnerInstall
+                | Defaults
                 | Features
                 | Partners
                 | Partner
@@ -1283,6 +1433,8 @@ impl Request<'_> {
                 | Announcements
                 | Settings
                 | FxSettings
+                | BackupList
+                | BackupTelegram
                 | Files
                 | Shelves
                 | Overrides
@@ -1304,6 +1456,8 @@ impl Request<'_> {
                 | Broadcasts
                 | Failures
                 | Channels
+                | MyBot
+                | ResellerBot
                 | Domains
                 | Claims
                 | Cancellations
@@ -1315,6 +1469,13 @@ impl Request<'_> {
             return permissions.contains(&"resellers.manage");
         }
         let key = match self.op {
+            ClearCache | ExportSettings => "settings.write",
+            CreateStaff | EditStaff => "staff.manage",
+            RecordSettlement => "payments.refund",
+            BackupList | BackupTelegram | BackupSchedule | SaveBackupTelegram => "backups.manage",
+            AddDomain | LinkDomain | RemoveDomain => "panels.secrets",
+            MyBot | DisconnectBot => "resellers.bot",
+            ResellerBot | StopBot | AllowBot => "resellers.manage",
             OldReceipts if !permissions.contains(&"payments.read") => return false,
             OldReceipts | RejectPayment | ApprovePayment => "payments.review",
             Brand | SaveBrand | UpdateCron | RunCron => "settings.write",
@@ -1360,7 +1521,8 @@ impl Request<'_> {
             | IgnoreDeposit => "settings.write",
             Claims | Cancellations => "services.write",
             Stuck => "orders.read",
-            Note | Reopen | Update => "tickets.reply",
+            TicketOpen | TicketReply | TicketFile | TicketClose | TicketResolve | Note | Reopen
+            | Update => "tickets.reply",
             BulkGift | SaveGift | RemoveGift if !permissions.contains(&"wallet.adjust") => {
                 return false;
             }
@@ -1434,7 +1596,20 @@ impl Request<'_> {
             | Variables | Looks | Links | PreviewTable => {
                 messages::execute(&mut ctx, self, off).await
             }
+            BackupList | BackupTelegram | BackupSchedule | SaveBackupTelegram => {
+                backups::handle(&mut ctx, self).await
+            }
+            RecordSettlement => settlement::record(db, shop, staff, self).await,
+            ExportSettings => foxima::export(&mut ctx, self).await,
             Settings | FxSettings => foxima::settings(&mut ctx, self.op, off).await,
+            AddDomain | LinkDomain | RemoveDomain => infrastructure::domain(&mut ctx, self).await,
+            MyBot | DisconnectBot | ResellerBot | StopBot | AllowBot => {
+                infrastructure::resale(&mut ctx, self).await
+            }
+            ClearCache => infrastructure::clear(&mut ctx, self.app).await,
+            CreateStaff | EditStaff => personnel::save(&mut ctx, self).await,
+            CloneStarter => infrastructure::clone_starter(&mut ctx, self).await,
+            PartnerInstall => infrastructure::progress(&ctx, self).await,
             OldReceipts => actions::old_receipts(&mut ctx, self.body).await,
             ApprovePayment => unreachable!(),
             RejectPayment => {
@@ -1449,6 +1624,9 @@ impl Request<'_> {
             AddFile | AddShelf | AddItems | AddMap | SetOverride | AddCard | IgnoreDeposit
             | SetMedia | DeleteFile | DeleteOverride | DeleteMedia | DeleteCard => {
                 foxima::write(&mut ctx, self).await
+            }
+            TicketOpen | TicketReply | TicketFile | TicketClose | TicketResolve => {
+                desk::write(&mut ctx, self).await
             }
             Update | Note | Reopen => desk::edit(&mut ctx, self).await,
             SaveButtons | DeleteButtons => growth::buttons(&mut ctx, self).await,

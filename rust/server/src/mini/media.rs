@@ -35,12 +35,12 @@ pub(super) fn parameters(headers: &HeaderMap, bytes: &[u8]) -> Result<(String, S
         format!("{:x}", Sha256::digest(fingerprint)),
     ))
 }
-pub(super) struct File {
+pub(crate) struct File {
     pub data: Vec<u8>,
     pub mime: String,
     pub name: String,
 }
-pub(super) async fn validate(bytes: Bytes, mime: String) -> Result<File> {
+pub(crate) async fn validate(bytes: Bytes, mime: String) -> Result<File> {
     if bytes.is_empty() || bytes.len() > MAX {
         return Err(LARGE);
     }
@@ -104,14 +104,14 @@ pub(super) async fn validate(bytes: Bytes, mime: String) -> Result<File> {
         name: name.into(),
     })
 }
-pub(super) async fn quota(
-    tx: &mut Transaction<'_, Postgres>,
+pub(crate) async fn quota(
+    tx: &mut sqlx::PgConnection,
     shop: i64,
     customer: i64,
     ticket: i64,
     size: i64,
 ) -> Result<()> {
-    let (count,total,owned):(i64,i64,i64)=sqlx::query_as("SELECT count(m.attachment_size) FILTER(WHERE t.id=$3),coalesce(sum(m.attachment_size) FILTER(WHERE t.id=$3),0)::bigint,coalesce(sum(m.attachment_size),0)::bigint FROM tickets t JOIN ticket_messages m ON m.ticket_id=t.id WHERE t.shop_id=$1 AND t.customer_id=$2 AND NOT m.attachment_expired").bind(shop).bind(customer).bind(ticket).fetch_one(&mut **tx).await?;
+    let (count,total,owned):(i64,i64,i64)=sqlx::query_as("SELECT count(m.attachment_size) FILTER(WHERE t.id=$3),coalesce(sum(m.attachment_size) FILTER(WHERE t.id=$3),0)::bigint,coalesce(sum(m.attachment_size),0)::bigint FROM tickets t JOIN ticket_messages m ON m.ticket_id=t.id WHERE t.shop_id=$1 AND t.customer_id=$2 AND NOT m.attachment_expired").bind(shop).bind(customer).bind(ticket).fetch_one(&mut *tx).await?;
     if count >= 16 || total + size > 16 * 1024 * 1024 || owned + size > 32 * 1024 * 1024 {
         return Err(Fail(409, "ticket_file_quota"));
     }

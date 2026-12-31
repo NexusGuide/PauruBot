@@ -18,7 +18,7 @@ fn optional<'a>(body: &'a Value, key: &'static str, max: usize) -> Result<Option
         .ok_or(Failure::Invalid(vec![key]))?;
     Ok(Some(v))
 }
-async fn queue_job(
+pub(super) async fn queue_job(
     c: &mut Context<'_>,
     name: &str,
     kind: &str,
