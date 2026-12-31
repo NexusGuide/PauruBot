@@ -362,3 +362,17 @@ lock leaves the manual flag available. Run one scheduler for these tasks per
 deployment. A lock prevents overlap but cannot prevent two staggered schedulers
 from triggering separate runs. Stop the previous scheduler before switching.
 These commands do not handle other queues or post a global worker heartbeat.
+
+### Native schema upgrade
+
+Run `pauru-server migrate` as the schema owner in a single-role test or
+development database before starting services. Back up existing data and stop
+other migration tools first. The command applies missing revisions in one
+transaction and refuses unknown versions. It does not downgrade. Split roles
+with DATABASE_OWNER_URL still require the existing role provisioning path.
+
+The binary embeds the reviewed PostgreSQL plan. To update it after editing
+Alembic revisions, run `PYTHONPATH=. python scripts/rust_migrations.py` from
+the repository root, review the SQL, and update the Rust HEAD constant. Check
+data-dependent revisions separately. The 0004 subscription token backfill runs
+in Rust. CI compares the plan with Alembic and tests fresh and legacy schemas.

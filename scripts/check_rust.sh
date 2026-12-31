@@ -17,6 +17,8 @@ export PAURU_TEST_DATABASE_URL="${DATABASE_URL:?set a local test database URL}"
 )
 cp "$CARGO_TARGET_DIR/debug/lib_pauru.so" paurubot/_pauru.so.new
 mv paurubot/_pauru.so.new paurubot/_pauru.so
+python scripts/rust_migrations.py --check
+python scripts/rust_migration_smoke.py "$CARGO_TARGET_DIR/debug/pauru-server"
 python scripts/rust_parity.py
 python scripts/rust_settings.py
 python scripts/rust_messages.py

@@ -1,0 +1,536 @@
+[
+  {
+    "id": "0001",
+    "parents": [],
+    "sql": "CREATE TABLE shops (\n    id BIGSERIAL NOT NULL,\n    parent_id BIGINT,\n    title VARCHAR(96) NOT NULL,\n    currency VARCHAR(8) NOT NULL,\n    default_locale VARCHAR(8) NOT NULL,\n    status VARCHAR(24) NOT NULL,\n    bot_token_enc TEXT,\n    bot_username VARCHAR(64),\n    updated_at TIMESTAMP WITH TIME ZONE NOT NULL,\n    created_at TIMESTAMP WITH TIME ZONE NOT NULL,\n    CONSTRAINT pk_shops PRIMARY KEY (id),\n    CONSTRAINT fk_shops_parent_id_shops FOREIGN KEY(parent_id) REFERENCES shops (id) ON DELETE RESTRICT\n);\n\nCREATE TABLE audit_log (\n    id BIGSERIAL NOT NULL,\n    shop_id BIGINT,\n    actor_type VARCHAR(16) NOT NULL,\n    actor_id BIGINT,\n    action VARCHAR(64) NOT NULL,\n    entity VARCHAR(32),\n    entity_id BIGINT,\n    before JSON,\n    after JSON,\n    ip VARCHAR(64),\n    correlation_id VARCHAR(64),\n    created_at TIMESTAMP WITH TIME ZONE NOT NULL,\n    CONSTRAINT pk_audit_log PRIMARY KEY (id),\n    CONSTRAINT fk_audit_log_shop_id_shops FOREIGN KEY(shop_id) REFERENCES shops (id) ON DELETE CASCADE\n);\n\nCREATE INDEX ix_audit_shop_created ON audit_log (shop_id, created_at);\n\nCREATE TABLE bot_texts (\n    id BIGSERIAL NOT NULL,\n    shop_id BIGINT NOT NULL,\n    locale VARCHAR(8) NOT NULL,\n    key VARCHAR(64) NOT NULL,\n    value TEXT NOT NULL,\n    created_at TIMESTAMP WITH TIME ZONE NOT NULL,\n    CONSTRAINT pk_bot_texts PRIMARY KEY (id),\n    CONSTRAINT fk_bot_texts_shop_id_shops FOREIGN KEY(shop_id) REFERENCES shops (id) ON DELETE CASCADE,\n    CONSTRAINT uq_bot_texts_shop_id_locale_key UNIQUE (shop_id, locale, key)\n);\n\nCREATE TABLE categories (\n    id BIGSERIAL NOT NULL,\n    shop_id BIGINT NOT NULL,\n    title VARCHAR(64) NOT NULL,\n    sort INTEGER NOT NULL,\n    is_active BOOLEAN NOT NULL,\n    created_at TIMESTAMP WITH TIME ZONE NOT NULL,\n    CONSTRAINT pk_categories PRIMARY KEY (id),\n    CONSTRAINT fk_categories_shop_id_shops FOREIGN KEY(shop_id) REFERENCES shops (id) ON DELETE CASCADE\n);\n\nCREATE INDEX ix_categories_shop_id ON categories (shop_id);\n\nCREATE TABLE customers (\n    id BIGSERIAL NOT NULL,\n    shop_id BIGINT NOT NULL,\n    telegram_id BIGINT NOT NULL,\n    username VARCHAR(64),\n    first_name VARCHAR(128),\n    locale VARCHAR(8),\n    phone VARCHAR(20),\n    is_banned BOOLEAN NOT NULL,\n    ban_reason VARCHAR(255),\n    trial_generation INTEGER,\n    terms_accepted_version INTEGER,\n    referrer_id BIGINT,\n    referral_rewarded BOOLEAN NOT NULL,\n    tags JSON NOT NULL,\n    note TEXT,\n    last_seen_at TIMESTAMP WITH TIME ZONE,\n    blocked_bot_at TIMESTAMP WITH TIME ZONE,\n    created_at TIMESTAMP WITH TIME ZONE NOT NULL,\n    CONSTRAINT pk_customers PRIMARY KEY (id),\n    CONSTRAINT fk_customers_referrer_id_customers FOREIGN KEY(referrer_id) REFERENCES customers (id) ON DELETE SET NULL,\n    CONSTRAINT fk_customers_shop_id_shops FOREIGN KEY(shop_id) REFERENCES shops (id) ON DELETE CASCADE,\n    CONSTRAINT uq_customers_shop_id_telegram_id UNIQUE (shop_id, telegram_id)\n);\n\nCREATE INDEX ix_customers_shop_created ON customers (shop_id, created_at);\n\nCREATE INDEX ix_customers_username ON customers (username);\n\nCREATE TABLE discount_codes (\n    id BIGSERIAL NOT NULL,\n    shop_id BIGINT NOT NULL,\n    code VARCHAR(32) NOT NULL,\n    kind VARCHAR(24) NOT NULL,\n    value BIGINT NOT NULL,\n    max_discount BIGINT,\n    min_amount BIGINT NOT NULL,\n    max_uses INTEGER,\n    used_count INTEGER NOT NULL,\n    per_customer_limit INTEGER NOT NULL,\n    plan_ids JSON NOT NULL,\n    first_purchase_only BOOLEAN NOT NULL,\n    sticky BOOLEAN NOT NULL,\n    starts_at TIMESTAMP WITH TIME ZONE,\n    expires_at TIMESTAMP WITH TIME ZONE,\n    is_active BOOLEAN NOT NULL,\n    note VARCHAR(255),\n    created_at TIMESTAMP WITH TIME ZONE NOT NULL,\n    CONSTRAINT pk_discount_codes PRIMARY KEY (id),\n    CONSTRAINT fk_discount_codes_shop_id_shops FOREIGN KEY(shop_id) REFERENCES shops (id) ON DELETE CASCADE,\n    CONSTRAINT uq_discount_codes_shop_id_code UNIQUE (shop_id, code)\n);\n\nCREATE TABLE forced_channels (\n    id BIGSERIAL NOT NULL,\n    shop_id BIGINT NOT NULL,\n    chat_id VARCHAR(64) NOT NULL,\n    title VARCHAR(96) NOT NULL,\n    url VARCHAR(255) NOT NULL,\n    sort INTEGER NOT NULL,\n    created_at TIMESTAMP WITH TIME ZONE NOT NULL,\n    CONSTRAINT pk_forced_channels PRIMARY KEY (id),\n    CONSTRAINT fk_forced_channels_shop_id_shops FOREIGN KEY(shop_id) REFERENCES shops (id) ON DELETE CASCADE,\n    CONSTRAINT uq_forced_channels_shop_id_chat_id UNIQUE (shop_id, chat_id)\n);\n\nCREATE TABLE jobs (\n    id BIGSERIAL NOT NULL,\n    shop_id BIGINT,\n    queue VARCHAR(32) NOT NULL,\n    kind VARCHAR(48) NOT NULL,\n    payload JSON NOT NULL,\n    status VARCHAR(24) NOT NULL,\n    attempts INTEGER NOT NULL,\n    max_attempts INTEGER NOT NULL,\n    run_at TIMESTAMP WITH TIME ZONE NOT NULL,\n    lease_until TIMESTAMP WITH TIME ZONE,\n    claim_token VARCHAR(64),\n    last_error TEXT,\n    dedupe_key VARCHAR(128),\n    finished_at TIMESTAMP WITH TIME ZONE,\n    updated_at TIMESTAMP WITH TIME ZONE NOT NULL,\n    created_at TIMESTAMP WITH TIME ZONE NOT NULL,\n    CONSTRAINT pk_jobs PRIMARY KEY (id),\n    CONSTRAINT fk_jobs_shop_id_shops FOREIGN KEY(shop_id) REFERENCES shops (id) ON DELETE CASCADE,\n    CONSTRAINT uq_jobs_dedupe_key UNIQUE (dedupe_key)\n);\n\nCREATE INDEX ix_jobs_pick ON jobs (queue, status, run_at);\n\nCREATE TABLE ledger_journals (\n    id BIGSERIAL NOT NULL,\n    shop_id BIGINT NOT NULL,\n    kind VARCHAR(32) NOT NULL,\n    idempotency_key VARCHAR(128) NOT NULL,\n    reference_type VARCHAR(32),\n    reference_id BIGINT,\n    memo VARCHAR(255),\n    actor VARCHAR(64),\n    reverses_id BIGINT,\n    created_at TIMESTAMP WITH TIME ZONE NOT NULL,\n    CONSTRAINT pk_ledger_journals PRIMARY KEY (id),\n    CONSTRAINT fk_ledger_journals_reverses_id_ledger_journals FOREIGN KEY(reverses_id) REFERENCES ledger_journals (id) ON DELETE RESTRICT,\n    CONSTRAINT fk_ledger_journals_shop_id_shops FOREIGN KEY(shop_id) REFERENCES shops (id) ON DELETE CASCADE,\n    CONSTRAINT uq_ledger_journals_idempotency_key UNIQUE (idempotency_key)\n);\n\nCREATE INDEX ix_ledger_journals_shop_id ON ledger_journals (shop_id);\n\nCREATE TABLE locations (\n    id BIGSERIAL NOT NULL,\n    shop_id BIGINT NOT NULL,\n    title VARCHAR(64) NOT NULL,\n    flag VARCHAR(16),\n    sort INTEGER NOT NULL,\n    is_active BOOLEAN NOT NULL,\n    created_at TIMESTAMP WITH TIME ZONE NOT NULL,\n    CONSTRAINT pk_locations PRIMARY KEY (id),\n    CONSTRAINT fk_locations_shop_id_shops FOREIGN KEY(shop_id) REFERENCES shops (id) ON DELETE CASCADE\n);\n\nCREATE INDEX ix_locations_shop_id ON locations (shop_id);\n\nCREATE TABLE log_channels (\n    id BIGSERIAL NOT NULL,\n    shop_id BIGINT NOT NULL,\n    topic VARCHAR(32) NOT NULL,\n    chat_id BIGINT NOT NULL,\n    thread_id BIGINT,\n    created_at TIMESTAMP WITH TIME ZONE NOT NULL,\n    CONSTRAINT pk_log_channels PRIMARY KEY (id),\n    CONSTRAINT fk_log_channels_shop_id_shops FOREIGN KEY(shop_id) REFERENCES shops (id) ON DELETE CASCADE,\n    CONSTRAINT uq_log_channels_shop_id_topic UNIQUE (shop_id, topic)\n);\n\nCREATE TABLE reseller_groups (\n    id BIGSERIAL NOT NULL,\n    shop_id BIGINT NOT NULL,\n    title VARCHAR(64) NOT NULL,\n    discount_percent INTEGER NOT NULL,\n    min_topup BIGINT NOT NULL,\n    max_active_services INTEGER,\n    is_active BOOLEAN NOT NULL,\n    created_at TIMESTAMP WITH TIME ZONE NOT NULL,\n    CONSTRAINT pk_reseller_groups PRIMARY KEY (id),\n    CONSTRAINT fk_reseller_groups_shop_id_shops FOREIGN KEY(shop_id) REFERENCES shops (id) ON DELETE CASCADE\n);\n\nCREATE INDEX ix_reseller_groups_shop_id ON reseller_groups (shop_id);\n\nCREATE TABLE shop_settings (\n    shop_id BIGINT NOT NULL,\n    key VARCHAR(64) NOT NULL,\n    value JSON NOT NULL,\n    CONSTRAINT pk_shop_settings PRIMARY KEY (shop_id, key),\n    CONSTRAINT fk_shop_settings_shop_id_shops FOREIGN KEY(shop_id) REFERENCES shops (id) ON DELETE CASCADE\n);\n\nCREATE TABLE support_contacts (\n    id BIGSERIAL NOT NULL,\n    shop_id BIGINT NOT NULL,\n    title VARCHAR(64) NOT NULL,\n    url VARCHAR(255) NOT NULL,\n    sort INTEGER NOT NULL,\n    created_at TIMESTAMP WITH TIME ZONE NOT NULL,\n    CONSTRAINT pk_support_contacts PRIMARY KEY (id),\n    CONSTRAINT fk_support_contacts_shop_id_shops FOREIGN KEY(shop_id) REFERENCES shops (id) ON DELETE CASCADE\n);\n\nCREATE INDEX ix_support_contacts_shop_id ON support_contacts (shop_id);\n\nCREATE TABLE ledger_accounts (\n    id BIGSERIAL NOT NULL,\n    shop_id BIGINT NOT NULL,\n    kind VARCHAR(24) NOT NULL,\n    code VARCHAR(64) NOT NULL,\n    customer_id BIGINT,\n    balance BIGINT NOT NULL,\n    allow_negative BOOLEAN NOT NULL,\n    created_at TIMESTAMP WITH TIME ZONE NOT NULL,\n    CONSTRAINT pk_ledger_accounts PRIMARY KEY (id),\n    CONSTRAINT fk_ledger_accounts_customer_id_customers FOREIGN KEY(customer_id) REFERENCES customers (id) ON DELETE RESTRICT,\n    CONSTRAINT fk_ledger_accounts_shop_id_shops FOREIGN KEY(shop_id) REFERENCES shops (id) ON DELETE CASCADE,\n    CONSTRAINT uq_ledger_accounts_customer_id UNIQUE (customer_id),\n    CONSTRAINT uq_ledger_accounts_shop_id_code UNIQUE (shop_id, code)\n);\n\nCREATE TABLE panels (\n    id BIGSERIAL NOT NULL,\n    shop_id BIGINT NOT NULL,\n    location_id BIGINT,\n    name VARCHAR(64) NOT NULL,\n    kind VARCHAR(24) NOT NULL,\n    base_url VARCHAR(255) NOT NULL,\n    username VARCHAR(128) NOT NULL,\n    password_enc TEXT NOT NULL,\n    options JSON NOT NULL,\n    tls_cert_pem TEXT,\n    allow_private_address BOOLEAN NOT NULL,\n    webhook_secret_enc TEXT,\n    capacity INTEGER,\n    username_method VARCHAR(24) NOT NULL,\n    username_prefix VARCHAR(16) NOT NULL,\n    username_sequence INTEGER NOT NULL,\n    is_active BOOLEAN NOT NULL,\n    is_healthy BOOLEAN,\n    health_checked_at TIMESTAMP WITH TIME ZONE,\n    health_error VARCHAR(255),\n    updated_at TIMESTAMP WITH TIME ZONE NOT NULL,\n    created_at TIMESTAMP WITH TIME ZONE NOT NULL,\n    CONSTRAINT pk_panels PRIMARY KEY (id),\n    CONSTRAINT fk_panels_location_id_locations FOREIGN KEY(location_id) REFERENCES locations (id) ON DELETE SET NULL,\n    CONSTRAINT fk_panels_shop_id_shops FOREIGN KEY(shop_id) REFERENCES shops (id) ON DELETE CASCADE\n);\n\nCREATE INDEX ix_panels_shop_id ON panels (shop_id);\n\nCREATE TABLE reseller_profiles (\n    id BIGSERIAL NOT NULL,\n    shop_id BIGINT NOT NULL,\n    customer_id BIGINT NOT NULL,\n    group_id BIGINT,\n    permissions JSON NOT NULL,\n    is_active BOOLEAN NOT NULL,\n    expires_at TIMESTAMP WITH TIME ZONE,\n    max_purchases_per_day INTEGER,\n    created_at TIMESTAMP WITH TIME ZONE NOT NULL,\n    CONSTRAINT pk_reseller_profiles PRIMARY KEY (id),\n    CONSTRAINT fk_reseller_profiles_customer_id_customers FOREIGN KEY(customer_id) REFERENCES customers (id) ON DELETE CASCADE,\n    CONSTRAINT fk_reseller_profiles_group_id_reseller_groups FOREIGN KEY(group_id) REFERENCES reseller_groups (id) ON DELETE SET NULL,\n    CONSTRAINT fk_reseller_profiles_shop_id_shops FOREIGN KEY(shop_id) REFERENCES shops (id) ON DELETE CASCADE,\n    CONSTRAINT uq_reseller_profiles_customer_id UNIQUE (customer_id)\n);\n\nCREATE INDEX ix_reseller_profiles_shop_id ON reseller_profiles (shop_id);\n\nCREATE TABLE sticky_discounts (\n    id BIGSERIAL NOT NULL,\n    shop_id BIGINT NOT NULL,\n    customer_id BIGINT NOT NULL,\n    code_id BIGINT NOT NULL,\n    expires_at TIMESTAMP WITH TIME ZONE,\n    created_at TIMESTAMP WITH TIME ZONE NOT NULL,\n    CONSTRAINT pk_sticky_discounts PRIMARY KEY (id),\n    CONSTRAINT fk_sticky_discounts_code_id_discount_codes FOREIGN KEY(code_id) REFERENCES discount_codes (id) ON DELETE CASCADE,\n    CONSTRAINT fk_sticky_discounts_customer_id_customers FOREIGN KEY(customer_id) REFERENCES customers (id) ON DELETE CASCADE,\n    CONSTRAINT fk_sticky_discounts_shop_id_shops FOREIGN KEY(shop_id) REFERENCES shops (id) ON DELETE CASCADE,\n    CONSTRAINT uq_sticky_discounts_customer_id UNIQUE (customer_id)\n);\n\nCREATE TABLE ledger_entries (\n    id BIGSERIAL NOT NULL,\n    journal_id BIGINT NOT NULL,\n    account_id BIGINT NOT NULL,\n    amount BIGINT NOT NULL,\n    balance_after BIGINT NOT NULL,\n    created_at TIMESTAMP WITH TIME ZONE NOT NULL,\n    CONSTRAINT pk_ledger_entries PRIMARY KEY (id),\n    CONSTRAINT fk_ledger_entries_account_id_ledger_accounts FOREIGN KEY(account_id) REFERENCES ledger_accounts (id) ON DELETE RESTRICT,\n    CONSTRAINT fk_ledger_entries_journal_id_ledger_journals FOREIGN KEY(journal_id) REFERENCES ledger_journals (id) ON DELETE RESTRICT\n);\n\nCREATE INDEX ix_ledger_entries_account_id_desc ON ledger_entries (account_id, id);\n\nCREATE INDEX ix_ledger_entries_journal_id ON ledger_entries (journal_id);\n\nCREATE TABLE plans (\n    id BIGSERIAL NOT NULL,\n    shop_id BIGINT NOT NULL,\n    title VARCHAR(96) NOT NULL,\n    description TEXT,\n    category_id BIGINT,\n    location_id BIGINT,\n    panel_id BIGINT,\n    price BIGINT NOT NULL,\n    days INTEGER NOT NULL,\n    data_gb INTEGER NOT NULL,\n    ip_limit INTEGER NOT NULL,\n    audience VARCHAR(24) NOT NULL,\n    renewable BOOLEAN NOT NULL,\n    sort INTEGER NOT NULL,\n    is_active BOOLEAN NOT NULL,\n    button_style JSON NOT NULL,\n    updated_at TIMESTAMP WITH TIME ZONE NOT NULL,\n    created_at TIMESTAMP WITH TIME ZONE NOT NULL,\n    CONSTRAINT pk_plans PRIMARY KEY (id),\n    CONSTRAINT fk_plans_category_id_categories FOREIGN KEY(category_id) REFERENCES categories (id) ON DELETE SET NULL,\n    CONSTRAINT fk_plans_location_id_locations FOREIGN KEY(location_id) REFERENCES locations (id) ON DELETE SET NULL,\n    CONSTRAINT fk_plans_panel_id_panels FOREIGN KEY(panel_id) REFERENCES panels (id) ON DELETE SET NULL,\n    CONSTRAINT fk_plans_shop_id_shops FOREIGN KEY(shop_id) REFERENCES shops (id) ON DELETE CASCADE\n);\n\nCREATE INDEX ix_plans_shop_id ON plans (shop_id);\n\nCREATE TABLE staff (\n    id BIGSERIAL NOT NULL,\n    shop_id BIGINT NOT NULL,\n    role VARCHAR(24) NOT NULL,\n    username VARCHAR(64),\n    password_hash VARCHAR(255),\n    telegram_id BIGINT,\n    display_name VARCHAR(96),\n    is_active BOOLEAN NOT NULL,\n    session_version INTEGER NOT NULL,\n    reseller_profile_id BIGINT,\n    last_login_at TIMESTAMP WITH TIME ZONE,\n    created_at TIMESTAMP WITH TIME ZONE NOT NULL,\n    CONSTRAINT pk_staff PRIMARY KEY (id),\n    CONSTRAINT fk_staff_reseller_profile_id_reseller_profiles FOREIGN KEY(reseller_profile_id) REFERENCES reseller_profiles (id) ON DELETE CASCADE,\n    CONSTRAINT fk_staff_shop_id_shops FOREIGN KEY(shop_id) REFERENCES shops (id) ON DELETE CASCADE,\n    CONSTRAINT uq_staff_shop_id_telegram_id UNIQUE (shop_id, telegram_id),\n    CONSTRAINT uq_staff_shop_id_username UNIQUE (shop_id, username)\n);\n\nCREATE TABLE broadcasts (\n    id BIGSERIAL NOT NULL,\n    shop_id BIGINT NOT NULL,\n    created_by_staff_id BIGINT,\n    source_chat_id BIGINT,\n    source_message_id BIGINT,\n    text TEXT,\n    buttons JSON NOT NULL,\n    audience JSON NOT NULL,\n    status VARCHAR(24) NOT NULL,\n    total INTEGER NOT NULL,\n    sent INTEGER NOT NULL,\n    failed INTEGER NOT NULL,\n    cursor BIGINT NOT NULL,\n    finished_at TIMESTAMP WITH TIME ZONE,\n    updated_at TIMESTAMP WITH TIME ZONE NOT NULL,\n    created_at TIMESTAMP WITH TIME ZONE NOT NULL,\n    CONSTRAINT pk_broadcasts PRIMARY KEY (id),\n    CONSTRAINT fk_broadcasts_created_by_staff_id_staff FOREIGN KEY(created_by_staff_id) REFERENCES staff (id) ON DELETE SET NULL,\n    CONSTRAINT fk_broadcasts_shop_id_shops FOREIGN KEY(shop_id) REFERENCES shops (id) ON DELETE CASCADE\n);\n\nCREATE INDEX ix_broadcasts_shop_id ON broadcasts (shop_id);\n\nCREATE TABLE inbox_dismissals (\n    id BIGSERIAL NOT NULL,\n    staff_id BIGINT NOT NULL,\n    item_type VARCHAR(24) NOT NULL,\n    item_id BIGINT NOT NULL,\n    created_at TIMESTAMP WITH TIME ZONE NOT NULL,\n    CONSTRAINT pk_inbox_dismissals PRIMARY KEY (id),\n    CONSTRAINT fk_inbox_dismissals_staff_id_staff FOREIGN KEY(staff_id) REFERENCES staff (id) ON DELETE CASCADE,\n    CONSTRAINT uq_inbox_dismissals_staff_id_item_type_item_id UNIQUE (staff_id, item_type, item_id)\n);\n\nCREATE TABLE reseller_applications (\n    id BIGSERIAL NOT NULL,\n    shop_id BIGINT NOT NULL,\n    customer_id BIGINT NOT NULL,\n    text TEXT,\n    status VARCHAR(24) NOT NULL,\n    reviewed_by_staff_id BIGINT,\n    reviewed_at TIMESTAMP WITH TIME ZONE,\n    created_at TIMESTAMP WITH TIME ZONE NOT NULL,\n    CONSTRAINT pk_reseller_applications PRIMARY KEY (id),\n    CONSTRAINT fk_reseller_applications_customer_id_customers FOREIGN KEY(customer_id) REFERENCES customers (id) ON DELETE CASCADE,\n    CONSTRAINT fk_reseller_applications_reviewed_by_staff_id_staff FOREIGN KEY(reviewed_by_staff_id) REFERENCES staff (id) ON DELETE SET NULL,\n    CONSTRAINT fk_reseller_applications_shop_id_shops FOREIGN KEY(shop_id) REFERENCES shops (id) ON DELETE CASCADE\n);\n\nCREATE INDEX ix_reseller_applications_customer_id ON reseller_applications (customer_id);\n\nCREATE INDEX ix_reseller_applications_shop_id ON reseller_applications (shop_id);\n\nCREATE TABLE services (\n    id BIGSERIAL NOT NULL,\n    shop_id BIGINT NOT NULL,\n    customer_id BIGINT NOT NULL,\n    panel_id BIGINT NOT NULL,\n    plan_id BIGINT,\n    panel_username VARCHAR(64) NOT NULL,\n    panel_data JSON NOT NULL,\n    subscription_url TEXT,\n    label VARCHAR(64),\n    status VARCHAR(24) NOT NULL,\n    is_trial BOOLEAN NOT NULL,\n    data_limit BIGINT NOT NULL,\n    used_bytes BIGINT NOT NULL,\n    expire_at TIMESTAMP WITH TIME ZONE,\n    online_at TIMESTAMP WITH TIME ZONE,\n    synced_at TIMESTAMP WITH TIME ZONE,\n    alerts_sent JSON NOT NULL,\n    deleted_at TIMESTAMP WITH TIME ZONE,\n    delete_reason VARCHAR(255),\n    updated_at TIMESTAMP WITH TIME ZONE NOT NULL,\n    created_at TIMESTAMP WITH TIME ZONE NOT NULL,\n    CONSTRAINT pk_services PRIMARY KEY (id),\n    CONSTRAINT fk_services_customer_id_customers FOREIGN KEY(customer_id) REFERENCES customers (id) ON DELETE CASCADE,\n    CONSTRAINT fk_services_panel_id_panels FOREIGN KEY(panel_id) REFERENCES panels (id) ON DELETE RESTRICT,\n    CONSTRAINT fk_services_plan_id_plans FOREIGN KEY(plan_id) REFERENCES plans (id) ON DELETE SET NULL,\n    CONSTRAINT fk_services_shop_id_shops FOREIGN KEY(shop_id) REFERENCES shops (id) ON DELETE CASCADE,\n    CONSTRAINT uq_services_panel_id_panel_username UNIQUE (panel_id, panel_username)\n);\n\nCREATE INDEX ix_services_customer_status ON services (customer_id, status);\n\nCREATE INDEX ix_services_shop_status_expire ON services (shop_id, status, expire_at);\n\nCREATE TABLE tickets (\n    id BIGSERIAL NOT NULL,\n    shop_id BIGINT NOT NULL,\n    customer_id BIGINT NOT NULL,\n    subject VARCHAR(128) NOT NULL,\n    status VARCHAR(24) NOT NULL,\n    assigned_staff_id BIGINT,\n    updated_at TIMESTAMP WITH TIME ZONE NOT NULL,\n    created_at TIMESTAMP WITH TIME ZONE NOT NULL,\n    CONSTRAINT pk_tickets PRIMARY KEY (id),\n    CONSTRAINT fk_tickets_assigned_staff_id_staff FOREIGN KEY(assigned_staff_id) REFERENCES staff (id) ON DELETE SET NULL,\n    CONSTRAINT fk_tickets_customer_id_customers FOREIGN KEY(customer_id) REFERENCES customers (id) ON DELETE CASCADE,\n    CONSTRAINT fk_tickets_shop_id_shops FOREIGN KEY(shop_id) REFERENCES shops (id) ON DELETE CASCADE\n);\n\nCREATE INDEX ix_tickets_customer_id ON tickets (customer_id);\n\nCREATE INDEX ix_tickets_shop_status ON tickets (shop_id, status);\n\nCREATE TABLE orders (\n    id BIGSERIAL NOT NULL,\n    shop_id BIGINT NOT NULL,\n    customer_id BIGINT NOT NULL,\n    kind VARCHAR(24) NOT NULL,\n    status VARCHAR(24) NOT NULL,\n    plan_id BIGINT,\n    service_id BIGINT,\n    params JSON NOT NULL,\n    base_price BIGINT NOT NULL,\n    reseller_discount BIGINT NOT NULL,\n    code_discount BIGINT NOT NULL,\n    amount BIGINT NOT NULL,\n    discount_code_id BIGINT,\n    expires_at TIMESTAMP WITH TIME ZONE,\n    paid_at TIMESTAMP WITH TIME ZONE,\n    completed_at TIMESTAMP WITH TIME ZONE,\n    error TEXT,\n    source VARCHAR(16) NOT NULL,\n    updated_at TIMESTAMP WITH TIME ZONE NOT NULL,\n    created_at TIMESTAMP WITH TIME ZONE NOT NULL,\n    CONSTRAINT pk_orders PRIMARY KEY (id),\n    CONSTRAINT fk_orders_customer_id_customers FOREIGN KEY(customer_id) REFERENCES customers (id) ON DELETE CASCADE,\n    CONSTRAINT fk_orders_discount_code_id_discount_codes FOREIGN KEY(discount_code_id) REFERENCES discount_codes (id) ON DELETE SET NULL,\n    CONSTRAINT fk_orders_plan_id_plans FOREIGN KEY(plan_id) REFERENCES plans (id) ON DELETE SET NULL,\n    CONSTRAINT fk_orders_service_id_services FOREIGN KEY(service_id) REFERENCES services (id) ON DELETE SET NULL,\n    CONSTRAINT fk_orders_shop_id_shops FOREIGN KEY(shop_id) REFERENCES shops (id) ON DELETE CASCADE\n);\n\nCREATE INDEX ix_orders_customer_id ON orders (customer_id);\n\nCREATE INDEX ix_orders_shop_status ON orders (shop_id, status);\n\nCREATE TABLE ticket_messages (\n    id BIGSERIAL NOT NULL,\n    ticket_id BIGINT NOT NULL,\n    author_type VARCHAR(16) NOT NULL,\n    author_id BIGINT,\n    text TEXT,\n    attachment_file_id VARCHAR(255),\n    attachment_kind VARCHAR(16),\n    created_at TIMESTAMP WITH TIME ZONE NOT NULL,\n    CONSTRAINT pk_ticket_messages PRIMARY KEY (id),\n    CONSTRAINT fk_ticket_messages_ticket_id_tickets FOREIGN KEY(ticket_id) REFERENCES tickets (id) ON DELETE CASCADE\n);\n\nCREATE INDEX ix_ticket_messages_ticket_id ON ticket_messages (ticket_id);\n\nCREATE TABLE trial_grants (\n    id BIGSERIAL NOT NULL,\n    shop_id BIGINT NOT NULL,\n    customer_id BIGINT NOT NULL,\n    generation INTEGER NOT NULL,\n    service_id BIGINT,\n    status VARCHAR(16) NOT NULL,\n    error TEXT,\n    created_at TIMESTAMP WITH TIME ZONE NOT NULL,\n    CONSTRAINT pk_trial_grants PRIMARY KEY (id),\n    CONSTRAINT fk_trial_grants_customer_id_customers FOREIGN KEY(customer_id) REFERENCES customers (id) ON DELETE CASCADE,\n    CONSTRAINT fk_trial_grants_service_id_services FOREIGN KEY(service_id) REFERENCES services (id) ON DELETE SET NULL,\n    CONSTRAINT fk_trial_grants_shop_id_shops FOREIGN KEY(shop_id) REFERENCES shops (id) ON DELETE CASCADE,\n    CONSTRAINT uq_trial_grants_shop_id_customer_id_generation UNIQUE (shop_id, customer_id, generation)\n);\n\nCREATE TABLE discount_redemptions (\n    id BIGSERIAL NOT NULL,\n    shop_id BIGINT NOT NULL,\n    code_id BIGINT NOT NULL,\n    customer_id BIGINT NOT NULL,\n    order_id BIGINT,\n    amount BIGINT NOT NULL,\n    created_at TIMESTAMP WITH TIME ZONE NOT NULL,\n    CONSTRAINT pk_discount_redemptions PRIMARY KEY (id),\n    CONSTRAINT fk_discount_redemptions_code_id_discount_codes FOREIGN KEY(code_id) REFERENCES discount_codes (id) ON DELETE CASCADE,\n    CONSTRAINT fk_discount_redemptions_customer_id_customers FOREIGN KEY(customer_id) REFERENCES customers (id) ON DELETE CASCADE,\n    CONSTRAINT fk_discount_redemptions_order_id_orders FOREIGN KEY(order_id) REFERENCES orders (id) ON DELETE SET NULL,\n    CONSTRAINT fk_discount_redemptions_shop_id_shops FOREIGN KEY(shop_id) REFERENCES shops (id) ON DELETE CASCADE,\n    CONSTRAINT uq_discount_redemptions_order_id UNIQUE (order_id)\n);\n\nCREATE INDEX ix_discount_redemptions_code_id ON discount_redemptions (code_id);\n\nCREATE INDEX ix_discount_redemptions_customer_id ON discount_redemptions (customer_id);\n\nCREATE TABLE payments (\n    id BIGSERIAL NOT NULL,\n    shop_id BIGINT NOT NULL,\n    customer_id BIGINT NOT NULL,\n    order_id BIGINT,\n    purpose VARCHAR(24) NOT NULL,\n    provider VARCHAR(32) NOT NULL,\n    status VARCHAR(24) NOT NULL,\n    amount BIGINT NOT NULL,\n    currency VARCHAR(8) NOT NULL,\n    provider_amount BIGINT,\n    provider_currency VARCHAR(16),\n    provider_ref VARCHAR(255),\n    provider_tx_id VARCHAR(255),\n    idempotency_key VARCHAR(128) NOT NULL,\n    expires_at TIMESTAMP WITH TIME ZONE,\n    receipt_file_id VARCHAR(255),\n    receipt_text TEXT,\n    receipt_sha256 VARCHAR(64),\n    receipt_phash VARCHAR(16),\n    duplicate_of_id BIGINT,\n    reviewed_by_staff_id BIGINT,\n    reviewed_at TIMESTAMP WITH TIME ZONE,\n    review_note VARCHAR(255),\n    paid_at TIMESTAMP WITH TIME ZONE,\n    claim_token VARCHAR(64),\n    lease_until TIMESTAMP WITH TIME ZONE,\n    attempts INTEGER NOT NULL,\n    fulfilled_at TIMESTAMP WITH TIME ZONE,\n    failure_reason TEXT,\n    meta JSON NOT NULL,\n    updated_at TIMESTAMP WITH TIME ZONE NOT NULL,\n    created_at TIMESTAMP WITH TIME ZONE NOT NULL,\n    CONSTRAINT pk_payments PRIMARY KEY (id),\n    CONSTRAINT fk_payments_customer_id_customers FOREIGN KEY(customer_id) REFERENCES customers (id) ON DELETE CASCADE,\n    CONSTRAINT fk_payments_duplicate_of_id_payments FOREIGN KEY(duplicate_of_id) REFERENCES payments (id) ON DELETE SET NULL,\n    CONSTRAINT fk_payments_order_id_orders FOREIGN KEY(order_id) REFERENCES orders (id) ON DELETE SET NULL,\n    CONSTRAINT fk_payments_reviewed_by_staff_id_staff FOREIGN KEY(reviewed_by_staff_id) REFERENCES staff (id) ON DELETE SET NULL,\n    CONSTRAINT fk_payments_shop_id_shops FOREIGN KEY(shop_id) REFERENCES shops (id) ON DELETE CASCADE,\n    CONSTRAINT uq_payments_idempotency_key UNIQUE (idempotency_key),\n    CONSTRAINT uq_payments_provider_provider_tx_id UNIQUE (provider, provider_tx_id)\n);\n\nCREATE INDEX ix_payments_customer_id ON payments (customer_id);\n\nCREATE INDEX ix_payments_fulfillment ON payments (status, fulfilled_at, lease_until);\n\nCREATE INDEX ix_payments_order_id ON payments (order_id);\n\nCREATE INDEX ix_payments_provider_ref ON payments (provider_ref);\n\nCREATE INDEX ix_payments_receipt_phash ON payments (receipt_phash);\n\nCREATE INDEX ix_payments_receipt_sha256 ON payments (receipt_sha256);\n\nCREATE INDEX ix_payments_shop_status ON payments (shop_id, status);"
+  },
+  {
+    "id": "0002",
+    "parents": [
+      "0001"
+    ],
+    "sql": "CREATE FUNCTION ledger_immutable() RETURNS trigger AS $$\n        BEGIN\n            RAISE EXCEPTION 'ledger rows are append-only (% on %)', TG_OP, TG_TABLE_NAME;\n        END;\n        $$ LANGUAGE plpgsql;;\n\nCREATE TRIGGER ledger_entries_immutable BEFORE UPDATE OR DELETE OR TRUNCATE ON ledger_entries FOR EACH STATEMENT EXECUTE FUNCTION ledger_immutable();\n\nCREATE TRIGGER ledger_journals_immutable BEFORE UPDATE OR DELETE OR TRUNCATE ON ledger_journals FOR EACH STATEMENT EXECUTE FUNCTION ledger_immutable();"
+  },
+  {
+    "id": "0003",
+    "parents": [
+      "0002"
+    ],
+    "sql": "CREATE TABLE gift_codes (\n    id BIGSERIAL NOT NULL,\n    shop_id BIGINT NOT NULL,\n    code VARCHAR(32) NOT NULL,\n    amount BIGINT NOT NULL,\n    max_uses INTEGER,\n    used_count INTEGER NOT NULL,\n    new_customers_only BOOLEAN NOT NULL,\n    expires_at TIMESTAMP WITH TIME ZONE,\n    is_active BOOLEAN NOT NULL,\n    note VARCHAR(255),\n    created_at TIMESTAMP WITH TIME ZONE NOT NULL,\n    CONSTRAINT pk_gift_codes PRIMARY KEY (id),\n    CONSTRAINT fk_gift_codes_shop_id_shops FOREIGN KEY(shop_id) REFERENCES shops (id) ON DELETE CASCADE,\n    CONSTRAINT uq_gift_codes_shop_id_code UNIQUE (shop_id, code)\n);\n\nCREATE TABLE gift_redemptions (\n    id BIGSERIAL NOT NULL,\n    shop_id BIGINT NOT NULL,\n    code_id BIGINT NOT NULL,\n    customer_id BIGINT NOT NULL,\n    amount BIGINT NOT NULL,\n    created_at TIMESTAMP WITH TIME ZONE NOT NULL,\n    CONSTRAINT pk_gift_redemptions PRIMARY KEY (id),\n    CONSTRAINT fk_gift_redemptions_code_id_gift_codes FOREIGN KEY(code_id) REFERENCES gift_codes (id) ON DELETE CASCADE,\n    CONSTRAINT fk_gift_redemptions_customer_id_customers FOREIGN KEY(customer_id) REFERENCES customers (id) ON DELETE CASCADE,\n    CONSTRAINT fk_gift_redemptions_shop_id_shops FOREIGN KEY(shop_id) REFERENCES shops (id) ON DELETE CASCADE,\n    CONSTRAINT uq_gift_redemptions_code_id_customer_id UNIQUE (code_id, customer_id)\n);\n\nCREATE INDEX ix_gift_redemptions_code_id ON gift_redemptions (code_id);\n\nCREATE INDEX ix_gift_redemptions_customer_id ON gift_redemptions (customer_id);\n\nCREATE TABLE settlements (\n    id BIGSERIAL NOT NULL,\n    shop_id BIGINT NOT NULL,\n    provider VARCHAR(32) NOT NULL,\n    amount BIGINT NOT NULL,\n    reference VARCHAR(128),\n    note VARCHAR(255),\n    staff_id BIGINT,\n    journal_id BIGINT,\n    created_at TIMESTAMP WITH TIME ZONE NOT NULL,\n    CONSTRAINT pk_settlements PRIMARY KEY (id),\n    CONSTRAINT fk_settlements_journal_id_ledger_journals FOREIGN KEY(journal_id) REFERENCES ledger_journals (id) ON DELETE RESTRICT,\n    CONSTRAINT fk_settlements_shop_id_shops FOREIGN KEY(shop_id) REFERENCES shops (id) ON DELETE CASCADE,\n    CONSTRAINT fk_settlements_staff_id_staff FOREIGN KEY(staff_id) REFERENCES staff (id) ON DELETE SET NULL\n);\n\nCREATE INDEX ix_settlements_shop_id ON settlements (shop_id);"
+  },
+  {
+    "id": "0004",
+    "parents": [
+      "0003"
+    ],
+    "sql": "ALTER TABLE plans ADD COLUMN on_hold BOOLEAN DEFAULT 'false' NOT NULL;\n\nALTER TABLE plans ADD COLUMN panel_options JSON DEFAULT '{}' NOT NULL;\n\nALTER TABLE plans ADD COLUMN username_prefix VARCHAR(16);\n\nALTER TABLE plans ADD COLUMN addons JSON DEFAULT '{}' NOT NULL;\n\nALTER TABLE services ADD COLUMN disabled_reason VARCHAR(32);\n\nALTER TABLE services ADD COLUMN sub_token VARCHAR(48);\n\nALTER TABLE services ADD CONSTRAINT uq_services_sub_token UNIQUE (sub_token);"
+  },
+  {
+    "id": "0005",
+    "parents": [
+      "0004"
+    ],
+    "sql": "CREATE TABLE reseller_billing_snapshots (\n    id BIGSERIAL NOT NULL,\n    shop_id BIGINT NOT NULL,\n    profile_id BIGINT NOT NULL,\n    period_start TIMESTAMP WITH TIME ZONE NOT NULL,\n    period_end TIMESTAMP WITH TIME ZONE NOT NULL,\n    used_bytes BIGINT NOT NULL,\n    service_hours BIGINT NOT NULL,\n    active_services INTEGER NOT NULL,\n    amount BIGINT NOT NULL,\n    charged BIGINT NOT NULL,\n    debt_after BIGINT NOT NULL,\n    created_at TIMESTAMP WITH TIME ZONE NOT NULL,\n    CONSTRAINT pk_reseller_billing_snapshots PRIMARY KEY (id),\n    CONSTRAINT fk_reseller_billing_snapshots_profile_id_reseller_profiles FOREIGN KEY(profile_id) REFERENCES reseller_profiles (id) ON DELETE CASCADE,\n    CONSTRAINT fk_reseller_billing_snapshots_shop_id_shops FOREIGN KEY(shop_id) REFERENCES shops (id) ON DELETE CASCADE\n);\n\nCREATE INDEX ix_reseller_billing_profile_created ON reseller_billing_snapshots (profile_id, created_at);\n\nCREATE INDEX ix_reseller_billing_snapshots_shop_id ON reseller_billing_snapshots (shop_id);\n\nALTER TABLE reseller_profiles ADD COLUMN parent_id BIGINT;\n\nALTER TABLE reseller_profiles ADD COLUMN discount_override INTEGER;\n\nALTER TABLE reseller_profiles ADD COLUMN max_subresellers INTEGER;\n\nALTER TABLE reseller_profiles ADD COLUMN billing_mode VARCHAR(16) DEFAULT 'prepaid' NOT NULL;\n\nALTER TABLE reseller_profiles ADD COLUMN gb_price BIGINT DEFAULT '0' NOT NULL;\n\nALTER TABLE reseller_profiles ADD COLUMN hourly_price BIGINT DEFAULT '0' NOT NULL;\n\nALTER TABLE reseller_profiles ADD COLUMN credit_limit BIGINT DEFAULT '0' NOT NULL;\n\nALTER TABLE reseller_profiles ADD COLUMN billing_debt BIGINT DEFAULT '0' NOT NULL;\n\nALTER TABLE reseller_profiles ADD COLUMN last_billed_at TIMESTAMP WITH TIME ZONE;\n\nALTER TABLE reseller_profiles ADD COLUMN low_balance_threshold BIGINT;\n\nALTER TABLE reseller_profiles ADD COLUMN max_active_services INTEGER;\n\nALTER TABLE reseller_profiles ADD COLUMN max_total_gb INTEGER;\n\nALTER TABLE reseller_profiles ADD COLUMN suspended_at TIMESTAMP WITH TIME ZONE;\n\nALTER TABLE reseller_profiles ADD COLUMN suspend_reason VARCHAR(32);\n\nCREATE INDEX ix_reseller_profiles_parent_id ON reseller_profiles (parent_id);\n\nALTER TABLE reseller_profiles ADD CONSTRAINT fk_reseller_profiles_parent_id_reseller_profiles FOREIGN KEY(parent_id) REFERENCES reseller_profiles (id) ON DELETE SET NULL;\n\nALTER TABLE services ADD COLUMN billed_bytes BIGINT DEFAULT '0' NOT NULL;\n\nALTER TABLE tickets ADD COLUMN source VARCHAR(16) DEFAULT 'bot' NOT NULL;"
+  },
+  {
+    "id": "0006",
+    "parents": [
+      "0005"
+    ],
+    "sql": "CREATE TABLE panel_checks (\n    id BIGSERIAL NOT NULL,\n    panel_id BIGINT NOT NULL,\n    checked_at TIMESTAMP WITH TIME ZONE NOT NULL,\n    ok BOOLEAN NOT NULL,\n    latency_ms INTEGER,\n    error VARCHAR(255),\n    CONSTRAINT pk_panel_checks PRIMARY KEY (id),\n    CONSTRAINT fk_panel_checks_panel_id_panels FOREIGN KEY(panel_id) REFERENCES panels (id) ON DELETE CASCADE\n);\n\nCREATE INDEX ix_panel_checks_panel_checked ON panel_checks (panel_id, checked_at);\n\nALTER TABLE panels ADD COLUMN stats JSON DEFAULT '{}' NOT NULL;\n\nALTER TABLE panels ADD COLUMN stats_at TIMESTAMP WITH TIME ZONE;\n\nALTER TABLE panels ADD COLUMN down_since TIMESTAMP WITH TIME ZONE;"
+  },
+  {
+    "id": "0007",
+    "parents": [
+      "0006"
+    ],
+    "sql": "ALTER TABLE customers ADD COLUMN color VARCHAR(12);\n\nALTER TABLE customers ADD COLUMN risk VARCHAR(8) DEFAULT 'none' NOT NULL;"
+  },
+  {
+    "id": "0008",
+    "parents": [
+      "0007"
+    ],
+    "sql": "CREATE TABLE staff_api_keys (\n    id BIGSERIAL NOT NULL,\n    staff_id BIGINT NOT NULL,\n    name VARCHAR(64) NOT NULL,\n    prefix VARCHAR(16) NOT NULL,\n    key_hash VARCHAR(64) NOT NULL,\n    read_only BOOLEAN NOT NULL,\n    expires_at TIMESTAMP WITH TIME ZONE,\n    last_used_at TIMESTAMP WITH TIME ZONE,\n    revoked_at TIMESTAMP WITH TIME ZONE,\n    created_at TIMESTAMP WITH TIME ZONE NOT NULL,\n    CONSTRAINT pk_staff_api_keys PRIMARY KEY (id),\n    CONSTRAINT fk_staff_api_keys_staff_id_staff FOREIGN KEY(staff_id) REFERENCES staff (id) ON DELETE CASCADE,\n    CONSTRAINT uq_staff_api_keys_prefix UNIQUE (prefix)\n);\n\nCREATE INDEX ix_staff_api_keys_staff_id ON staff_api_keys (staff_id);"
+  },
+  {
+    "id": "0009",
+    "parents": [
+      "0008"
+    ],
+    "sql": "CREATE TABLE stock_items (\n    id BIGSERIAL NOT NULL,\n    shop_id BIGINT NOT NULL,\n    plan_id BIGINT NOT NULL,\n    payload_enc TEXT NOT NULL,\n    digest VARCHAR(64) NOT NULL,\n    note VARCHAR(128),\n    status VARCHAR(16) NOT NULL,\n    order_id BIGINT,\n    customer_id BIGINT,\n    sold_at TIMESTAMP WITH TIME ZONE,\n    created_at TIMESTAMP WITH TIME ZONE NOT NULL,\n    CONSTRAINT pk_stock_items PRIMARY KEY (id),\n    CONSTRAINT fk_stock_items_customer_id_customers FOREIGN KEY(customer_id) REFERENCES customers (id) ON DELETE SET NULL,\n    CONSTRAINT fk_stock_items_order_id_orders FOREIGN KEY(order_id) REFERENCES orders (id) ON DELETE SET NULL,\n    CONSTRAINT fk_stock_items_plan_id_plans FOREIGN KEY(plan_id) REFERENCES plans (id) ON DELETE CASCADE,\n    CONSTRAINT fk_stock_items_shop_id_shops FOREIGN KEY(shop_id) REFERENCES shops (id) ON DELETE CASCADE,\n    CONSTRAINT uq_stock_items_shop_id_digest UNIQUE (shop_id, digest)\n);\n\nCREATE INDEX ix_stock_items_customer_id ON stock_items (customer_id);\n\nCREATE INDEX ix_stock_items_plan_status ON stock_items (plan_id, status);\n\nCREATE INDEX ix_stock_items_shop_id ON stock_items (shop_id);\n\nALTER TABLE plans ADD COLUMN delivery VARCHAR(16) DEFAULT 'panel' NOT NULL;"
+  },
+  {
+    "id": "0010",
+    "parents": [
+      "0009"
+    ],
+    "sql": "CREATE TABLE lotteries (\n    id BIGSERIAL NOT NULL,\n    shop_id BIGINT NOT NULL,\n    title VARCHAR(96) NOT NULL,\n    prize VARCHAR(255) NOT NULL,\n    prize_amount BIGINT NOT NULL,\n    winners INTEGER NOT NULL,\n    mode VARCHAR(16) NOT NULL,\n    starts_at TIMESTAMP WITH TIME ZONE NOT NULL,\n    ends_at TIMESTAMP WITH TIME ZONE NOT NULL,\n    status VARCHAR(16) NOT NULL,\n    result JSON NOT NULL,\n    created_at TIMESTAMP WITH TIME ZONE NOT NULL,\n    CONSTRAINT pk_lotteries PRIMARY KEY (id),\n    CONSTRAINT fk_lotteries_shop_id_shops FOREIGN KEY(shop_id) REFERENCES shops (id) ON DELETE CASCADE\n);\n\nCREATE INDEX ix_lotteries_shop_id ON lotteries (shop_id);\n\nCREATE TABLE lottery_entries (\n    id BIGSERIAL NOT NULL,\n    lottery_id BIGINT NOT NULL,\n    customer_id BIGINT NOT NULL,\n    tickets INTEGER NOT NULL,\n    created_at TIMESTAMP WITH TIME ZONE NOT NULL,\n    CONSTRAINT pk_lottery_entries PRIMARY KEY (id),\n    CONSTRAINT fk_lottery_entries_customer_id_customers FOREIGN KEY(customer_id) REFERENCES customers (id) ON DELETE CASCADE,\n    CONSTRAINT fk_lottery_entries_lottery_id_lotteries FOREIGN KEY(lottery_id) REFERENCES lotteries (id) ON DELETE CASCADE,\n    CONSTRAINT uq_lottery_entries_lottery_id_customer_id UNIQUE (lottery_id, customer_id)\n);\n\nCREATE TABLE wheel_spins (\n    id BIGSERIAL NOT NULL,\n    shop_id BIGINT NOT NULL,\n    customer_id BIGINT NOT NULL,\n    label VARCHAR(64) NOT NULL,\n    kind VARCHAR(16) NOT NULL,\n    value BIGINT NOT NULL,\n    code VARCHAR(32),\n    created_at TIMESTAMP WITH TIME ZONE NOT NULL,\n    CONSTRAINT pk_wheel_spins PRIMARY KEY (id),\n    CONSTRAINT fk_wheel_spins_customer_id_customers FOREIGN KEY(customer_id) REFERENCES customers (id) ON DELETE CASCADE,\n    CONSTRAINT fk_wheel_spins_shop_id_shops FOREIGN KEY(shop_id) REFERENCES shops (id) ON DELETE CASCADE\n);\n\nCREATE INDEX ix_wheel_spins_customer_created ON wheel_spins (customer_id, created_at);\n\nCREATE INDEX ix_wheel_spins_shop_id ON wheel_spins (shop_id);\n\nALTER TABLE customers ADD COLUMN total_spent BIGINT DEFAULT '0' NOT NULL;\n\nALTER TABLE customers ADD COLUMN tier_percent INTEGER DEFAULT '0' NOT NULL;"
+  },
+  {
+    "id": "0011",
+    "parents": [
+      "0010"
+    ],
+    "sql": "ALTER TABLE services ADD COLUMN client_ips JSON DEFAULT '[]' NOT NULL;"
+  },
+  {
+    "id": "0012",
+    "parents": [
+      "0011"
+    ],
+    "sql": "ALTER TABLE customers ADD COLUMN guest_token VARCHAR(48);\n\nALTER TABLE customers ADD CONSTRAINT uq_customers_guest_token UNIQUE (guest_token);"
+  },
+  {
+    "id": "0013",
+    "parents": [
+      "0012"
+    ],
+    "sql": "CREATE TABLE business_connections (\n    id VARCHAR(64) NOT NULL,\n    shop_id BIGINT NOT NULL,\n    user_id BIGINT NOT NULL,\n    trusted BOOLEAN NOT NULL,\n    enabled BOOLEAN NOT NULL,\n    can_reply BOOLEAN NOT NULL,\n    replies INTEGER NOT NULL,\n    created_at TIMESTAMP WITH TIME ZONE NOT NULL,\n    CONSTRAINT pk_business_connections PRIMARY KEY (id),\n    CONSTRAINT fk_business_connections_shop_id_shops FOREIGN KEY(shop_id) REFERENCES shops (id) ON DELETE CASCADE\n);\n\nCREATE INDEX ix_business_connections_shop_id ON business_connections (shop_id);"
+  },
+  {
+    "id": "0014",
+    "parents": [
+      "0013"
+    ],
+    "sql": "ALTER TABLE shops ADD COLUMN reseller_profile_id BIGINT;\n\nALTER TABLE shops ADD COLUMN bot_user_id BIGINT;\n\nALTER TABLE shops ADD CONSTRAINT uq_shops_bot_user_id UNIQUE (bot_user_id);\n\nALTER TABLE shops ADD CONSTRAINT uq_shops_reseller_profile_id UNIQUE (reseller_profile_id);\n\nALTER TABLE shops ADD CONSTRAINT fk_shops_reseller_profile_id_reseller_profiles FOREIGN KEY(reseller_profile_id) REFERENCES reseller_profiles (id) ON DELETE SET NULL;"
+  },
+  {
+    "id": "0015",
+    "parents": [
+      "0014"
+    ],
+    "sql": "ALTER TABLE reseller_groups ADD COLUMN hidden_panel_ids JSON DEFAULT '[]' NOT NULL;\n\nCREATE TABLE reseller_prices (\n    id BIGSERIAL NOT NULL,\n    shop_id BIGINT NOT NULL,\n    plan_id BIGINT NOT NULL,\n    group_id BIGINT,\n    profile_id BIGINT,\n    price BIGINT NOT NULL,\n    created_at TIMESTAMP WITH TIME ZONE NOT NULL,\n    CONSTRAINT pk_reseller_prices PRIMARY KEY (id),\n    CONSTRAINT fk_reseller_prices_shop_id_shops FOREIGN KEY(shop_id) REFERENCES shops (id) ON DELETE CASCADE,\n    CONSTRAINT fk_reseller_prices_plan_id_plans FOREIGN KEY(plan_id) REFERENCES plans (id) ON DELETE CASCADE,\n    CONSTRAINT fk_reseller_prices_group_id_reseller_groups FOREIGN KEY(group_id) REFERENCES reseller_groups (id) ON DELETE CASCADE,\n    CONSTRAINT fk_reseller_prices_profile_id_reseller_profiles FOREIGN KEY(profile_id) REFERENCES reseller_profiles (id) ON DELETE CASCADE,\n    CONSTRAINT ck_reseller_prices_one_owner CHECK ((group_id IS NULL) <> (profile_id IS NULL)),\n    CONSTRAINT ck_reseller_prices_positive CHECK (price > 0)\n);\n\nCREATE UNIQUE INDEX uq_reseller_prices_plan_group ON reseller_prices (plan_id, group_id) WHERE group_id IS NOT NULL;\n\nCREATE UNIQUE INDEX uq_reseller_prices_plan_profile ON reseller_prices (plan_id, profile_id) WHERE profile_id IS NOT NULL;\n\nCREATE INDEX ix_reseller_prices_shop_id ON reseller_prices (shop_id);"
+  },
+  {
+    "id": "0016",
+    "parents": [
+      "0015"
+    ],
+    "sql": "CREATE TABLE account_plans (\n    id BIGSERIAL NOT NULL,\n    shop_id BIGINT NOT NULL,\n    panel_id BIGINT NOT NULL,\n    title VARCHAR(96) NOT NULL,\n    description TEXT,\n    role_id INTEGER NOT NULL,\n    data_gb INTEGER NOT NULL,\n    max_users INTEGER,\n    days INTEGER NOT NULL,\n    price BIGINT NOT NULL,\n    gb_price BIGINT NOT NULL,\n    user_price BIGINT NOT NULL,\n    sort INTEGER NOT NULL,\n    is_active BOOLEAN NOT NULL,\n    updated_at TIMESTAMP WITH TIME ZONE NOT NULL,\n    created_at TIMESTAMP WITH TIME ZONE NOT NULL,\n    CONSTRAINT pk_account_plans PRIMARY KEY (id),\n    CONSTRAINT fk_account_plans_panel_id_panels FOREIGN KEY(panel_id) REFERENCES panels (id) ON DELETE CASCADE,\n    CONSTRAINT fk_account_plans_shop_id_shops FOREIGN KEY(shop_id) REFERENCES shops (id) ON DELETE CASCADE\n);\n\nCREATE INDEX ix_account_plans_shop_id ON account_plans (shop_id);\n\nCREATE TABLE panel_accounts (\n    id BIGSERIAL NOT NULL,\n    shop_id BIGINT NOT NULL,\n    customer_id BIGINT NOT NULL,\n    panel_id BIGINT NOT NULL,\n    plan_id BIGINT,\n    username VARCHAR(64) NOT NULL,\n    password_enc TEXT NOT NULL,\n    data_limit BIGINT NOT NULL,\n    max_users INTEGER,\n    expire_at TIMESTAMP WITH TIME ZONE,\n    status VARCHAR(16) NOT NULL,\n    used_bytes BIGINT NOT NULL,\n    users_count INTEGER NOT NULL,\n    panel_status VARCHAR(16),\n    alerts_sent JSON NOT NULL,\n    synced_at TIMESTAMP WITH TIME ZONE,\n    updated_at TIMESTAMP WITH TIME ZONE NOT NULL,\n    created_at TIMESTAMP WITH TIME ZONE NOT NULL,\n    CONSTRAINT pk_panel_accounts PRIMARY KEY (id),\n    CONSTRAINT fk_panel_accounts_customer_id_customers FOREIGN KEY(customer_id) REFERENCES customers (id) ON DELETE CASCADE,\n    CONSTRAINT fk_panel_accounts_panel_id_panels FOREIGN KEY(panel_id) REFERENCES panels (id) ON DELETE CASCADE,\n    CONSTRAINT fk_panel_accounts_plan_id_account_plans FOREIGN KEY(plan_id) REFERENCES account_plans (id) ON DELETE SET NULL,\n    CONSTRAINT fk_panel_accounts_shop_id_shops FOREIGN KEY(shop_id) REFERENCES shops (id) ON DELETE CASCADE,\n    CONSTRAINT uq_panel_accounts_panel_id_username UNIQUE (panel_id, username)\n);\n\nCREATE INDEX ix_panel_accounts_customer_id ON panel_accounts (customer_id);\n\nCREATE INDEX ix_panel_accounts_shop_id ON panel_accounts (shop_id);"
+  },
+  {
+    "id": "0017",
+    "parents": [
+      "0016"
+    ],
+    "sql": "CREATE TABLE verified_cards (\n    id BIGSERIAL NOT NULL,\n    shop_id BIGINT NOT NULL,\n    customer_id BIGINT NOT NULL,\n    last4 VARCHAR(4) NOT NULL,\n    masked VARCHAR(32) NOT NULL,\n    digest VARCHAR(64) NOT NULL,\n    photo_file_id VARCHAR(255),\n    status VARCHAR(12) NOT NULL,\n    reviewed_by_staff_id BIGINT,\n    reviewed_at TIMESTAMP WITH TIME ZONE,\n    created_at TIMESTAMP WITH TIME ZONE NOT NULL,\n    CONSTRAINT pk_verified_cards PRIMARY KEY (id),\n    CONSTRAINT fk_verified_cards_customer_id_customers FOREIGN KEY(customer_id) REFERENCES customers (id) ON DELETE CASCADE,\n    CONSTRAINT fk_verified_cards_reviewed_by_staff_id_staff FOREIGN KEY(reviewed_by_staff_id) REFERENCES staff (id) ON DELETE SET NULL,\n    CONSTRAINT fk_verified_cards_shop_id_shops FOREIGN KEY(shop_id) REFERENCES shops (id) ON DELETE CASCADE\n);\n\nCREATE INDEX ix_verified_cards_customer ON verified_cards (customer_id, status);\n\nCREATE INDEX ix_verified_cards_digest ON verified_cards (digest);\n\nCREATE TABLE broadcast_pins (\n    id BIGSERIAL NOT NULL,\n    shop_id BIGINT NOT NULL,\n    broadcast_id BIGINT,\n    chat_id BIGINT NOT NULL,\n    message_id BIGINT NOT NULL,\n    unpin_at TIMESTAMP WITH TIME ZONE,\n    created_at TIMESTAMP WITH TIME ZONE NOT NULL,\n    CONSTRAINT pk_broadcast_pins PRIMARY KEY (id),\n    CONSTRAINT fk_broadcast_pins_broadcast_id_broadcasts FOREIGN KEY(broadcast_id) REFERENCES broadcasts (id) ON DELETE SET NULL,\n    CONSTRAINT fk_broadcast_pins_shop_id_shops FOREIGN KEY(shop_id) REFERENCES shops (id) ON DELETE CASCADE\n);\n\nCREATE INDEX ix_broadcast_pins_unpin ON broadcast_pins (shop_id, unpin_at);\n\nALTER TABLE customers ADD COLUMN card_trust VARCHAR(12) DEFAULT 'normal' NOT NULL;\n\nALTER TABLE customers ADD COLUMN alerts_muted BOOLEAN DEFAULT 'false' NOT NULL;\n\nALTER TABLE discount_codes ADD COLUMN customer_id BIGINT;\n\nALTER TABLE discount_codes ADD CONSTRAINT fk_discount_codes_customer_id_customers FOREIGN KEY(customer_id) REFERENCES customers (id) ON DELETE CASCADE;\n\nALTER TABLE plans ADD COLUMN renew_mode VARCHAR(16);\n\nALTER TABLE services ADD COLUMN staff_note VARCHAR(255);"
+  },
+  {
+    "id": "0018",
+    "parents": [
+      "0017"
+    ],
+    "sql": "ALTER TABLE customers ADD COLUMN hidden_panel_ids JSON DEFAULT '[]' NOT NULL;"
+  },
+  {
+    "id": "0019",
+    "parents": [
+      "0018"
+    ],
+    "sql": "ALTER TABLE services ADD COLUMN auto_renew JSON;"
+  },
+  {
+    "id": "0020",
+    "parents": [
+      "0019"
+    ],
+    "sql": "ALTER TABLE broadcasts ADD COLUMN blocked INTEGER DEFAULT '0' NOT NULL;\n\nALTER TABLE broadcasts ADD COLUMN deleted INTEGER DEFAULT '0' NOT NULL;\n\nALTER TABLE broadcasts ADD COLUMN scheduled_at TIMESTAMP WITH TIME ZONE;\n\nALTER TABLE broadcasts ADD COLUMN run INTEGER DEFAULT '0' NOT NULL;"
+  },
+  {
+    "id": "0021",
+    "parents": [
+      "0020"
+    ],
+    "sql": "CREATE TABLE ticket_departments (\n    id BIGSERIAL NOT NULL,\n    shop_id BIGINT NOT NULL,\n    title VARCHAR(64) NOT NULL,\n    sort INTEGER NOT NULL,\n    is_active BOOLEAN NOT NULL,\n    log_chat_id BIGINT,\n    log_thread_id BIGINT,\n    created_at TIMESTAMP WITH TIME ZONE NOT NULL,\n    CONSTRAINT pk_ticket_departments PRIMARY KEY (id),\n    CONSTRAINT fk_ticket_departments_shop_id_shops FOREIGN KEY(shop_id) REFERENCES shops (id) ON DELETE CASCADE\n);\n\nCREATE INDEX ix_ticket_departments_shop_id ON ticket_departments (shop_id);\n\nCREATE TABLE canned_replies (\n    id BIGSERIAL NOT NULL,\n    shop_id BIGINT NOT NULL,\n    department_id BIGINT,\n    title VARCHAR(64) NOT NULL,\n    text TEXT NOT NULL,\n    sort INTEGER NOT NULL,\n    created_at TIMESTAMP WITH TIME ZONE NOT NULL,\n    CONSTRAINT pk_canned_replies PRIMARY KEY (id),\n    CONSTRAINT fk_canned_replies_department_id_ticket_departments FOREIGN KEY(department_id) REFERENCES ticket_departments (id) ON DELETE SET NULL,\n    CONSTRAINT fk_canned_replies_shop_id_shops FOREIGN KEY(shop_id) REFERENCES shops (id) ON DELETE CASCADE\n);\n\nCREATE INDEX ix_canned_replies_shop_id ON canned_replies (shop_id);\n\nALTER TABLE tickets ADD COLUMN department_id BIGINT;\n\nALTER TABLE tickets ADD CONSTRAINT fk_tickets_department_id_ticket_departments FOREIGN KEY(department_id) REFERENCES ticket_departments (id) ON DELETE SET NULL;\n\nALTER TABLE tickets ADD COLUMN priority VARCHAR(8) DEFAULT 'normal' NOT NULL;\n\nALTER TABLE tickets ADD COLUMN last_customer_at TIMESTAMP WITH TIME ZONE;\n\nALTER TABLE tickets ADD COLUMN last_staff_at TIMESTAMP WITH TIME ZONE;\n\nALTER TABLE ticket_messages ADD COLUMN is_internal BOOLEAN DEFAULT 'false' NOT NULL;\n\nUPDATE tickets SET last_customer_at = (SELECT MAX(m.created_at) FROM ticket_messages m WHERE m.ticket_id = tickets.id AND m.author_type <> 'staff');\n\nUPDATE tickets SET last_staff_at = (SELECT MAX(m.created_at) FROM ticket_messages m WHERE m.ticket_id = tickets.id AND m.author_type = 'staff');"
+  },
+  {
+    "id": "0022",
+    "parents": [
+      "0021"
+    ],
+    "sql": "ALTER TABLE customers ADD COLUMN marketing_opt_out BOOLEAN DEFAULT 'false' NOT NULL;\n\nALTER TABLE customers ADD COLUMN marketing_changed_at TIMESTAMP WITH TIME ZONE;\n\nALTER TABLE customers ADD COLUMN marketing_change_source VARCHAR(16);\n\nALTER TABLE broadcasts ADD COLUMN skipped INTEGER DEFAULT '0' NOT NULL;"
+  },
+  {
+    "id": "0023",
+    "parents": [
+      "0022"
+    ],
+    "sql": "CREATE TABLE service_usage (\n    service_id BIGINT NOT NULL,\n    bucket_at TIMESTAMP WITH TIME ZONE NOT NULL,\n    observed_at TIMESTAMP WITH TIME ZONE NOT NULL,\n    used_bytes BIGINT NOT NULL,\n    period_key VARCHAR(64) NOT NULL,\n    break_before BOOLEAN DEFAULT 'false' NOT NULL,\n    source VARCHAR(16) NOT NULL,\n    CONSTRAINT pk_service_usage PRIMARY KEY (service_id, bucket_at),\n    CONSTRAINT fk_service_usage_service_id_services FOREIGN KEY(service_id) REFERENCES services (id) ON DELETE CASCADE\n);\n\nCREATE INDEX ix_service_usage_bucket ON service_usage (bucket_at);"
+  },
+  {
+    "id": "0024",
+    "parents": [
+      "0023"
+    ],
+    "sql": "ALTER TABLE tickets ADD COLUMN is_complaint BOOLEAN DEFAULT 'false' NOT NULL;"
+  },
+  {
+    "id": "0025",
+    "parents": [
+      "0024"
+    ],
+    "sql": "CREATE TABLE trust_channels (\n    id BIGSERIAL NOT NULL,\n    shop_id BIGINT NOT NULL,\n    chat_id BIGINT NOT NULL,\n    title VARCHAR(96) DEFAULT '' NOT NULL,\n    url VARCHAR(255) DEFAULT '' NOT NULL,\n    kinds JSON DEFAULT '[]' NOT NULL,\n    is_active BOOLEAN DEFAULT 'true' NOT NULL,\n    sort INTEGER DEFAULT '0' NOT NULL,\n    created_at TIMESTAMP WITH TIME ZONE NOT NULL,\n    CONSTRAINT pk_trust_channels PRIMARY KEY (id),\n    CONSTRAINT fk_trust_channels_shop_id_shops FOREIGN KEY(shop_id) REFERENCES shops (id) ON DELETE CASCADE,\n    CONSTRAINT uq_trust_channels_shop_id_chat_id UNIQUE (shop_id, chat_id)\n);\n\nCREATE INDEX ix_trust_channels_shop_id ON trust_channels (shop_id);\n\nALTER TABLE forced_channels ADD COLUMN is_active BOOLEAN DEFAULT 'true' NOT NULL;\n\nINSERT INTO trust_channels (shop_id, chat_id, title, url, kinds, is_active, sort, created_at) SELECT shop_id, (value #>> '{}')::bigint, '', '', '[\"purchase\", \"renew\"]'::json, true, 0, now() FROM shop_settings WHERE key = 'trust_channel_id' AND json_typeof(value) = 'number';"
+  },
+  {
+    "id": "0026_card_verification",
+    "parents": [
+      "0025"
+    ],
+    "sql": "ALTER TABLE verified_cards ADD COLUMN client_intent_key VARCHAR(64);\n\nALTER TABLE verified_cards ADD COLUMN request_fingerprint VARCHAR(64);\n\nALTER TABLE verified_cards ADD CONSTRAINT uq_verified_cards_intent UNIQUE (shop_id, customer_id, client_intent_key);"
+  },
+  {
+    "id": "0026",
+    "parents": [
+      "0025"
+    ],
+    "sql": "CREATE INDEX ix_services_owner_page ON services (shop_id, customer_id, id);"
+  },
+  {
+    "id": "0027_merge_service_cards",
+    "parents": [
+      "0026",
+      "0026_card_verification"
+    ],
+    "sql": ""
+  },
+  {
+    "id": "0027_guest_checkout",
+    "parents": [
+      "0026_card_verification"
+    ],
+    "sql": "CREATE TABLE guest_checkout_intents (\n    token_digest VARCHAR(64) NOT NULL,\n    shop_id BIGINT NOT NULL,\n    plan_id BIGINT NOT NULL,\n    method VARCHAR(32) NOT NULL,\n    customer_id BIGINT,\n    order_id BIGINT,\n    created_at TIMESTAMP WITH TIME ZONE NOT NULL,\n    CONSTRAINT pk_guest_checkout_intents PRIMARY KEY (token_digest),\n    CONSTRAINT fk_guest_checkout_intents_shop_id_shops FOREIGN KEY(shop_id) REFERENCES shops (id) ON DELETE CASCADE,\n    CONSTRAINT fk_guest_checkout_intents_customer_id_customers FOREIGN KEY(customer_id) REFERENCES customers (id) ON DELETE SET NULL,\n    CONSTRAINT fk_guest_checkout_intents_order_id_orders FOREIGN KEY(order_id) REFERENCES orders (id) ON DELETE SET NULL\n);"
+  },
+  {
+    "id": "0028_merge_guest_checkout",
+    "parents": [
+      "0027_guest_checkout",
+      "0027_merge_service_cards"
+    ],
+    "sql": ""
+  },
+  {
+    "id": "0026_announcements",
+    "parents": [
+      "0025"
+    ],
+    "sql": "CREATE TABLE announcements (\n    id BIGSERIAL NOT NULL,\n    shop_id BIGINT NOT NULL,\n    created_by_staff_id BIGINT,\n    request_key VARCHAR(36) NOT NULL,\n    fingerprint VARCHAR(64) NOT NULL,\n    title VARCHAR(128) NOT NULL,\n    text TEXT NOT NULL,\n    kind VARCHAR(16) NOT NULL,\n    starts_at TIMESTAMP WITH TIME ZONE NOT NULL,\n    expires_at TIMESTAMP WITH TIME ZONE,\n    revoked_at TIMESTAMP WITH TIME ZONE,\n    created_at TIMESTAMP WITH TIME ZONE NOT NULL,\n    CONSTRAINT pk_announcements PRIMARY KEY (id),\n    CONSTRAINT fk_announcements_shop_id_shops FOREIGN KEY(shop_id) REFERENCES shops (id) ON DELETE CASCADE,\n    CONSTRAINT fk_announcements_created_by_staff_id_staff FOREIGN KEY(created_by_staff_id) REFERENCES staff (id) ON DELETE SET NULL,\n    CONSTRAINT uq_announcements_shop_id_request_key UNIQUE (shop_id, request_key),\n    CONSTRAINT ck_announcements_announcement_kind CHECK (kind IN ('operational', 'marketing')),\n    CONSTRAINT ck_announcements_announcement_window CHECK (expires_at IS NULL OR expires_at > starts_at)\n);\n\nCREATE INDEX ix_announcements_shop_id_desc ON announcements (shop_id, id);\n\nCREATE TABLE announcement_reads (\n    announcement_id BIGINT NOT NULL,\n    customer_id BIGINT NOT NULL,\n    seen_at TIMESTAMP WITH TIME ZONE NOT NULL,\n    read_at TIMESTAMP WITH TIME ZONE,\n    CONSTRAINT pk_announcement_reads PRIMARY KEY (announcement_id, customer_id),\n    CONSTRAINT fk_announcement_reads_announcement_id_announcements FOREIGN KEY(announcement_id) REFERENCES announcements (id) ON DELETE CASCADE,\n    CONSTRAINT fk_announcement_reads_customer_id_customers FOREIGN KEY(customer_id) REFERENCES customers (id) ON DELETE CASCADE\n);\n\nCREATE INDEX ix_announcement_reads_customer_id ON announcement_reads (customer_id);"
+  },
+  {
+    "id": "0028_merge_announcements",
+    "parents": [
+      "0026_announcements",
+      "0027_merge_service_cards"
+    ],
+    "sql": ""
+  },
+  {
+    "id": "0026_ticket_media",
+    "parents": [
+      "0025"
+    ],
+    "sql": "ALTER TABLE tickets ADD COLUMN service_id BIGINT;\n\nALTER TABLE tickets ADD CONSTRAINT fk_tickets_service_id_services FOREIGN KEY(service_id) REFERENCES services (id) ON DELETE SET NULL;\n\nALTER TABLE tickets ADD COLUMN service_context JSON;\n\nALTER TABLE tickets ADD COLUMN request_key VARCHAR(64);\n\nALTER TABLE tickets ADD COLUMN request_hash VARCHAR(64);\n\nALTER TABLE ticket_messages ADD COLUMN request_key VARCHAR(64);\n\nALTER TABLE ticket_messages ADD COLUMN request_hash VARCHAR(64);\n\nALTER TABLE tickets ADD CONSTRAINT uq_ticket_customer_request UNIQUE (customer_id, request_key);\n\nALTER TABLE ticket_messages ADD CONSTRAINT uq_ticket_message_request UNIQUE (ticket_id, author_type, author_id, request_key);\n\nALTER TABLE ticket_messages ADD COLUMN attachment_data BYTEA;\n\nALTER TABLE ticket_messages ADD COLUMN attachment_size INTEGER;\n\nALTER TABLE ticket_messages ADD COLUMN attachment_mime VARCHAR(32);\n\nALTER TABLE ticket_messages ADD COLUMN attachment_name VARCHAR(64);\n\nALTER TABLE ticket_messages ADD COLUMN attachment_expired BOOLEAN DEFAULT 'false' NOT NULL;"
+  },
+  {
+    "id": "0028_merge_ticket_media",
+    "parents": [
+      "0026_ticket_media",
+      "0027_merge_service_cards"
+    ],
+    "sql": ""
+  },
+  {
+    "id": "0029_merge_ann_ticket",
+    "parents": [
+      "0028_merge_announcements",
+      "0028_merge_ticket_media"
+    ],
+    "sql": ""
+  },
+  {
+    "id": "0029_merge_ann_guest",
+    "parents": [
+      "0028_merge_announcements",
+      "0028_merge_guest_checkout"
+    ],
+    "sql": ""
+  },
+  {
+    "id": "0030_merge_guest_ticket",
+    "parents": [
+      "0029_merge_ann_guest",
+      "0029_merge_ann_ticket"
+    ],
+    "sql": ""
+  },
+  {
+    "id": "0031_manual_national",
+    "parents": [
+      "0030_merge_guest_ticket"
+    ],
+    "sql": "ALTER TABLE panels ADD COLUMN national_mode BOOLEAN DEFAULT false NOT NULL;\n\nALTER TABLE plans ADD COLUMN national_stock_plan_id INTEGER;\n\nALTER TABLE plans ADD CONSTRAINT fk_plans_national_stock FOREIGN KEY(national_stock_plan_id) REFERENCES plans (id) ON DELETE SET NULL;\n\nCREATE INDEX ix_plans_national_stock_plan_id ON plans (national_stock_plan_id);\n\nALTER TABLE stock_items ADD COLUMN name VARCHAR(96);\n\nALTER TABLE stock_items ADD COLUMN content_bytes INTEGER DEFAULT '0' NOT NULL;\n\nALTER TABLE stock_items ADD COLUMN part_count INTEGER DEFAULT '1' NOT NULL;"
+  },
+  {
+    "id": "0032_panel_username_claims",
+    "parents": [
+      "0031_manual_national"
+    ],
+    "sql": "CREATE TABLE panel_username_claims (\n    id BIGSERIAL NOT NULL,\n    panel_id BIGINT NOT NULL,\n    username VARCHAR(64) NOT NULL,\n    order_id BIGINT,\n    created_at TIMESTAMP WITH TIME ZONE NOT NULL,\n    CONSTRAINT pk_panel_username_claims PRIMARY KEY (id),\n    CONSTRAINT fk_panel_username_claims_panel_id_panels FOREIGN KEY(panel_id) REFERENCES panels (id) ON DELETE CASCADE,\n    CONSTRAINT fk_panel_username_claims_order_id_orders FOREIGN KEY(order_id) REFERENCES orders (id) ON DELETE SET NULL,\n    CONSTRAINT uq_panel_username_claims_panel_id_username UNIQUE (panel_id, username)\n);\n\nCREATE INDEX ix_panel_username_claims_order_id ON panel_username_claims (order_id);"
+  },
+  {
+    "id": "0033_service_limited_at",
+    "parents": [
+      "0032_panel_username_claims"
+    ],
+    "sql": "ALTER TABLE services ADD COLUMN limited_at TIMESTAMP WITH TIME ZONE;\n\nUPDATE services SET limited_at = now() WHERE status = 'limited';"
+  },
+  {
+    "id": "0034_service_sub_client",
+    "parents": [
+      "0033_service_limited_at"
+    ],
+    "sql": "ALTER TABLE services ADD COLUMN sub_client VARCHAR(48);\n\nALTER TABLE services ADD COLUMN sub_fetched_at TIMESTAMP WITH TIME ZONE;"
+  },
+  {
+    "id": "0035_trial_grant_panel",
+    "parents": [
+      "0034_service_sub_client"
+    ],
+    "sql": "ALTER TABLE trial_grants ADD COLUMN panel_id BIGINT;\n\nALTER TABLE trial_grants ADD CONSTRAINT fk_trial_grants_panel_id_panels FOREIGN KEY(panel_id) REFERENCES panels (id) ON DELETE SET NULL;\n\nCREATE INDEX ix_trial_grants_panel_id ON trial_grants (panel_id);"
+  },
+  {
+    "id": "0036_ticket_reaction",
+    "parents": [
+      "0035_trial_grant_panel"
+    ],
+    "sql": "ALTER TABLE ticket_messages ADD COLUMN reaction VARCHAR(8);"
+  },
+  {
+    "id": "0037_referral_claims",
+    "parents": [
+      "0036_ticket_reaction"
+    ],
+    "sql": "ALTER TABLE customers ADD COLUMN referral_counted_at TIMESTAMP WITH TIME ZONE;\n\nCREATE TABLE referral_claims (\n    id BIGSERIAL NOT NULL,\n    shop_id BIGINT NOT NULL,\n    customer_id BIGINT NOT NULL,\n    invites INTEGER NOT NULL,\n    order_id BIGINT,\n    created_at TIMESTAMP WITH TIME ZONE NOT NULL,\n    CONSTRAINT pk_referral_claims PRIMARY KEY (id),\n    CONSTRAINT fk_referral_claims_shop_id_shops FOREIGN KEY(shop_id) REFERENCES shops (id) ON DELETE CASCADE,\n    CONSTRAINT fk_referral_claims_customer_id_customers FOREIGN KEY(customer_id) REFERENCES customers (id) ON DELETE CASCADE,\n    CONSTRAINT fk_referral_claims_order_id_orders FOREIGN KEY(order_id) REFERENCES orders (id) ON DELETE SET NULL,\n    CONSTRAINT uq_referral_claims_order_id UNIQUE (order_id)\n);\n\nCREATE INDEX ix_referral_claims_customer_id ON referral_claims (customer_id);"
+  },
+  {
+    "id": "0038_account_day_price",
+    "parents": [
+      "0037_referral_claims"
+    ],
+    "sql": "ALTER TABLE account_plans ADD COLUMN day_price BIGINT DEFAULT '0' NOT NULL;\n\nALTER TABLE account_plans ALTER COLUMN day_price DROP DEFAULT;"
+  },
+  {
+    "id": "0039_account_renewal_options",
+    "parents": [
+      "0038_account_day_price"
+    ],
+    "sql": "ALTER TABLE account_plans ADD COLUMN gb_min INTEGER;\n\nALTER TABLE account_plans ADD COLUMN gb_max INTEGER;\n\nALTER TABLE account_plans ADD COLUMN days_min INTEGER;\n\nALTER TABLE account_plans ADD COLUMN days_max INTEGER;\n\nALTER TABLE account_plans ADD COLUMN renew_packages_enabled BOOLEAN DEFAULT false NOT NULL;\n\nALTER TABLE account_plans ADD COLUMN renew_packages JSON DEFAULT '[]' NOT NULL;\n\nALTER TABLE account_plans ADD COLUMN renew_custom_enabled BOOLEAN DEFAULT false NOT NULL;\n\nALTER TABLE account_plans ADD COLUMN renew_mode VARCHAR(16);\n\nALTER TABLE account_plans ADD COLUMN renewable BOOLEAN DEFAULT true NOT NULL;\n\nALTER TABLE account_plans ADD COLUMN audience VARCHAR(24) DEFAULT 'all' NOT NULL;\n\nALTER TABLE account_plans ADD COLUMN discounts_allowed BOOLEAN DEFAULT false NOT NULL;\n\nALTER TABLE account_plans ADD COLUMN reseller_discount BOOLEAN DEFAULT false NOT NULL;\n\nALTER TABLE panel_accounts ADD COLUMN note TEXT;\n\nALTER TABLE panel_accounts ADD COLUMN auto_renew JSON;\n\nALTER TABLE account_plans ALTER COLUMN renew_packages_enabled DROP DEFAULT;\n\nALTER TABLE account_plans ALTER COLUMN renew_packages DROP DEFAULT;\n\nALTER TABLE account_plans ALTER COLUMN renew_custom_enabled DROP DEFAULT;\n\nALTER TABLE account_plans ALTER COLUMN renewable DROP DEFAULT;\n\nALTER TABLE account_plans ALTER COLUMN audience DROP DEFAULT;\n\nALTER TABLE account_plans ALTER COLUMN discounts_allowed DROP DEFAULT;\n\nALTER TABLE account_plans ALTER COLUMN reseller_discount DROP DEFAULT;"
+  },
+  {
+    "id": "0040_guest_account_intents",
+    "parents": [
+      "0039_account_renewal_options"
+    ],
+    "sql": "ALTER TABLE guest_checkout_intents ADD COLUMN kind VARCHAR(16) DEFAULT 'service' NOT NULL;"
+  },
+  {
+    "id": "0041_own_panel_shops",
+    "parents": [
+      "0040_guest_account_intents"
+    ],
+    "sql": "ALTER TABLE shops ADD COLUMN own_account_id INTEGER;\n\nALTER TABLE shops ADD CONSTRAINT fk_shops_own_account_id_panel_accounts FOREIGN KEY(own_account_id) REFERENCES panel_accounts (id) ON DELETE SET NULL;\n\nALTER TABLE shops ADD CONSTRAINT uq_shops_own_account_id UNIQUE (own_account_id);"
+  },
+  {
+    "id": "0042_account_plan_categories",
+    "parents": [
+      "0041_own_panel_shops"
+    ],
+    "sql": "ALTER TABLE account_plans ADD COLUMN category_id INTEGER;\n\nALTER TABLE account_plans ADD CONSTRAINT fk_account_plans_category_id_categories FOREIGN KEY(category_id) REFERENCES categories (id) ON DELETE SET NULL;"
+  },
+  {
+    "id": "0043_lottery_prizes",
+    "parents": [
+      "0042_account_plan_categories"
+    ],
+    "sql": "ALTER TABLE lotteries ADD COLUMN prizes JSON DEFAULT '[]' NOT NULL;\n\nALTER TABLE lotteries ADD COLUMN pick VARCHAR(16) DEFAULT 'random' NOT NULL;\n\nALTER TABLE lotteries ADD COLUMN points_per INTEGER DEFAULT '0' NOT NULL;\n\nALTER TABLE lotteries ADD COLUMN board VARCHAR(16) DEFAULT 'none' NOT NULL;"
+  },
+  {
+    "id": "0044_service_claims",
+    "parents": [
+      "0043_lottery_prizes"
+    ],
+    "sql": "ALTER TABLE customers ADD COLUMN reseller_terms_version INTEGER;\n\nCREATE TABLE service_claims (\n    id BIGSERIAL NOT NULL,\n    shop_id BIGINT NOT NULL,\n    customer_id BIGINT NOT NULL,\n    panel_id BIGINT NOT NULL,\n    panel_username VARCHAR(128) NOT NULL,\n    status VARCHAR(16) NOT NULL,\n    service_id BIGINT,\n    decided_at TIMESTAMP WITH TIME ZONE,\n    decided_by VARCHAR(128),\n    created_at TIMESTAMP WITH TIME ZONE NOT NULL,\n    CONSTRAINT pk_service_claims PRIMARY KEY (id),\n    CONSTRAINT fk_service_claims_shop_id_shops FOREIGN KEY(shop_id) REFERENCES shops (id) ON DELETE CASCADE,\n    CONSTRAINT fk_service_claims_customer_id_customers FOREIGN KEY(customer_id) REFERENCES customers (id) ON DELETE CASCADE,\n    CONSTRAINT fk_service_claims_panel_id_panels FOREIGN KEY(panel_id) REFERENCES panels (id) ON DELETE CASCADE,\n    CONSTRAINT fk_service_claims_service_id_services FOREIGN KEY(service_id) REFERENCES services (id) ON DELETE SET NULL,\n    CONSTRAINT uq_service_claims_customer_id_panel_id_panel_username UNIQUE (customer_id, panel_id, panel_username)\n);\n\nCREATE INDEX ix_service_claims_shop_status ON service_claims (shop_id, status);"
+  },
+  {
+    "id": "0045_test_customers",
+    "parents": [
+      "0044_service_claims"
+    ],
+    "sql": "ALTER TABLE customers ADD COLUMN is_test BOOLEAN DEFAULT 'false' NOT NULL;"
+  },
+  {
+    "id": "0046_shop_domains",
+    "parents": [
+      "0045_test_customers"
+    ],
+    "sql": "CREATE TABLE shop_domains (\n    id BIGSERIAL NOT NULL,\n    shop_id BIGINT NOT NULL,\n    host VARCHAR(253) NOT NULL,\n    for_links BOOLEAN DEFAULT 'false' NOT NULL,\n    status VARCHAR(16) DEFAULT 'pending' NOT NULL,\n    error VARCHAR(255),\n    checked_at TIMESTAMP WITH TIME ZONE,\n    cert_expires_at TIMESTAMP WITH TIME ZONE,\n    cert_issuer VARCHAR(128),\n    created_at TIMESTAMP WITH TIME ZONE NOT NULL,\n    CONSTRAINT pk_shop_domains PRIMARY KEY (id),\n    CONSTRAINT fk_shop_domains_shop_id_shops FOREIGN KEY(shop_id) REFERENCES shops (id) ON DELETE CASCADE,\n    CONSTRAINT uq_shop_domains_host UNIQUE (host)\n);\n\nCREATE INDEX ix_shop_domains_shop_id ON shop_domains (shop_id);"
+  },
+  {
+    "id": "0047_cleanup_warning",
+    "parents": [
+      "0046_shop_domains"
+    ],
+    "sql": "ALTER TABLE services ADD COLUMN cleanup_warned_at TIMESTAMP WITH TIME ZONE;\n\nALTER TABLE services ADD COLUMN keep_until TIMESTAMP WITH TIME ZONE;\n\nALTER TABLE services ADD COLUMN cleanup_exempt BOOLEAN DEFAULT 'false' NOT NULL;"
+  },
+  {
+    "id": "0048_subcategories",
+    "parents": [
+      "0047_cleanup_warning"
+    ],
+    "sql": "ALTER TABLE categories ADD COLUMN parent_id BIGINT;\n\nALTER TABLE categories ADD CONSTRAINT fk_categories_parent_id_categories FOREIGN KEY(parent_id) REFERENCES categories (id) ON DELETE SET NULL;"
+  },
+  {
+    "id": "0049_cancellation_requests",
+    "parents": [
+      "0048_subcategories"
+    ],
+    "sql": "CREATE TABLE cancellation_requests (\n    id BIGSERIAL NOT NULL,\n    shop_id BIGINT NOT NULL,\n    customer_id BIGINT NOT NULL,\n    service_id BIGINT NOT NULL,\n    status VARCHAR(16) NOT NULL,\n    reason VARCHAR(500),\n    quoted_refund BIGINT NOT NULL,\n    refund_amount BIGINT,\n    staff_note VARCHAR(255),\n    decided_at TIMESTAMP WITH TIME ZONE,\n    decided_by VARCHAR(128),\n    created_at TIMESTAMP WITH TIME ZONE NOT NULL,\n    updated_at TIMESTAMP WITH TIME ZONE NOT NULL,\n    CONSTRAINT pk_cancellation_requests PRIMARY KEY (id),\n    CONSTRAINT fk_cancellation_requests_shop_id_shops FOREIGN KEY(shop_id) REFERENCES shops (id) ON DELETE CASCADE,\n    CONSTRAINT fk_cancellation_requests_customer_id_customers FOREIGN KEY(customer_id) REFERENCES customers (id) ON DELETE CASCADE,\n    CONSTRAINT fk_cancellation_requests_service_id_services FOREIGN KEY(service_id) REFERENCES services (id) ON DELETE CASCADE\n);\n\nCREATE INDEX ix_cancellation_requests_shop_status ON cancellation_requests (shop_id, status);\n\nCREATE UNIQUE INDEX uq_cancellation_requests_pending_service ON cancellation_requests (service_id) WHERE status = 'pending';"
+  },
+  {
+    "id": "0050_discount_account_plans",
+    "parents": [
+      "0049_cancellation_requests"
+    ],
+    "sql": "ALTER TABLE discount_codes ADD COLUMN account_plan_ids JSON DEFAULT '[]' NOT NULL;"
+  },
+  {
+    "id": "0051_trial_per_panel",
+    "parents": [
+      "0050_discount_account_plans"
+    ],
+    "sql": "ALTER TABLE trial_grants DROP CONSTRAINT uq_trial_grants_shop_id_customer_id_generation;\n\nALTER TABLE trial_grants ADD CONSTRAINT uq_trial_grants_shop_customer_generation_panel UNIQUE (shop_id, customer_id, generation, panel_id);"
+  },
+  {
+    "id": "0052_foxima_full_parity",
+    "parents": [
+      "0051_trial_per_panel"
+    ],
+    "sql": "CREATE TABLE config_file_rules (\n    id BIGSERIAL NOT NULL,\n    shop_id BIGINT NOT NULL,\n    panel_id BIGINT,\n    target_key VARCHAR(160) DEFAULT '*' NOT NULL,\n    filename_template VARCHAR(160) DEFAULT '{username}' NOT NULL,\n    extension VARCHAR(16) DEFAULT 'txt' NOT NULL,\n    caption_template TEXT DEFAULT '' NOT NULL,\n    is_active BOOLEAN DEFAULT true NOT NULL,\n    created_at TIMESTAMP WITH TIME ZONE NOT NULL,\n    updated_at TIMESTAMP WITH TIME ZONE NOT NULL,\n    CONSTRAINT pk_config_file_rules PRIMARY KEY (id),\n    CONSTRAINT fk_config_file_rules_shop_id_shops FOREIGN KEY(shop_id) REFERENCES shops (id) ON DELETE CASCADE,\n    CONSTRAINT fk_config_file_rules_panel_id_panels FOREIGN KEY(panel_id) REFERENCES panels (id) ON DELETE CASCADE\n);\n\nCREATE INDEX ix_config_file_rules_shop_panel ON config_file_rules (shop_id, panel_id);\n\nCREATE TABLE national_shelves (\n    id BIGSERIAL NOT NULL,\n    shop_id BIGINT NOT NULL,\n    name VARCHAR(120) NOT NULL,\n    source_panel_id BIGINT,\n    description VARCHAR(300) DEFAULT '' NOT NULL,\n    is_active BOOLEAN DEFAULT true NOT NULL,\n    created_at TIMESTAMP WITH TIME ZONE NOT NULL,\n    updated_at TIMESTAMP WITH TIME ZONE NOT NULL,\n    CONSTRAINT pk_national_shelves PRIMARY KEY (id),\n    CONSTRAINT uq_national_shelves_shop_name UNIQUE (shop_id, name),\n    CONSTRAINT fk_national_shelves_shop_id_shops FOREIGN KEY(shop_id) REFERENCES shops (id) ON DELETE CASCADE,\n    CONSTRAINT fk_national_shelves_source_panel_id_panels FOREIGN KEY(source_panel_id) REFERENCES panels (id) ON DELETE SET NULL\n);\n\nCREATE TABLE national_shelf_maps (\n    id BIGSERIAL NOT NULL,\n    shop_id BIGINT NOT NULL,\n    shelf_id BIGINT NOT NULL,\n    source_panel_id BIGINT,\n    category_id BIGINT,\n    category_name VARCHAR(120) DEFAULT '' NOT NULL,\n    created_at TIMESTAMP WITH TIME ZONE NOT NULL,\n    CONSTRAINT pk_national_shelf_maps PRIMARY KEY (id),\n    CONSTRAINT fk_national_shelf_maps_shop_id_shops FOREIGN KEY(shop_id) REFERENCES shops (id) ON DELETE CASCADE,\n    CONSTRAINT fk_national_shelf_maps_shelf_id_national_shelves FOREIGN KEY(shelf_id) REFERENCES national_shelves (id) ON DELETE CASCADE,\n    CONSTRAINT fk_national_shelf_maps_source_panel_id_panels FOREIGN KEY(source_panel_id) REFERENCES panels (id) ON DELETE SET NULL,\n    CONSTRAINT fk_national_shelf_maps_category_id_categories FOREIGN KEY(category_id) REFERENCES categories (id) ON DELETE SET NULL\n);\n\nCREATE INDEX ix_national_shelf_maps_shop_source ON national_shelf_maps (shop_id, source_panel_id, category_id);\n\nCREATE TABLE national_shelf_items (\n    id BIGSERIAL NOT NULL,\n    shop_id BIGINT NOT NULL,\n    shelf_id BIGINT NOT NULL,\n    payload TEXT NOT NULL,\n    label VARCHAR(160) DEFAULT '' NOT NULL,\n    status VARCHAR(24) DEFAULT 'available' NOT NULL,\n    assigned_customer_id BIGINT,\n    delivered_at TIMESTAMP WITH TIME ZONE,\n    created_at TIMESTAMP WITH TIME ZONE NOT NULL,\n    updated_at TIMESTAMP WITH TIME ZONE NOT NULL,\n    CONSTRAINT pk_national_shelf_items PRIMARY KEY (id),\n    CONSTRAINT fk_national_shelf_items_shop_id_shops FOREIGN KEY(shop_id) REFERENCES shops (id) ON DELETE CASCADE,\n    CONSTRAINT fk_national_shelf_items_shelf_id_national_shelves FOREIGN KEY(shelf_id) REFERENCES national_shelves (id) ON DELETE CASCADE,\n    CONSTRAINT fk_national_shelf_items_assigned_customer_id_customers FOREIGN KEY(assigned_customer_id) REFERENCES customers (id) ON DELETE SET NULL\n);\n\nCREATE INDEX ix_national_shelf_items_shelf_status ON national_shelf_items (shelf_id, status);\n\nCREATE TABLE service_customer_notes (\n    id BIGSERIAL NOT NULL,\n    shop_id BIGINT NOT NULL,\n    service_id BIGINT NOT NULL,\n    customer_id BIGINT NOT NULL,\n    note VARCHAR(500) DEFAULT '' NOT NULL,\n    previous_note VARCHAR(500) DEFAULT '' NOT NULL,\n    created_at TIMESTAMP WITH TIME ZONE NOT NULL,\n    updated_at TIMESTAMP WITH TIME ZONE NOT NULL,\n    CONSTRAINT pk_service_customer_notes PRIMARY KEY (id),\n    CONSTRAINT uq_service_customer_notes_service UNIQUE (service_id),\n    CONSTRAINT fk_service_customer_notes_shop_id_shops FOREIGN KEY(shop_id) REFERENCES shops (id) ON DELETE CASCADE,\n    CONSTRAINT fk_service_customer_notes_service_id_services FOREIGN KEY(service_id) REFERENCES services (id) ON DELETE CASCADE,\n    CONSTRAINT fk_service_customer_notes_customer_id_customers FOREIGN KEY(customer_id) REFERENCES customers (id) ON DELETE CASCADE\n);\n\nCREATE TABLE service_disputes (\n    id BIGSERIAL NOT NULL,\n    shop_id BIGINT NOT NULL,\n    service_id BIGINT NOT NULL,\n    customer_id BIGINT NOT NULL,\n    category VARCHAR(48) DEFAULT 'connection' NOT NULL,\n    message TEXT NOT NULL,\n    status VARCHAR(24) DEFAULT 'open' NOT NULL,\n    staff_reply TEXT DEFAULT '' NOT NULL,\n    resolved_by_staff_id BIGINT,\n    resolved_at TIMESTAMP WITH TIME ZONE,\n    created_at TIMESTAMP WITH TIME ZONE NOT NULL,\n    updated_at TIMESTAMP WITH TIME ZONE NOT NULL,\n    CONSTRAINT pk_service_disputes PRIMARY KEY (id),\n    CONSTRAINT fk_service_disputes_shop_id_shops FOREIGN KEY(shop_id) REFERENCES shops (id) ON DELETE CASCADE,\n    CONSTRAINT fk_service_disputes_service_id_services FOREIGN KEY(service_id) REFERENCES services (id) ON DELETE CASCADE,\n    CONSTRAINT fk_service_disputes_customer_id_customers FOREIGN KEY(customer_id) REFERENCES customers (id) ON DELETE CASCADE,\n    CONSTRAINT fk_service_disputes_resolved_by_staff_id_staff FOREIGN KEY(resolved_by_staff_id) REFERENCES staff (id) ON DELETE SET NULL\n);\n\nCREATE INDEX ix_service_disputes_shop_status ON service_disputes (shop_id, status);\n\nCREATE TABLE test_account_user_overrides (\n    id BIGSERIAL NOT NULL,\n    shop_id BIGINT NOT NULL,\n    customer_id BIGINT NOT NULL,\n    panel_id BIGINT,\n    max_trials INTEGER DEFAULT '1' NOT NULL,\n    blocked BOOLEAN DEFAULT false NOT NULL,\n    note VARCHAR(240) DEFAULT '' NOT NULL,\n    created_at TIMESTAMP WITH TIME ZONE NOT NULL,\n    updated_at TIMESTAMP WITH TIME ZONE NOT NULL,\n    CONSTRAINT pk_test_account_user_overrides PRIMARY KEY (id),\n    CONSTRAINT uq_test_override_scope UNIQUE (shop_id, customer_id, panel_id),\n    CONSTRAINT fk_test_account_user_overrides_shop_id_shops FOREIGN KEY(shop_id) REFERENCES shops (id) ON DELETE CASCADE,\n    CONSTRAINT fk_test_account_user_overrides_customer_id_customers FOREIGN KEY(customer_id) REFERENCES customers (id) ON DELETE CASCADE,\n    CONSTRAINT fk_test_account_user_overrides_panel_id_panels FOREIGN KEY(panel_id) REFERENCES panels (id) ON DELETE CASCADE\n);\n\nCREATE TABLE section_media (\n    id BIGSERIAL NOT NULL,\n    shop_id BIGINT NOT NULL,\n    section_id VARCHAR(32) NOT NULL,\n    media_type VARCHAR(24) DEFAULT 'photo' NOT NULL,\n    file_id VARCHAR(255) DEFAULT '' NOT NULL,\n    caption TEXT DEFAULT '' NOT NULL,\n    is_active BOOLEAN DEFAULT true NOT NULL,\n    created_at TIMESTAMP WITH TIME ZONE NOT NULL,\n    updated_at TIMESTAMP WITH TIME ZONE NOT NULL,\n    CONSTRAINT pk_section_media PRIMARY KEY (id),\n    CONSTRAINT uq_section_media_shop_section UNIQUE (shop_id, section_id),\n    CONSTRAINT fk_section_media_shop_id_shops FOREIGN KEY(shop_id) REFERENCES shops (id) ON DELETE CASCADE\n);\n\nCREATE TABLE card_access_rules (\n    id BIGSERIAL NOT NULL,\n    shop_id BIGINT NOT NULL,\n    card_number VARCHAR(32) NOT NULL,\n    customer_id BIGINT NOT NULL,\n    rule_kind VARCHAR(24) NOT NULL,\n    note VARCHAR(240) DEFAULT '' NOT NULL,\n    created_at TIMESTAMP WITH TIME ZONE NOT NULL,\n    updated_at TIMESTAMP WITH TIME ZONE NOT NULL,\n    CONSTRAINT pk_card_access_rules PRIMARY KEY (id),\n    CONSTRAINT fk_card_access_rules_shop_id_shops FOREIGN KEY(shop_id) REFERENCES shops (id) ON DELETE CASCADE,\n    CONSTRAINT fk_card_access_rules_customer_id_customers FOREIGN KEY(customer_id) REFERENCES customers (id) ON DELETE CASCADE\n);\n\nCREATE INDEX ix_card_access_rules_shop_kind ON card_access_rules (shop_id, rule_kind);\n\nCREATE TABLE crypto_hash_claims (\n    id BIGSERIAL NOT NULL,\n    shop_id BIGINT NOT NULL,\n    payment_id BIGINT,\n    customer_id BIGINT NOT NULL,\n    network VARCHAR(24) NOT NULL,\n    chain VARCHAR(16) NOT NULL,\n    tx_hash VARCHAR(128) NOT NULL,\n    sender_address VARCHAR(128) DEFAULT '' NOT NULL,\n    receipt_file_id VARCHAR(255) DEFAULT '' NOT NULL,\n    expected_units BIGINT DEFAULT '0' NOT NULL,\n    received_units BIGINT DEFAULT '0' NOT NULL,\n    status VARCHAR(24) DEFAULT 'pending' NOT NULL,\n    detail VARCHAR(240) DEFAULT '' NOT NULL,\n    created_at TIMESTAMP WITH TIME ZONE NOT NULL,\n    updated_at TIMESTAMP WITH TIME ZONE NOT NULL,\n    CONSTRAINT pk_crypto_hash_claims PRIMARY KEY (id),\n    CONSTRAINT uq_crypto_hash_claims_chain_hash UNIQUE (chain, tx_hash),\n    CONSTRAINT fk_crypto_hash_claims_shop_id_shops FOREIGN KEY(shop_id) REFERENCES shops (id) ON DELETE CASCADE,\n    CONSTRAINT fk_crypto_hash_claims_payment_id_payments FOREIGN KEY(payment_id) REFERENCES payments (id) ON DELETE SET NULL,\n    CONSTRAINT fk_crypto_hash_claims_customer_id_customers FOREIGN KEY(customer_id) REFERENCES customers (id) ON DELETE CASCADE\n);\n\nCREATE INDEX ix_crypto_hash_claims_shop_status ON crypto_hash_claims (shop_id, status);\n\nCREATE TABLE tronado_dispute_events (\n    id BIGSERIAL NOT NULL,\n    shop_id BIGINT NOT NULL,\n    payment_id BIGINT,\n    dispute_id VARCHAR(96) NOT NULL,\n    event_id VARCHAR(128) NOT NULL,\n    status VARCHAR(32) DEFAULT 'open' NOT NULL,\n    payload JSON NOT NULL,\n    created_at TIMESTAMP WITH TIME ZONE NOT NULL,\n    CONSTRAINT pk_tronado_dispute_events PRIMARY KEY (id),\n    CONSTRAINT uq_tronado_dispute_event_id UNIQUE (event_id),\n    CONSTRAINT fk_tronado_dispute_events_shop_id_shops FOREIGN KEY(shop_id) REFERENCES shops (id) ON DELETE CASCADE,\n    CONSTRAINT fk_tronado_dispute_events_payment_id_payments FOREIGN KEY(payment_id) REFERENCES payments (id) ON DELETE SET NULL\n);\n\nCREATE INDEX ix_tronado_dispute_shop_dispute ON tronado_dispute_events (shop_id, dispute_id);\n\nCREATE TABLE temporary_bot_texts (\n    id BIGSERIAL NOT NULL,\n    shop_id BIGINT NOT NULL,\n    lang VARCHAR(8) DEFAULT 'fa' NOT NULL,\n    text_key VARCHAR(96) NOT NULL,\n    original_value TEXT DEFAULT '' NOT NULL,\n    temporary_value TEXT NOT NULL,\n    expires_at TIMESTAMP WITH TIME ZONE NOT NULL,\n    created_by_staff_id BIGINT,\n    created_at TIMESTAMP WITH TIME ZONE NOT NULL,\n    updated_at TIMESTAMP WITH TIME ZONE NOT NULL,\n    CONSTRAINT pk_temporary_bot_texts PRIMARY KEY (id),\n    CONSTRAINT uq_temp_bot_texts_key UNIQUE (shop_id, lang, text_key),\n    CONSTRAINT fk_temporary_bot_texts_shop_id_shops FOREIGN KEY(shop_id) REFERENCES shops (id) ON DELETE CASCADE,\n    CONSTRAINT fk_temporary_bot_texts_created_by_staff_id_staff FOREIGN KEY(created_by_staff_id) REFERENCES staff (id) ON DELETE SET NULL\n);\n\nCREATE INDEX ix_temporary_bot_texts_expires_at ON temporary_bot_texts (expires_at);\n\nCREATE TABLE ui_decor_messages (\n    id BIGSERIAL NOT NULL,\n    shop_id BIGINT NOT NULL,\n    telegram_id BIGINT NOT NULL,\n    message_id BIGINT NOT NULL,\n    kind VARCHAR(32) DEFAULT 'banner' NOT NULL,\n    created_at TIMESTAMP WITH TIME ZONE NOT NULL,\n    CONSTRAINT pk_ui_decor_messages PRIMARY KEY (id),\n    CONSTRAINT fk_ui_decor_messages_shop_id_shops FOREIGN KEY(shop_id) REFERENCES shops (id) ON DELETE CASCADE\n);\n\nCREATE INDEX ix_ui_decor_shop_tg ON ui_decor_messages (shop_id, telegram_id);\n\nCREATE TABLE client_telemetry_events (\n    id BIGSERIAL NOT NULL,\n    shop_id BIGINT NOT NULL,\n    customer_id BIGINT,\n    kind VARCHAR(24) DEFAULT 'ui_action' NOT NULL,\n    action VARCHAR(96) DEFAULT '' NOT NULL,\n    screen VARCHAR(64) DEFAULT '' NOT NULL,\n    detail JSON NOT NULL,\n    created_at TIMESTAMP WITH TIME ZONE NOT NULL,\n    CONSTRAINT pk_client_telemetry_events PRIMARY KEY (id),\n    CONSTRAINT fk_client_telemetry_events_shop_id_shops FOREIGN KEY(shop_id) REFERENCES shops (id) ON DELETE CASCADE,\n    CONSTRAINT fk_client_telemetry_events_customer_id_customers FOREIGN KEY(customer_id) REFERENCES customers (id) ON DELETE SET NULL\n);\n\nCREATE INDEX ix_client_telemetry_shop_kind ON client_telemetry_events (shop_id, kind);\n\nCREATE TABLE public_trust_queue (\n    id BIGSERIAL NOT NULL,\n    shop_id BIGINT NOT NULL,\n    event_kind VARCHAR(32) NOT NULL,\n    text TEXT NOT NULL,\n    cta_label VARCHAR(64) DEFAULT '' NOT NULL,\n    cta_url VARCHAR(255) DEFAULT '' NOT NULL,\n    status VARCHAR(16) DEFAULT 'pending' NOT NULL,\n    sent_at TIMESTAMP WITH TIME ZONE,\n    created_at TIMESTAMP WITH TIME ZONE NOT NULL,\n    CONSTRAINT pk_public_trust_queue PRIMARY KEY (id),\n    CONSTRAINT fk_public_trust_queue_shop_id_shops FOREIGN KEY(shop_id) REFERENCES shops (id) ON DELETE CASCADE\n);\n\nCREATE INDEX ix_public_trust_queue_status ON public_trust_queue (shop_id, status);"
+  },
+  {
+    "id": "0053_partner_own_bots",
+    "parents": [
+      "0052_foxima_full_parity"
+    ],
+    "sql": "ALTER TABLE shops ADD COLUMN own_mode VARCHAR(24);\n\nALTER TABLE shops ADD COLUMN own_owner_customer_id BIGINT;\n\nALTER TABLE shops ADD CONSTRAINT fk_shops_own_owner_customer_id FOREIGN KEY(own_owner_customer_id) REFERENCES customers (id) ON DELETE SET NULL;\n\nCREATE TABLE partner_presets (\n    id BIGSERIAL NOT NULL,\n    parent_shop_id BIGINT NOT NULL,\n    name VARCHAR(64) NOT NULL,\n    description TEXT DEFAULT '' NOT NULL,\n    commission_mode VARCHAR(16) DEFAULT 'percent' NOT NULL,\n    commission_percent INTEGER DEFAULT '20' NOT NULL,\n    renewal_commission_percent INTEGER,\n    commission_tiers JSON NOT NULL,\n    settlement_hold_days INTEGER DEFAULT '3' NOT NULL,\n    min_payout_amount BIGINT DEFAULT '100000' NOT NULL,\n    min_price_per_gb BIGINT DEFAULT '0' NOT NULL,\n    min_price_per_day BIGINT DEFAULT '0' NOT NULL,\n    allow_unlimited_gb BOOLEAN DEFAULT false NOT NULL,\n    min_unlimited_gb_price BIGINT DEFAULT '0' NOT NULL,\n    allow_unlimited_days BOOLEAN DEFAULT false NOT NULL,\n    min_unlimited_days_price BIGINT DEFAULT '0' NOT NULL,\n    allowed_gateways JSON NOT NULL,\n    allow_trials BOOLEAN DEFAULT false NOT NULL,\n    trial_max_gb INTEGER DEFAULT '1' NOT NULL,\n    trial_max_days INTEGER DEFAULT '1' NOT NULL,\n    trial_max_daily INTEGER DEFAULT '10' NOT NULL,\n    trial_ratio_min_trials INTEGER DEFAULT '20' NOT NULL,\n    trial_ratio_max_per_sale INTEGER DEFAULT '15' NOT NULL,\n    allow_discounts BOOLEAN DEFAULT false NOT NULL,\n    max_active_services INTEGER DEFAULT '0' NOT NULL,\n    daily_gb_cap INTEGER DEFAULT '0' NOT NULL,\n    watermark_text VARCHAR(200) DEFAULT '' NOT NULL,\n    panels JSON NOT NULL,\n    feature_overrides JSON NOT NULL,\n    clone_starter_plans BOOLEAN DEFAULT true NOT NULL,\n    starter_plan_markup_pct INTEGER DEFAULT '20' NOT NULL,\n    created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL,\n    updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL,\n    CONSTRAINT pk_partner_presets PRIMARY KEY (id),\n    CONSTRAINT uq_partner_preset_name UNIQUE (parent_shop_id, name),\n    CONSTRAINT fk_partner_presets_parent_shop_id_shops FOREIGN KEY(parent_shop_id) REFERENCES shops (id) ON DELETE CASCADE\n);\n\nCREATE INDEX ix_partner_presets_parent_shop_id ON partner_presets (parent_shop_id);\n\nCREATE TABLE partner_bot_configs (\n    id BIGSERIAL NOT NULL,\n    parent_shop_id BIGINT NOT NULL,\n    shop_id BIGINT NOT NULL,\n    customer_id BIGINT NOT NULL,\n    preset_id BIGINT,\n    commission_mode VARCHAR(16) DEFAULT 'percent' NOT NULL,\n    commission_percent INTEGER DEFAULT '20' NOT NULL,\n    renewal_commission_percent INTEGER,\n    commission_tiers JSON NOT NULL,\n    settlement_hold_days INTEGER DEFAULT '3' NOT NULL,\n    min_payout_amount BIGINT DEFAULT '100000' NOT NULL,\n    payout_destination JSON NOT NULL,\n    min_price_per_gb BIGINT DEFAULT '0' NOT NULL,\n    min_price_per_day BIGINT DEFAULT '0' NOT NULL,\n    allow_unlimited_gb BOOLEAN DEFAULT false NOT NULL,\n    min_unlimited_gb_price BIGINT DEFAULT '0' NOT NULL,\n    allow_unlimited_days BOOLEAN DEFAULT false NOT NULL,\n    min_unlimited_days_price BIGINT DEFAULT '0' NOT NULL,\n    allowed_gateways JSON NOT NULL,\n    allow_trials BOOLEAN DEFAULT false NOT NULL,\n    trial_max_gb INTEGER DEFAULT '1' NOT NULL,\n    trial_max_days INTEGER DEFAULT '1' NOT NULL,\n    trial_max_daily INTEGER DEFAULT '10' NOT NULL,\n    trial_ratio_min_trials INTEGER DEFAULT '20' NOT NULL,\n    trial_ratio_max_per_sale INTEGER DEFAULT '15' NOT NULL,\n    trial_auto_paused BOOLEAN DEFAULT false NOT NULL,\n    allow_discounts BOOLEAN DEFAULT false NOT NULL,\n    max_active_services INTEGER DEFAULT '0' NOT NULL,\n    daily_gb_cap INTEGER DEFAULT '0' NOT NULL,\n    watermark_text VARCHAR(200) DEFAULT '' NOT NULL,\n    panel_quota_warn_pct INTEGER DEFAULT '80' NOT NULL,\n    panel_quota_warned_at TIMESTAMP WITH TIME ZONE,\n    hold_sales BOOLEAN DEFAULT false NOT NULL,\n    created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL,\n    updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL,\n    CONSTRAINT pk_partner_bot_configs PRIMARY KEY (id),\n    CONSTRAINT fk_partner_bot_configs_parent_shop_id_shops FOREIGN KEY(parent_shop_id) REFERENCES shops (id) ON DELETE CASCADE,\n    CONSTRAINT fk_partner_bot_configs_shop_id_shops FOREIGN KEY(shop_id) REFERENCES shops (id) ON DELETE CASCADE,\n    CONSTRAINT fk_partner_bot_configs_customer_id_customers FOREIGN KEY(customer_id) REFERENCES customers (id) ON DELETE CASCADE,\n    CONSTRAINT fk_partner_bot_configs_preset_id_partner_presets FOREIGN KEY(preset_id) REFERENCES partner_presets (id) ON DELETE SET NULL\n);\n\nCREATE INDEX ix_partner_bot_configs_parent_shop_id ON partner_bot_configs (parent_shop_id);\n\nCREATE INDEX ix_partner_bot_configs_customer_id ON partner_bot_configs (customer_id);\n\nCREATE UNIQUE INDEX ix_partner_bot_configs_shop_id ON partner_bot_configs (shop_id);\n\nCREATE INDEX ix_partner_bot_configs_preset_id ON partner_bot_configs (preset_id);\n\nCREATE TABLE partner_panel_bindings (\n    id BIGSERIAL NOT NULL,\n    shop_id BIGINT NOT NULL,\n    parent_panel_id BIGINT NOT NULL,\n    child_panel_id BIGINT,\n    provision_mode VARCHAR(24) DEFAULT 'auto_admin' NOT NULL,\n    panel_admin_username VARCHAR(96),\n    role_id INTEGER,\n    allowed_group_ids JSON NOT NULL,\n    min_price_per_gb_override BIGINT,\n    min_price_per_day_override BIGINT,\n    data_limit_bytes BIGINT DEFAULT '0' NOT NULL,\n    max_users INTEGER,\n    is_active BOOLEAN DEFAULT true NOT NULL,\n    created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL,\n    updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL,\n    CONSTRAINT pk_partner_panel_bindings PRIMARY KEY (id),\n    CONSTRAINT uq_partner_panel_binding UNIQUE (shop_id, parent_panel_id),\n    CONSTRAINT fk_partner_panel_bindings_shop_id_shops FOREIGN KEY(shop_id) REFERENCES shops (id) ON DELETE CASCADE,\n    CONSTRAINT fk_partner_panel_bindings_parent_panel_id_panels FOREIGN KEY(parent_panel_id) REFERENCES panels (id) ON DELETE RESTRICT,\n    CONSTRAINT fk_partner_panel_bindings_child_panel_id_panels FOREIGN KEY(child_panel_id) REFERENCES panels (id) ON DELETE SET NULL\n);\n\nCREATE INDEX ix_partner_panel_bindings_shop_id ON partner_panel_bindings (shop_id);\n\nCREATE INDEX ix_partner_panel_bindings_parent_panel_id ON partner_panel_bindings (parent_panel_id);\n\nCREATE INDEX ix_partner_panel_bindings_child_panel_id ON partner_panel_bindings (child_panel_id);\n\nCREATE TABLE partner_order_ledger (\n    id BIGSERIAL NOT NULL,\n    parent_shop_id BIGINT NOT NULL,\n    shop_id BIGINT NOT NULL,\n    order_id BIGINT NOT NULL,\n    panel_id BIGINT,\n    order_kind VARCHAR(24) DEFAULT 'purchase' NOT NULL,\n    sale_amount BIGINT DEFAULT '0' NOT NULL,\n    floor_cost BIGINT DEFAULT '0' NOT NULL,\n    data_gb INTEGER DEFAULT '0' NOT NULL,\n    days INTEGER DEFAULT '0' NOT NULL,\n    commission_mode VARCHAR(16) DEFAULT 'percent' NOT NULL,\n    commission_percent INTEGER DEFAULT '0' NOT NULL,\n    partner_share BIGINT DEFAULT '0' NOT NULL,\n    matures_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL,\n    status VARCHAR(16) DEFAULT 'earned' NOT NULL,\n    reversed_at TIMESTAMP WITH TIME ZONE,\n    created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL,\n    CONSTRAINT pk_partner_order_ledger PRIMARY KEY (id),\n    CONSTRAINT fk_partner_order_ledger_parent_shop_id_shops FOREIGN KEY(parent_shop_id) REFERENCES shops (id) ON DELETE CASCADE,\n    CONSTRAINT fk_partner_order_ledger_shop_id_shops FOREIGN KEY(shop_id) REFERENCES shops (id) ON DELETE CASCADE,\n    CONSTRAINT fk_partner_order_ledger_order_id_orders FOREIGN KEY(order_id) REFERENCES orders (id) ON DELETE CASCADE,\n    CONSTRAINT fk_partner_order_ledger_panel_id_panels FOREIGN KEY(panel_id) REFERENCES panels (id) ON DELETE SET NULL\n);\n\nCREATE INDEX ix_partner_ledger_shop_status ON partner_order_ledger (shop_id, status);\n\nCREATE INDEX ix_partner_order_ledger_parent_shop_id ON partner_order_ledger (parent_shop_id);\n\nCREATE INDEX ix_partner_order_ledger_shop_id ON partner_order_ledger (shop_id);\n\nCREATE UNIQUE INDEX ix_partner_order_ledger_order_id ON partner_order_ledger (order_id);\n\nCREATE TABLE partner_payouts (\n    id BIGSERIAL NOT NULL,\n    parent_shop_id BIGINT NOT NULL,\n    shop_id BIGINT NOT NULL,\n    amount BIGINT NOT NULL,\n    method VARCHAR(24) DEFAULT 'manual' NOT NULL,\n    reference VARCHAR(128) DEFAULT '' NOT NULL,\n    note TEXT DEFAULT '' NOT NULL,\n    staff_id BIGINT,\n    paid_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL,\n    CONSTRAINT pk_partner_payouts PRIMARY KEY (id),\n    CONSTRAINT fk_partner_payouts_parent_shop_id_shops FOREIGN KEY(parent_shop_id) REFERENCES shops (id) ON DELETE CASCADE,\n    CONSTRAINT fk_partner_payouts_shop_id_shops FOREIGN KEY(shop_id) REFERENCES shops (id) ON DELETE CASCADE,\n    CONSTRAINT fk_partner_payouts_staff_id_staff FOREIGN KEY(staff_id) REFERENCES staff (id) ON DELETE SET NULL\n);\n\nCREATE INDEX ix_partner_payouts_shop_paid ON partner_payouts (shop_id, paid_at);\n\nCREATE INDEX ix_partner_payouts_parent_shop_id ON partner_payouts (parent_shop_id);\n\nCREATE INDEX ix_partner_payouts_shop_id ON partner_payouts (shop_id);\n\nCREATE TABLE partner_payout_requests (\n    id BIGSERIAL NOT NULL,\n    parent_shop_id BIGINT NOT NULL,\n    shop_id BIGINT NOT NULL,\n    customer_id BIGINT NOT NULL,\n    amount BIGINT NOT NULL,\n    method VARCHAR(24) DEFAULT 'card' NOT NULL,\n    destination VARCHAR(160) DEFAULT '' NOT NULL,\n    holder_name VARCHAR(96) DEFAULT '' NOT NULL,\n    status VARCHAR(16) DEFAULT 'pending' NOT NULL,\n    reference VARCHAR(128) DEFAULT '' NOT NULL,\n    admin_note TEXT DEFAULT '' NOT NULL,\n    payout_id BIGINT,\n    reviewed_by_staff_id BIGINT,\n    reviewed_at TIMESTAMP WITH TIME ZONE,\n    created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL,\n    CONSTRAINT pk_partner_payout_requests PRIMARY KEY (id),\n    CONSTRAINT fk_partner_payout_requests_parent_shop_id_shops FOREIGN KEY(parent_shop_id) REFERENCES shops (id) ON DELETE CASCADE,\n    CONSTRAINT fk_partner_payout_requests_shop_id_shops FOREIGN KEY(shop_id) REFERENCES shops (id) ON DELETE CASCADE,\n    CONSTRAINT fk_partner_payout_requests_customer_id_customers FOREIGN KEY(customer_id) REFERENCES customers (id) ON DELETE CASCADE,\n    CONSTRAINT fk_partner_payout_requests_payout_id_partner_payouts FOREIGN KEY(payout_id) REFERENCES partner_payouts (id) ON DELETE SET NULL,\n    CONSTRAINT fk_partner_payout_requests_reviewed_by_staff_id_staff FOREIGN KEY(reviewed_by_staff_id) REFERENCES staff (id) ON DELETE SET NULL\n);\n\nCREATE INDEX ix_partner_payout_requests_parent_shop_id ON partner_payout_requests (parent_shop_id);\n\nCREATE INDEX ix_partner_payout_req_parent_status ON partner_payout_requests (parent_shop_id, status);\n\nCREATE INDEX ix_partner_payout_requests_shop_id ON partner_payout_requests (shop_id);\n\nCREATE INDEX ix_partner_payout_requests_customer_id ON partner_payout_requests (customer_id);\n\nCREATE TABLE partner_applications (\n    id BIGSERIAL NOT NULL,\n    parent_shop_id BIGINT NOT NULL,\n    customer_id BIGINT NOT NULL,\n    status VARCHAR(20) DEFAULT 'pending' NOT NULL,\n    contact_info VARCHAR(160) DEFAULT '' NOT NULL,\n    channel_or_brand VARCHAR(160) DEFAULT '' NOT NULL,\n    expected_monthly_sales VARCHAR(96) DEFAULT '' NOT NULL,\n    note TEXT DEFAULT '' NOT NULL,\n    preset_id BIGINT,\n    approved_config JSON NOT NULL,\n    created_shop_id BIGINT,\n    reviewed_by_staff_id BIGINT,\n    admin_note TEXT DEFAULT '' NOT NULL,\n    reviewed_at TIMESTAMP WITH TIME ZONE,\n    completed_at TIMESTAMP WITH TIME ZONE,\n    created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL,\n    updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL,\n    CONSTRAINT pk_partner_applications PRIMARY KEY (id),\n    CONSTRAINT fk_partner_applications_parent_shop_id_shops FOREIGN KEY(parent_shop_id) REFERENCES shops (id) ON DELETE CASCADE,\n    CONSTRAINT fk_partner_applications_customer_id_customers FOREIGN KEY(customer_id) REFERENCES customers (id) ON DELETE CASCADE,\n    CONSTRAINT fk_partner_applications_preset_id_partner_presets FOREIGN KEY(preset_id) REFERENCES partner_presets (id) ON DELETE SET NULL,\n    CONSTRAINT fk_partner_applications_created_shop_id_shops FOREIGN KEY(created_shop_id) REFERENCES shops (id) ON DELETE SET NULL,\n    CONSTRAINT fk_partner_applications_reviewed_by_staff_id_staff FOREIGN KEY(reviewed_by_staff_id) REFERENCES staff (id) ON DELETE SET NULL\n);\n\nCREATE INDEX ix_partner_applications_parent_shop_id ON partner_applications (parent_shop_id);\n\nCREATE INDEX ix_partner_app_parent_status ON partner_applications (parent_shop_id, status);\n\nCREATE INDEX ix_partner_applications_customer_id ON partner_applications (customer_id);\n\nCREATE TABLE partner_tickets (\n    id BIGSERIAL NOT NULL,\n    parent_shop_id BIGINT NOT NULL,\n    shop_id BIGINT NOT NULL,\n    customer_id BIGINT NOT NULL,\n    subject VARCHAR(140) NOT NULL,\n    priority VARCHAR(16) DEFAULT 'high' NOT NULL,\n    status VARCHAR(16) DEFAULT 'open' NOT NULL,\n    related_order_id INTEGER,\n    related_service_id INTEGER,\n    closed_at TIMESTAMP WITH TIME ZONE,\n    created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL,\n    updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL,\n    CONSTRAINT pk_partner_tickets PRIMARY KEY (id),\n    CONSTRAINT fk_partner_tickets_parent_shop_id_shops FOREIGN KEY(parent_shop_id) REFERENCES shops (id) ON DELETE CASCADE,\n    CONSTRAINT fk_partner_tickets_shop_id_shops FOREIGN KEY(shop_id) REFERENCES shops (id) ON DELETE CASCADE,\n    CONSTRAINT fk_partner_tickets_customer_id_customers FOREIGN KEY(customer_id) REFERENCES customers (id) ON DELETE CASCADE\n);\n\nCREATE INDEX ix_partner_tickets_parent_shop_id ON partner_tickets (parent_shop_id);\n\nCREATE INDEX ix_partner_tickets_parent_status ON partner_tickets (parent_shop_id, status);\n\nCREATE INDEX ix_partner_tickets_shop_id ON partner_tickets (shop_id);\n\nCREATE INDEX ix_partner_tickets_customer_id ON partner_tickets (customer_id);\n\nCREATE TABLE partner_ticket_messages (\n    id BIGSERIAL NOT NULL,\n    ticket_id BIGINT NOT NULL,\n    author_type VARCHAR(16) NOT NULL,\n    author_id INTEGER,\n    body TEXT NOT NULL,\n    created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL,\n    CONSTRAINT pk_partner_ticket_messages PRIMARY KEY (id),\n    CONSTRAINT fk_partner_ticket_messages_ticket_id_partner_tickets FOREIGN KEY(ticket_id) REFERENCES partner_tickets (id) ON DELETE CASCADE\n);\n\nCREATE INDEX ix_partner_ticket_messages_ticket_id ON partner_ticket_messages (ticket_id);"
+  },
+  {
+    "id": "0054_card_sms_deposits",
+    "parents": [
+      "0053_partner_own_bots"
+    ],
+    "sql": "CREATE TABLE card_sms_deposits (\n    id BIGSERIAL NOT NULL,\n    shop_id BIGINT NOT NULL,\n    fingerprint VARCHAR(64) NOT NULL,\n    amount_rial BIGINT DEFAULT '0' NOT NULL,\n    text TEXT DEFAULT '' NOT NULL,\n    status VARCHAR(16) DEFAULT 'pending' NOT NULL,\n    payment_id BIGINT,\n    note VARCHAR(240) DEFAULT '' NOT NULL,\n    created_at TIMESTAMP WITH TIME ZONE NOT NULL,\n    updated_at TIMESTAMP WITH TIME ZONE NOT NULL,\n    CONSTRAINT pk_card_sms_deposits PRIMARY KEY (id),\n    CONSTRAINT uq_card_sms_deposit_fingerprint UNIQUE (shop_id, fingerprint),\n    CONSTRAINT fk_card_sms_deposits_shop_id_shops FOREIGN KEY(shop_id) REFERENCES shops (id) ON DELETE CASCADE,\n    CONSTRAINT fk_card_sms_deposits_payment_id_payments FOREIGN KEY(payment_id) REFERENCES payments (id) ON DELETE SET NULL\n);\n\nCREATE INDEX ix_card_sms_deposits_shop_status ON card_sms_deposits (shop_id, status);"
+  },
+  {
+    "id": "0055_bigint_fks",
+    "parents": [
+      "0054_card_sms_deposits"
+    ],
+    "sql": "ALTER TABLE account_plans ALTER COLUMN category_id TYPE BIGINT;\n\nALTER TABLE plans ALTER COLUMN national_stock_plan_id TYPE BIGINT;\n\nALTER TABLE shops ALTER COLUMN own_account_id TYPE BIGINT;"
+  },
+  {
+    "id": "0056_partner_gateway_overrides",
+    "parents": [
+      "0055_bigint_fks"
+    ],
+    "sql": "ALTER TABLE partner_bot_configs ADD COLUMN gateway_overrides JSON DEFAULT '{}'::json NOT NULL;"
+  },
+  {
+    "id": "0057_service_pause",
+    "parents": [
+      "0056_partner_gateway_overrides"
+    ],
+    "sql": "ALTER TABLE services ADD COLUMN pause_state JSON;"
+  },
+  {
+    "id": "0058_emergency_review",
+    "parents": [
+      "0057_service_pause"
+    ],
+    "sql": "ALTER TABLE services ADD COLUMN emergency_review JSON;"
+  },
+  {
+    "id": "0059_wheel_delivery",
+    "parents": [
+      "0058_emergency_review"
+    ],
+    "sql": "ALTER TABLE wheel_spins ADD COLUMN delivery JSON;"
+  },
+  {
+    "id": "0060_customer_admission",
+    "parents": [
+      "0059_wheel_delivery"
+    ],
+    "sql": "ALTER TABLE customers ADD COLUMN admission JSON;"
+  },
+  {
+    "id": "0057_ticket_closed_at",
+    "parents": [
+      "0056_partner_gateway_overrides"
+    ],
+    "sql": "ALTER TABLE tickets ADD COLUMN closed_at TIMESTAMP WITH TIME ZONE;"
+  },
+  {
+    "id": "0058_outage_details",
+    "parents": [
+      "0057_ticket_closed_at"
+    ],
+    "sql": "ALTER TABLE service_disputes ADD COLUMN province VARCHAR(48);\n\nALTER TABLE service_disputes ADD COLUMN operators JSON;"
+  },
+  {
+    "id": "0059_broadcast_recipients",
+    "parents": [
+      "0058_outage_details"
+    ],
+    "sql": "ALTER TABLE customers ADD COLUMN broadcast_unreachable BOOLEAN DEFAULT false NOT NULL;\n\nCREATE TABLE broadcast_recipients (\n    broadcast_id BIGINT NOT NULL,\n    customer_id BIGINT NOT NULL,\n    reason VARCHAR(16) NOT NULL,\n    CONSTRAINT pk_broadcast_recipients PRIMARY KEY (broadcast_id, customer_id),\n    CONSTRAINT fk_broadcast_recipients_broadcast_id_broadcasts FOREIGN KEY(broadcast_id) REFERENCES broadcasts (id) ON DELETE CASCADE,\n    CONSTRAINT fk_broadcast_recipients_customer_id_customers FOREIGN KEY(customer_id) REFERENCES customers (id) ON DELETE CASCADE\n);"
+  },
+  {
+    "id": "0057_monthly_credit",
+    "parents": [
+      "0056_partner_gateway_overrides"
+    ],
+    "sql": "CREATE TABLE credit_months (\n    id BIGSERIAL NOT NULL,\n    profile_id BIGINT NOT NULL,\n    cutoff TIMESTAMP WITH TIME ZONE NOT NULL,\n    due TIMESTAMP WITH TIME ZONE NOT NULL,\n    amount BIGINT NOT NULL,\n    remaining BIGINT NOT NULL,\n    noticed INTEGER NOT NULL,\n    CONSTRAINT pk_credit_months PRIMARY KEY (id),\n    CONSTRAINT uq_credit_month UNIQUE (profile_id, cutoff),\n    CONSTRAINT fk_credit_months_profile_id_reseller_profiles FOREIGN KEY(profile_id) REFERENCES reseller_profiles (id) ON DELETE CASCADE\n);"
+  },
+  {
+    "id": "0057_group_hold",
+    "parents": [
+      "0056_partner_gateway_overrides"
+    ],
+    "sql": "ALTER TABLE services ADD COLUMN group_hold JSON;"
+  },
+  {
+    "id": "0057_club",
+    "parents": [
+      "0056_partner_gateway_overrides"
+    ],
+    "sql": "ALTER TABLE customers ADD COLUMN club_points BIGINT DEFAULT '0' NOT NULL;\n\nALTER TABLE customers ADD COLUMN bonus_spins INTEGER DEFAULT '0' NOT NULL;\n\nALTER TABLE wheel_spins ADD COLUMN bonus BOOLEAN DEFAULT 'false' NOT NULL;\n\nCREATE TABLE club_entries (\n    id BIGSERIAL NOT NULL,\n    shop_id BIGINT NOT NULL,\n    customer_id BIGINT NOT NULL,\n    created_at TIMESTAMP WITH TIME ZONE NOT NULL,\n    delta BIGINT NOT NULL,\n    balance BIGINT NOT NULL,\n    event VARCHAR(128) NOT NULL,\n    reason VARCHAR(180) NOT NULL,\n    CONSTRAINT pk_club_entries PRIMARY KEY (id),\n    CONSTRAINT uq_club_entries_shop_id_customer_id_event UNIQUE (shop_id, customer_id, event),\n    CONSTRAINT fk_club_entries_shop_id_shops FOREIGN KEY(shop_id) REFERENCES shops (id) ON DELETE CASCADE,\n    CONSTRAINT fk_club_entries_customer_id_customers FOREIGN KEY(customer_id) REFERENCES customers (id) ON DELETE CASCADE\n);\n\nCREATE INDEX ix_club_history ON club_entries (shop_id, customer_id, id);"
+  },
+  {
+    "id": "0061_release062",
+    "parents": [
+      "0057_club",
+      "0057_group_hold",
+      "0057_monthly_credit",
+      "0059_broadcast_recipients",
+      "0060_customer_admission"
+    ],
+    "sql": ""
+  },
+  {
+    "id": "0062_referrer_lookup",
+    "parents": [
+      "0061_release062"
+    ],
+    "sql": "CREATE INDEX ix_customers_referrer ON customers (referrer_id) WHERE referrer_id IS NOT NULL;"
+  }
+]

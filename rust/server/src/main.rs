@@ -14,6 +14,7 @@ mod inbox;
 mod job_actions;
 mod maintenance;
 mod management;
+mod migrate;
 mod mini;
 mod readiness;
 mod scheduler;
@@ -116,7 +117,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let reconcile = match env::args().nth(1).as_deref() {
         Some("reconcile") => true,
         Some(
-            "maintenance-worker" | "maintenance-once" | "maintenance" | "setup-token"
+            "migrate" | "maintenance-worker" | "maintenance-once" | "maintenance" | "setup-token"
             | "reseller-job" | "reseller-worker" | "fulfill-topup" | "topup-worker" | "topup-once",
         ) if matches!(
             env::var("ENVIRONMENT").as_deref(),
@@ -128,14 +129,15 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         None | Some("api") => false,
         _ => {
             return Err(
-                "expected api, maintenance, maintenance-worker, maintenance-once, setup-token, reconcile, reseller-job, reseller-worker, topup-worker, topup-once, fulfill-topup (development only) or --version".into(),
+                "expected api, migrate, maintenance, maintenance-worker, maintenance-once, setup-token, reconcile, reseller-job, reseller-worker, topup-worker, topup-once, fulfill-topup (development only) or --version".into(),
             );
         }
     };
     let url = env::var("DATABASE_URL")
         .map_err(|_| "missing DATABASE_URL")?
         .replacen("postgresql+asyncpg://", "postgresql://", 1);
-    let limits = sql_limits::Limits::load(reconcile)?;
+    let migrate = env::args().nth(1).as_deref() == Some("migrate");
+    let limits = sql_limits::Limits::load(reconcile || migrate)?;
     let db = PgPoolOptions::new()
         .max_connections(limits.connections)
         .acquire_timeout(Duration::from_millis(limits.acquire_ms.into()))
@@ -156,6 +158,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         })
         .connect_lazy(&url)
         .map_err(|_| "invalid DATABASE_URL")?;
+    if migrate {
+        return migrate::run(&db).await;
+    }
     if let Some(cmd @ ("reseller-job" | "reseller-worker")) = env::args().nth(1).as_deref() {
         let job: Option<i64> = if cmd == "reseller-job" {
             Some(env::args().nth(2).ok_or("missing job id")?.parse()?)
