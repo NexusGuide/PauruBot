@@ -469,3 +469,46 @@ fn hash_password(password: &str) -> Result<String, Failure> {
         .map_err(|_| Failure::Unavailable)?;
     Ok(hash.to_string())
 }
+
+pub(crate) async fn issue_setup_token(app: &App) -> Result<String, &'static str> {
+    if !enabled() {
+        return Err("setup requires development login");
+    }
+    let mut cache = app
+        .cache
+        .get_multiplexed_async_connection()
+        .await
+        .map_err(|_| "cache unavailable")?;
+    let mut tx = app.db.begin().await.map_err(|_| "database unavailable")?;
+    sqlx::query("SET TRANSACTION READ WRITE")
+        .execute(&mut *tx)
+        .await
+        .map_err(|_| "database unavailable")?;
+    sqlx::query("LOCK TABLE staff IN SHARE ROW EXCLUSIVE MODE")
+        .execute(&mut *tx)
+        .await
+        .map_err(|_| "setup busy")?;
+    if sqlx::query_scalar::<_, bool>("SELECT EXISTS(SELECT FROM staff WHERE role='owner')")
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(|_| "cannot check installation")?
+    {
+        return Err("already set up");
+    }
+    let code = token::<24>().map_err(|_| "entropy unavailable")?;
+    let stored: Option<String> = tokio::time::timeout(
+        Duration::from_secs(2),
+        redis::cmd("SET")
+            .arg(setup::KEY)
+            .arg(digest(&code))
+            .arg("NX")
+            .arg("EX")
+            .arg(86400)
+            .query_async(&mut cache),
+    )
+    .await
+    .map_err(|_| "cache timeout")?
+    .map_err(|_| "cache unavailable")?;
+    stored.ok_or("setup token already exists")?;
+    Ok(code)
+}

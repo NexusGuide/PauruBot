@@ -1,7 +1,7 @@
 use super::*;
 use redis::{AsyncCommands, aio::ConnectionManager};
 use subtle::ConstantTimeEq;
-const KEY: &str = "setup:token_sha256";
+pub(super) const KEY: &str = "setup:token_sha256";
 const LOCK: &str = "lock:setup";
 #[derive(serde::Deserialize)]
 pub(super) struct Setup {

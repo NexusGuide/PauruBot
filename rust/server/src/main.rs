@@ -114,7 +114,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let reconcile = match env::args().nth(1).as_deref() {
         Some("reconcile") => true,
         Some(
-            "reseller-job" | "reseller-worker" | "fulfill-topup" | "topup-worker" | "topup-once",
+            "setup-token" | "reseller-job" | "reseller-worker" | "fulfill-topup" | "topup-worker"
+            | "topup-once",
         ) if matches!(
             env::var("ENVIRONMENT").as_deref(),
             Ok("test" | "development")
@@ -125,7 +126,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         None | Some("api") => false,
         _ => {
             return Err(
-                "expected api, reconcile, reseller-job, reseller-worker, topup-worker, topup-once, fulfill-topup (development only) or --version".into(),
+                "expected api, setup-token, reconcile, reseller-job, reseller-worker, topup-worker, topup-once, fulfill-topup (development only) or --version".into(),
             );
         }
     };
@@ -270,6 +271,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         redis: OnceCell::new(),
         root,
     });
+    if env::args().nth(1).as_deref() == Some("setup-token") {
+        let code = sessions::login::issue_setup_token(&app).await?;
+        println!("{code}");
+        return Ok(());
+    }
     let mutations = if env::var("PAURU_RUST_JOB_WRITES").as_deref() == Ok("1") {
         job_actions::routes()
     } else {

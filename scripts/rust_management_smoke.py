@@ -1140,13 +1140,30 @@ async def first_run(conn, env, cache):
     await conn.run_sync(Base.metadata.create_all)
     await conn.commit()
     url = env["DATABASE_URL"].split("?")[0] + "?options=-csearch_path%3D" + unit
-    code = uuid4().hex
     key = "setup:token_sha256"
-    digest = sha256(code.encode()).hexdigest()
+    digest = None
     proc = None
+
+    async def issue():
+        command = await asyncio.create_subprocess_exec(
+            sys.argv[1],
+            "setup-token",
+            env={**env, "DATABASE_URL": url},
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+        )
+        out, err = await asyncio.wait_for(command.communicate(), 15)
+        return command.returncode, out.strip(), err
+
     try:
-        assert not cache.exists("lock:setup")
-        assert cache.set(key, digest, nx=True, ex=120)
+        assert not cache.exists("lock:setup", key)
+        results = await asyncio.gather(issue(), issue())
+        assert sorted(rc for rc, _, _ in results) == [0, 1]
+        code = next(out for rc, out, _ in results if rc == 0).decode()
+        digest = sha256(code.encode()).hexdigest()
+        assert len(code) == 32 and cache.get(key) == digest.encode()
+        assert 86000 < cache.ttl(key) <= 86400
+        assert any(rc and not out and b"already exists" in err for rc, out, err in results)
         proc = await asyncio.create_subprocess_exec(
             sys.argv[1], env={**env, "DATABASE_URL": url}, stderr=asyncio.subprocess.PIPE
         )
@@ -1167,6 +1184,8 @@ async def first_run(conn, env, cache):
             assert sorted(r.status_code for r in results) == [200, 409], [r.text for r in results]
             assert next(r.json() for r in results if r.is_success) == dict(shop_id=1, owner_id=1)
             assert not cache.exists(key)
+            rc, out, err = await issue()
+            assert rc and not out and b"already set up" in err and not cache.exists(key)
             assert (await c.post(path, json=payload)).status_code == 409
             assert (await c.get("/api/setup/status")).json() == {"setup_required": False}
         assert (await conn.execute(text("SELECT title FROM shops"))).scalar_one() == "فروشگاه"
@@ -1185,12 +1204,13 @@ async def first_run(conn, env, cache):
         if proc and proc.returncode is None:
             proc.terminate()
             await proc.wait()
-        cache.eval(
-            "if redis.call('get',KEYS[1])==ARGV[1] then return redis.call('del',KEYS[1]) end return 0",
-            1,
-            key,
-            digest,
-        )
+        if digest is not None:
+            cache.eval(
+                "if redis.call('get',KEYS[1])==ARGV[1] then return redis.call('del',KEYS[1]) end return 0",
+                1,
+                key,
+                digest,
+            )
         await conn.rollback()
         await conn.execute(text(f"DROP SCHEMA {unit} CASCADE"))
         await conn.commit()
