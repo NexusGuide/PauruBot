@@ -16,6 +16,7 @@ mod maintenance;
 mod management;
 mod mini;
 mod readiness;
+mod scheduler;
 mod search;
 mod services;
 mod sessions;
@@ -115,8 +116,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let reconcile = match env::args().nth(1).as_deref() {
         Some("reconcile") => true,
         Some(
-            "maintenance" | "setup-token" | "reseller-job" | "reseller-worker" | "fulfill-topup"
-            | "topup-worker" | "topup-once",
+            "maintenance-worker" | "maintenance-once" | "maintenance" | "setup-token"
+            | "reseller-job" | "reseller-worker" | "fulfill-topup" | "topup-worker" | "topup-once",
         ) if matches!(
             env::var("ENVIRONMENT").as_deref(),
             Ok("test" | "development")
@@ -127,7 +128,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         None | Some("api") => false,
         _ => {
             return Err(
-                "expected api, maintenance, setup-token, reconcile, reseller-job, reseller-worker, topup-worker, topup-once, fulfill-topup (development only) or --version".into(),
+                "expected api, maintenance, maintenance-worker, maintenance-once, setup-token, reconcile, reseller-job, reseller-worker, topup-worker, topup-once, fulfill-topup (development only) or --version".into(),
             );
         }
     };
@@ -272,6 +273,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         redis: OnceCell::new(),
         root,
     });
+    if let Some(cmd @ ("maintenance-worker" | "maintenance-once")) = env::args().nth(1).as_deref() {
+        return scheduler::run(&app, cmd == "maintenance-once").await;
+    }
     if env::args().nth(1).as_deref() == Some("maintenance") {
         let task = env::args().nth(2).ok_or("missing maintenance task")?;
         if env::args().len() != 3 {

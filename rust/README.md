@@ -349,3 +349,12 @@ consume manual-run flags or advertise a worker heartbeat.
 The server prints a JSON object with the task and affected row count. The panel
 writes immediate requests to Redis. A running scheduler is still required for
 automatic processing.
+
+Use `pauru-server maintenance-once` for one scheduled pass or
+`pauru-server maintenance-worker` for polling. Both operate only on the four
+tasks listed above. They read root-shop overrides, honor manual requests even
+for disabled tasks and use the shared Redis task locks and telemetry. A busy
+lock leaves the manual flag available. Run one scheduler for these tasks per
+deployment. A lock prevents overlap but cannot prevent two staggered schedulers
+from triggering separate runs. Stop the previous scheduler before switching.
+These commands do not handle other queues or post a global worker heartbeat.

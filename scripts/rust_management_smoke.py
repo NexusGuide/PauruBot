@@ -1193,6 +1193,56 @@ def probe(env, cache, key, token, initial, replacement):
         proc.wait(timeout=10)
 
 
+async def maintenance_tick(conn, env, cache):
+    tasks = ["jobs.cleanup", "audit.cleanup", "tickets.auto_close", "ticket_media.cleanup"]
+    keys = [prefix + task for task in tasks for prefix in ("cron:state:", "cron:run_now:", "lock:periodic:")]
+    other = "cron:run_now:payments.sweep"
+    assert not cache.exists(*keys, other)
+    await conn.execute(
+        text("INSERT INTO shop_settings(shop_id,key,value) VALUES (1,'cron_overrides',CAST(:cfg AS json))"),
+        {"cfg": json.dumps({tasks[0]: {"enabled": False}, tasks[1]: {"enabled": False}})},
+    )
+    await conn.commit()
+
+    async def tick():
+        cmd = await asyncio.create_subprocess_exec(
+            sys.argv[1],
+            "maintenance-once",
+            env=env,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+        )
+        out, err = await asyncio.wait_for(cmd.communicate(), 30)
+        assert cmd.returncode == 0, err
+        return {json.loads(line)["task"] for line in out.splitlines()}
+
+    try:
+        for key in [
+            "cron:run_now:" + tasks[1],
+            "lock:periodic:" + tasks[2],
+            "cron:run_now:" + tasks[2],
+            other,
+        ]:
+            assert cache.set(key, "1", nx=True, ex=120)
+        assert await tick() == {tasks[1], tasks[3]}
+        assert cache.exists("cron:run_now:" + tasks[2], other) == 2
+        assert not cache.exists("cron:run_now:" + tasks[1])
+        cache.delete("lock:periodic:" + tasks[2])
+        assert await tick() == {tasks[2], tasks[3]}
+        assert cache.exists(other)
+        assert not cache.exists("cron:state:" + tasks[0])
+        for name, count in zip(tasks[1:], (1, 1, 2), strict=True):
+            key = "cron:state:" + name
+            state = json.loads(cache.get(key))
+            assert state["last_status"] == "ok" and state["run_count"] == count
+            assert state["last_error"] is None and state["last_duration_ms"] >= 0
+            assert datetime.fromisoformat(state["last_run_at"]).tzinfo
+            assert 1209500 < cache.ttl(key) <= 1209600
+            assert not cache.exists("lock:periodic:" + name, "cron:run_now:" + name)
+    finally:
+        cache.delete(*keys, other)
+
+
 async def first_run(conn, env, cache):
     from paurubot.ledger.accounts import SYSTEM_ACCOUNTS
     from paurubot.security.tokens import verify_password
@@ -1264,6 +1314,7 @@ async def first_run(conn, env, cache):
         )
         assert await conn.scalar(text("SELECT value FROM shop_settings WHERE key='start_reaction'")) == "🔥"
         assert await conn.scalar(text("SELECT count(*) FROM audit_log WHERE action='setup.completed'")) == 1
+        await maintenance_tick(conn, {**env, "DATABASE_URL": url}, cache)
     finally:
         if proc and proc.returncode is None:
             proc.terminate()
