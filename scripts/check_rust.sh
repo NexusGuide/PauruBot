@@ -11,6 +11,7 @@ export PAURU_TEST_DATABASE_URL="${DATABASE_URL:?set a local test database URL}"
   cargo fmt --all --check
   cargo test --workspace --locked
   cargo test --locked -p pauru-server --test postgres -- --ignored
+  cargo test --locked -p pauru-server --bin pauru-server maintenance::tests::retention_and_replay -- --ignored --exact
   cargo clippy --workspace --all-targets --locked -- -D warnings
   cargo build --locked -p pauru-server -p pauru-python
 )

@@ -331,3 +331,21 @@ Invalid values, including zero, stop startup. Restart the process to apply chang
 The reconciliation command uses its own statement deadline. Reserve capacity for
 other database clients when sizing pools across replicas. Connections still start
 read-only and write handlers opt in per transaction.
+
+### One-shot maintenance
+
+With ENVIRONMENT=test or development and the normal database and Redis URLs,
+run `pauru-server maintenance TASK` against a disposable migrated database.
+This executes immediately and commits changes. It does not poll the schedule,
+consume manual-run flags or advertise a worker heartbeat.
+
+| TASK | Effect |
+| --- | --- |
+| tickets.auto_close | Close answered tickets after the configured delay if the customer has not replied. Clear the alert marks after commit. |
+| ticket_media.cleanup | Expire stored payloads on up to 20 unlocked tickets closed and inactive for over 30 days. Keep message metadata. |
+| jobs.cleanup | Prune only finished done/canceled rows using shop retention and a 14-day fallback for global rows. |
+| audit.cleanup | Prune old shop audit rows. A zero retention setting preserves all rows. |
+
+The server prints a JSON object with the task and affected row count. The panel
+writes immediate requests to Redis. A running scheduler is still required for
+automatic processing.
