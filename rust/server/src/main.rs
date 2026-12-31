@@ -17,6 +17,7 @@ mod management;
 mod migrate;
 mod mini;
 mod readiness;
+mod roles;
 mod scheduler;
 mod search;
 mod services;
@@ -137,6 +138,17 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .map_err(|_| "missing DATABASE_URL")?
         .replacen("postgresql+asyncpg://", "postgresql://", 1);
     let migrate = env::args().nth(1).as_deref() == Some("migrate");
+    let owner = if migrate {
+        env::var("DATABASE_OWNER_URL")
+            .ok()
+            .filter(|v| !v.is_empty())
+            .map(|v| v.replacen("postgresql+asyncpg://", "postgresql://", 1))
+    } else {
+        None
+    };
+    if let Some(owner) = &owner {
+        roles::check_endpoints(owner, &url)?;
+    }
     let limits = sql_limits::Limits::load(reconcile || migrate)?;
     let db = PgPoolOptions::new()
         .max_connections(limits.connections)
@@ -156,10 +168,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 Ok(())
             })
         })
-        .connect_lazy(&url)
+        .connect_lazy(owner.as_deref().unwrap_or(&url))
         .map_err(|_| "invalid DATABASE_URL")?;
     if migrate {
-        return migrate::run(&db).await;
+        return migrate::run(&db, owner.as_ref().map(|_| url.as_str())).await;
     }
     if let Some(cmd @ ("reseller-job" | "reseller-worker")) = env::args().nth(1).as_deref() {
         let job: Option<i64> = if cmd == "reseller-job" {

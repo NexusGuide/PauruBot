@@ -1,4 +1,4 @@
-//! Atomic PostgreSQL upgrade for the single-role development deployment.
+//! Atomic PostgreSQL upgrade for the development deployment.
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use serde::Deserialize;
 use sqlx::{PgConnection, PgPool};
@@ -46,12 +46,7 @@ async fn backfill(db: &mut PgConnection) -> Result<()> {
     }
 }
 
-pub(super) async fn run(pool: &PgPool) -> Result<()> {
-    if std::env::var_os("DATABASE_OWNER_URL").is_some_and(|s| !s.is_empty()) {
-        return Err(
-            "split owner/runtime grants are not supported by this development command".into(),
-        );
-    }
+pub(super) async fn run(pool: &PgPool, runtime: Option<&str>) -> Result<()> {
     let plan: Vec<Step> = serde_json::from_str(include_str!("migrations.json"))?;
     let all = ancestors(&plan, &[super::HEAD.to_owned()])?;
     if all.len() != plan.len() {
@@ -90,6 +85,9 @@ pub(super) async fn run(pool: &PgPool) -> Result<()> {
             .bind(super::HEAD)
             .execute(&mut *tx)
             .await?;
+    }
+    if let Some(runtime) = runtime {
+        super::roles::grant(&mut tx, runtime).await?;
     }
     tx.commit().await?;
     println!(

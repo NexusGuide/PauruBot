@@ -50,14 +50,25 @@ async def main():
             await conn.execute(text(f"SET search_path TO {schema}"))
             await conn.commit()
 
-            async def migrate(ok=True, schema=schema):
+            role = "runtime_" + uuid4().hex
+
+            async def migrate(ok=True, schema=schema, split=False, role=role):
+                owner = url + "?options=-csearch_path%3D" + schema
+                runtime = (
+                    "postgresql://"
+                    + role
+                    + ":"
+                    + uuid4().hex
+                    + "%27%2B%26@"
+                    + owner.rsplit("@", 1)[-1].removeprefix("postgresql://")
+                )
                 proc = await asyncio.create_subprocess_exec(
                     sys.argv[1],
                     "migrate",
                     env=dict(
                         os.environ,
-                        DATABASE_URL=url + "?options=-csearch_path%3D" + schema,
-                        DATABASE_OWNER_URL="",
+                        DATABASE_URL=runtime if split else owner,
+                        DATABASE_OWNER_URL=owner if split else "",
                         ENVIRONMENT="test",
                     ),
                     stdout=asyncio.subprocess.PIPE,
@@ -77,6 +88,27 @@ async def main():
                 if version == "head":
                     expected = await snapshot(conn)
                     assert (await migrate())["applied"] == 0
+                    if await conn.scalar(
+                        text("SELECT rolsuper OR rolcreaterole FROM pg_roles WHERE rolname=current_user")
+                    ):
+                        assert (await migrate(split=True))["applied"] == 0
+                        assert (await migrate(split=True))["applied"] == 0
+                        await conn.execute(text("CREATE TABLE new_data(id bigserial)"))
+                        rights = (
+                            await conn.execute(
+                                text("""
+                            SELECT has_table_privilege(:role,'alembic_version','SELECT'),
+                            has_table_privilege(:role,'alembic_version','INSERT,UPDATE,DELETE,TRUNCATE'),
+                            has_schema_privilege(:role,current_schema(),'CREATE'),
+                            has_table_privilege(:role,'customers','INSERT'),
+                            has_table_privilege(:role,'customers','TRUNCATE'),
+                            has_table_privilege(:role,'new_data','UPDATE'),
+                            has_sequence_privilege(:role,'new_data_id_seq','USAGE')
+                        """),
+                                {"role": role},
+                            )
+                        ).one()
+                        assert tuple(rights) == (True, False, False, True, False, True, True)
                 else:
                     assert (await migrate())["applied"] > 0
                     actual = await snapshot(conn)
@@ -99,6 +131,10 @@ async def main():
             finally:
                 await conn.rollback()
                 await conn.execute(text(f"DROP SCHEMA {schema} CASCADE"))
+                if await conn.scalar(text("SELECT 1 FROM pg_roles WHERE rolname=:role"), {"role": role}):
+                    db = await conn.scalar(text("SELECT quote_ident(current_database())"))
+                    await conn.execute(text(f"REVOKE CONNECT ON DATABASE {db} FROM {role}"))
+                    await conn.execute(text(f"DROP ROLE {role}"))
                 await conn.commit()
     await engine.dispose()
     print("Rust schema, legacy service backfill, replay and future-version refusal verified")

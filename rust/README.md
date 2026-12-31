@@ -365,11 +365,14 @@ These commands do not handle other queues or post a global worker heartbeat.
 
 ### Native schema upgrade
 
-Run `pauru-server migrate` as the schema owner in a single-role test or
+Run `pauru-server migrate` in a test or
 development database before starting services. Back up existing data and stop
 other migration tools first. The command applies missing revisions in one
-transaction and refuses unknown versions. It does not downgrade. Split roles
-with DATABASE_OWNER_URL still require the existing role provisioning path.
+transaction and refuses unknown versions. It does not downgrade. For split roles,
+set DATABASE_OWNER_URL to the schema owner and DATABASE_URL to a dedicated
+runtime login on the same host, database and search path. The migration aligns
+its grants in the same transaction. Existing privileged roles, object owners
+and role memberships are rejected. Only use a dedicated application schema.
 
 The binary embeds the reviewed PostgreSQL plan. To update it after editing
 Alembic revisions, run `PYTHONPATH=. python scripts/rust_migrations.py` from
