@@ -1745,6 +1745,68 @@ async def main():
                         {"key": f"order:{claimed}:provision"},
                     )
                 ).scalar_one() == 1
+                info = (await c.get("wheel")).json()
+                assert not info["enabled"] and info["last_spin"]["kind"] == "volume", info
+                assert (await c.post("wheel/spin")).status_code == 409
+
+                async def configure_wheel(**cfg):
+                    for key, val in cfg.items():
+                        await conn.execute(
+                            text(
+                                "INSERT INTO shop_settings(shop_id,key,value) VALUES(1,:key,cast(:v as json)) ON CONFLICT(shop_id,key) DO UPDATE SET value=excluded.value"
+                            ),
+                            {"key": key, "v": json.dumps(val)},
+                        )
+                    await conn.commit()
+
+                await configure_wheel(
+                    wheel_enabled=True,
+                    wheel_buyers_only=False,
+                    wheel_resellers_enabled=True,
+                    wheel_claim_hours=2,
+                    wheel_service_panel=1,
+                )
+                assert (await c.get("wheel")).json()["reason"] == "wheel_wait"
+                for kind in ["points", "discount", "days", "volume", "service", "wallet"]:
+                    await conn.execute(text("UPDATE customers SET bonus_spins=1 WHERE id=:id"), {"id": cid})
+                    await configure_wheel(
+                        wheel_prizes=[
+                            {"kind": kind, "label": "win", "value": 5, "weight": 1},
+                            {"kind": "nothing", "label": "unused", "value": 0, "weight": 0},
+                        ]
+                    )
+                    spins = await asyncio.gather(c.post("wheel/spin"), c.post("wheel/spin"))
+                    assert sorted(r.status_code for r in spins) == [200, 409], (kind, [r.text for r in spins])
+                    won = next(r.json() for r in spins if r.is_success)
+                    assert won["prize"]["kind"] == kind and won["bonus_spins"] == 0 and won["won"]
+                    if kind == "discount":
+                        assert won["code"].startswith("W")
+                    if kind == "service":
+                        assert (
+                            await conn.execute(
+                                text(
+                                    "SELECT count(*) FROM orders WHERE source='wheel' AND params->>'wheel_spin'=:id"
+                                ),
+                                {"id": str(won["spin_id"])},
+                            )
+                        ).scalar_one() == 1
+                    if kind == "points":
+                        assert (
+                            await conn.execute(
+                                text("SELECT delta FROM club_entries WHERE event=:key"),
+                                {"key": f"wheel:{won['spin_id']}"},
+                            )
+                        ).scalar_one() == 5
+                for style, maximum in [("dice", 6), ("slot", 64)]:
+                    await conn.execute(
+                        text(
+                            "UPDATE wheel_spins SET created_at=now()-interval '2 days' WHERE customer_id=:id"
+                        ),
+                        {"id": cid},
+                    )
+                    await configure_wheel(wheel_style=style)
+                    rolled = (await c.post("wheel/spin")).json()
+                    assert 1 <= rolled["rolled"] <= maximum and rolled["spin_id"] == 0, rolled
                 c.headers["x-telegram-init-data"] = other
                 await conn.execute(text("UPDATE customers SET is_banned=true"))
                 await conn.commit()

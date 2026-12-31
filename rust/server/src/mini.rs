@@ -25,6 +25,7 @@ mod shop;
 mod stock;
 mod tickets;
 mod transfers;
+mod wheel;
 use crate::App;
 use axum::{
     Extension, Json, Router,
@@ -108,6 +109,8 @@ enum Op {
     Policy,
     Targets,
     WheelClaim,
+    WheelInfo,
+    WheelSpin,
     Dispute,
     Telemetry,
     Inbox,
@@ -353,6 +356,14 @@ pub fn routes() -> Router<App> {
         .route(
             "/api/webapp/wallet/transfer-policy",
             get(handle).layer(Extension(Op::Policy)),
+        )
+        .route(
+            "/api/webapp/wheel",
+            get(handle).layer(Extension(Op::WheelInfo)),
+        )
+        .route(
+            "/api/webapp/wheel/spin",
+            post(handle).layer(Extension(Op::WheelSpin)),
         )
         .route(
             "/api/webapp/wheel/claim",
@@ -646,6 +657,8 @@ async fn run(
             | Op::Policy
             | Op::Targets
             | Op::WheelClaim
+            | Op::WheelInfo
+            | Op::WheelSpin
             | Op::Dispute
             | Op::Telemetry
             | Op::Inbox
@@ -878,6 +891,9 @@ async fn run(
                 .await?
             }
             Op::Policy => history::policy(&mut tx, who.shop).await?,
+            Op::WheelInfo | Op::WheelSpin => {
+                wheel::run(&mut tx, who.shop, account.id, op == Op::WheelSpin).await?
+            }
             Op::WheelClaim => history::claim(&mut tx, who.shop, account.id, body).await?,
             Op::Targets => history::targets(&mut tx, who.shop, account.id, query).await?,
             Op::Dispute => {
