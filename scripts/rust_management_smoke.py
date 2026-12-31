@@ -95,6 +95,14 @@ async def seed(db, initial):
     await db.flush()
     db.add_all(
         [
+            m.ShopSetting(
+                shop_id=1,
+                key="cron_overrides",
+                value={
+                    "payments.sweep": {"enabled": False, "interval_seconds": 120},
+                    "worker.heartbeat": {"enabled": False, "interval_seconds": 10},
+                },
+            ),
             m.ShopSetting(shop_id=1, key="languages", value=["en"]),
             m.ShopSetting(shop_id=3, key="languages", value=["fa"]),
             m.ShopSetting(shop_id=3, key="trial_enabled", value=True),
@@ -289,7 +297,7 @@ async def seed(db, initial):
     await db.commit()
 
 
-def exercise(c, login):
+def exercise(c, login, cache):
     # Every registered operation in this batch must have at least one successful HTTP test.
     src = Path(__file__).resolve().parents[1] / "rust/server/src"
     registry = (src / "management/mod.rs").read_text()
@@ -330,6 +338,37 @@ def exercise(c, login):
         call("POST", path, {"count": 2, "amount": 1, "value": 10}, 403)
     c.headers["x-csrf-token"] = "test"
     call("DELETE", "categories/1", status=404)
+    from paurubot.worker import jobs, runner
+
+    report_key = "migration:1:last"
+    state_key = "cron:state:payments.sweep"
+    assert not cache.exists(report_key, state_key)
+    assert get("migration/last") == {"report": None}
+    assert cache.set(report_key, json.dumps({"imported": 19}), ex=120, nx=True)
+    try:
+        assert get("migration/last") == {"report": {"imported": 19}}
+        assert cache.set(state_key, json.dumps({"run_count": "8", "last_status": "ok"}), ex=120, nx=True)
+        try:
+            rows = get("system/crons")["items"]
+            assert [(r["name"], r["category"], r["default_interval"], r["protected"]) for r in rows] == [
+                (
+                    t.name,
+                    jobs.CRON_CATEGORIES.get(t.name, "system"),
+                    int(t.every),
+                    t.name in runner.CRON_PROTECTED,
+                )
+                for t in runner.PERIODIC
+            ]
+            tasks = {r["name"]: r for r in rows}
+            sweep = tasks["payments.sweep"]
+            assert sweep["run_count"] == 8 and sweep["last_status"] == "ok"
+            assert not sweep["enabled"] and sweep["effective_interval"] == 120
+            heartbeat = tasks["worker.heartbeat"]
+            assert heartbeat["enabled"] and heartbeat["effective_interval"] == heartbeat["default_interval"]
+        finally:
+            cache.delete(state_key)
+    finally:
+        cache.delete(report_key)
     results = get("search?q=demo")["items"]
     assert [r["kind"] for r in results] == ["customer", "service", "ticket"]
     assert get("search?q=%25%25")["items"] == []
@@ -915,6 +954,8 @@ def exercise(c, login):
     reports["staff_hub"] = get("resellers/1/hub")
     call("GET", "my/hub", status=404)
     login(3)
+    call("GET", "migration/last", status=403)
+    call("GET", "system/crons", status=403)
     call("GET", "resellers", status=403)
     call("GET", "resellers/1/hub", status=403)
     reports["own_hub"] = get("my/hub")
@@ -1078,7 +1119,7 @@ def probe(env, cache, key, token, initial, replacement):
                     assert c.delete(path + "/" + str(row["id"]), headers=headers).is_success
             from paurubot.auth.staff import _key_hash
 
-            results = exercise(c, login)
+            results = exercise(c, login, cache)
             login(1)
             change = "/api/auth/password"
             payload = {"current_password": initial, "new_password": replacement}

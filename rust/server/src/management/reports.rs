@@ -27,7 +27,10 @@ pub(super) const KINDS: &[&str] = &[
     "move",
 ];
 impl Request<'_> {
-    pub(crate) async fn warnings(self, app: &App, shop: i64, data: &mut Value) -> Result<()> {
+    pub(crate) async fn finish_report(self, app: &App, shop: i64, data: &mut Value) -> Result<()> {
+        if matches!(self.op, Crons | MigrationLast) {
+            return system::finish(app, shop, self.op, data).await;
+        }
         if self.op != Channels {
             return Ok(());
         }

@@ -496,7 +496,7 @@ async fn authorized(
             .execute(&mut tx, shop, data.staff_id, forced_locked, &grants, &off)
             .await?;
         tx.commit().await?;
-        req.warnings(app, shop, &mut payload).await?;
+        req.finish_report(app, shop, &mut payload).await?;
         return Ok(payload);
     }
     if matches!(action, Action::Readiness) {

@@ -18,6 +18,7 @@ mod plans;
 mod records;
 mod reports;
 pub(crate) mod stock;
+mod system;
 mod tools;
 use super::{
     App,
@@ -146,6 +147,8 @@ enum Op {
     Overrides,
     Media,
     Cards,
+    Crons,
+    MigrationLast,
     Telemetry,
     Deposits,
     Disputes,
@@ -213,6 +216,14 @@ pub struct Request<'a> {
 }
 pub fn routes() -> Router<App> {
     let router = Router::new()
+        .route(
+            "/api/admin/system/crons",
+            get(handle).layer(Extension(Crons)),
+        )
+        .route(
+            "/api/admin/migration/last",
+            get(handle).layer(Extension(MigrationLast)),
+        )
         .route(
             "/api/admin/resellers",
             get(handle).layer(Extension(ResellerDirectory)),
@@ -1211,6 +1222,8 @@ impl Request<'_> {
                 | Overrides
                 | Media
                 | Cards
+                | Crons
+                | MigrationLast
                 | Telemetry
                 | Deposits
                 | Disputes
@@ -1235,6 +1248,8 @@ impl Request<'_> {
             return permissions.contains(&"resellers.manage");
         }
         let key = match self.op {
+            Crons => "settings.read",
+            MigrationLast => "backups.manage",
             Texts | SaveText | ResetTexts | ResetText => "texts.write",
             GiftPreview | SendGift => "wallet.adjust",
             ResetTrial | TrialPreview => "settings.write",
@@ -1347,6 +1362,7 @@ impl Request<'_> {
                 messages::execute(&mut ctx, self, off).await
             }
             Settings | FxSettings => foxima::settings(&mut ctx, self.op, off).await,
+            MigrationLast | Crons => system::read(&mut ctx, self.op).await,
             Files | Shelves | Overrides | Media | Cards | Telemetry | Deposits | Disputes
             | Tronado | TrustQueue => foxima::read(&mut ctx, self).await,
             AddFile | AddShelf | AddItems | AddMap | SetOverride | AddCard | IgnoreDeposit
