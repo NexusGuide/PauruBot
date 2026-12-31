@@ -1504,10 +1504,69 @@ async def main():
                     used_bytes=1,
                     sub_token=uuid4().hex,
                 )
+                preview_plan = await insert_fixture(
+                    m.Plan,
+                    title="Preview",
+                    panel_id=renewal_panel,
+                    data_gb=2,
+                    days=10,
+                    renew_mode="extend_carry",
+                )
+                preview_order = await insert_fixture(
+                    m.Order,
+                    customer_id=merchant_id,
+                    kind="renew",
+                    status="pending",
+                    amount=57,
+                    service_id=service,
+                    plan_id=preview_plan,
+                )
+                await conn.commit()
+                preview_url = f"orders/{preview_order}/renewal-preview"
+                c.headers["x-telegram-init-data"] = child_data(user + 1)
+                assert (await c.get(preview_url)).status_code == 404
+                c.headers["x-telegram-init-data"] = child_data(user + 2)
+                from paurubot.core import renewal_preview
+                from paurubot.core import settings as preview_settings
+
+                async def compare_preview():
+                    result = await c.get(preview_url)
+                    assert result.is_success, result.text
+                    data = result.json()
+                    async with AsyncSession(conn) as session:
+                        reference = await renewal_preview.for_order(
+                            session,
+                            await session.get(m.Customer, merchant_id),
+                            await session.get(m.Order, preview_order),
+                        )
+                    for key in ["computed_at", "valid_until"]:
+                        assert (
+                            abs(
+                                (
+                                    datetime.fromisoformat(data.pop(key))
+                                    - datetime.fromisoformat(reference.pop(key))
+                                ).total_seconds()
+                            )
+                            < 10
+                        )
+                    assert data == reference, (data, reference)
+                    return data
+
+                assert (await compare_preview())["after"]["data_limit"] == 2 * 1024**3 + 100
                 await conn.execute(
                     m.ShopSetting.__table__.insert(),
                     {"shop_id": 2, "key": "renew_queue_when_active", "value": True},
                 )
+                await conn.commit()
+                preview_settings.invalidate(2)
+                assert (await compare_preview())["timing"] == "queued"
+                await conn.execute(
+                    m.Order.__table__.update()
+                    .where(m.Order.id == preview_order)
+                    .values(params={"volume_only": True})
+                )
+                await conn.commit()
+                assert (await compare_preview())["timing"] == "volume"
                 for options, wanted in [
                     ({}, expiry),
                     ({"volume_only": True}, None),
@@ -1558,6 +1617,7 @@ async def main():
                     else:
                         assert status == "paused" and "queued_until" not in params
                     await conn.commit()
+                assert (await c.get(preview_url)).json()["detail"] == "renewal_preview_busy"
                 direct_id = await insert_fixture(
                     m.Order, customer_id=merchant_id, kind="purchase", status="pending", amount=75
                 )

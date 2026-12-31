@@ -16,6 +16,7 @@ mod orders;
 mod payments;
 mod payout;
 mod preferences;
+mod preview;
 mod receipts;
 mod reports;
 mod reviews;
@@ -85,6 +86,7 @@ enum Op {
     Order,
     CancelOrder,
     PayOrder,
+    PreviewRenewal,
     Services,
     Rename,
     Volume,
@@ -224,6 +226,10 @@ pub fn routes() -> Router<App> {
         .route(
             "/api/webapp/orders/{order_id}",
             get(handle).layer(Extension(Op::Order)),
+        )
+        .route(
+            "/api/webapp/orders/{order_id}/renewal-preview",
+            get(handle).layer(Extension(Op::PreviewRenewal)),
         )
         .route(
             "/api/webapp/orders/{order_id}/pay",
@@ -613,6 +619,7 @@ async fn run(
             | Op::Order
             | Op::CancelOrder
             | Op::PayOrder
+            | Op::PreviewRenewal
             | Op::Services
             | Op::Rename
             | Op::Volume
@@ -729,6 +736,15 @@ async fn run(
                     account.id,
                     path.get("payment_id").copied(),
                     query,
+                )
+                .await?
+            }
+            Op::PreviewRenewal => {
+                preview::read(
+                    &mut tx,
+                    who.shop,
+                    account.id,
+                    *path.get("order_id").ok_or(BAD)?,
                 )
                 .await?
             }
