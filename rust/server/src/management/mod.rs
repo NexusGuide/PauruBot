@@ -147,6 +147,8 @@ enum Op {
     Overrides,
     Media,
     Cards,
+    UpdateCron,
+    RunCron,
     Crons,
     MigrationLast,
     Telemetry,
@@ -200,6 +202,7 @@ enum Op {
 }
 #[derive(Clone, Copy)]
 pub struct Request<'a> {
+    app: &'a App,
     report_profile: Option<i64>,
     query: &'a HashMap<String, String>,
     op: Op,
@@ -496,6 +499,14 @@ pub fn routes() -> Router<App> {
         return router;
     }
     router
+        .route(
+            "/api/admin/system/crons/{name}",
+            put(handle).layer(Extension(UpdateCron)),
+        )
+        .route(
+            "/api/admin/system/crons/{name}/run",
+            post(handle).layer(Extension(RunCron)),
+        )
         .route(
             "/api/admin/partner-bots/network/presets",
             post(handle).layer(Extension(CreatePreset)),
@@ -958,7 +969,13 @@ async fn handle(
         .filter(|_| {
             !matches!(
                 op,
-                DeleteButtons | SetMedia | DeleteMedia | SaveText | ResetText
+                UpdateCron
+                    | RunCron
+                    | DeleteButtons
+                    | SetMedia
+                    | DeleteMedia
+                    | SaveText
+                    | ResetText
             )
         })
         .map(|s| s.parse::<i64>())
@@ -1052,6 +1069,7 @@ async fn handle(
             | SaveDiscount
             | Update
             | Note
+            | UpdateCron
             | SaveButtons
     ) {
         let mime = headers
@@ -1071,13 +1089,17 @@ async fn handle(
         }
     }
     let req = Request {
+        app: &app,
         report_profile: None,
         query: &query,
         op,
         id,
         body: &body,
         locale: params.get("locale").map(String::as_str),
-        text_key: params.get("key").map(String::as_str),
+        text_key: params
+            .get("key")
+            .or_else(|| params.get("name"))
+            .map(String::as_str),
         binding,
         set_id: params
             .get("set_id")
@@ -1248,6 +1270,7 @@ impl Request<'_> {
             return permissions.contains(&"resellers.manage");
         }
         let key = match self.op {
+            UpdateCron | RunCron => "settings.write",
             Crons => "settings.read",
             MigrationLast => "backups.manage",
             Texts | SaveText | ResetTexts | ResetText => "texts.write",
@@ -1362,6 +1385,7 @@ impl Request<'_> {
                 messages::execute(&mut ctx, self, off).await
             }
             Settings | FxSettings => foxima::settings(&mut ctx, self.op, off).await,
+            UpdateCron | RunCron => system::change(&mut ctx, self).await,
             MigrationLast | Crons => system::read(&mut ctx, self.op).await,
             Files | Shelves | Overrides | Media | Cards | Telemetry | Deposits | Disputes
             | Tronado | TrustQueue => foxima::read(&mut ctx, self).await,

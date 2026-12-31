@@ -318,6 +318,7 @@ def exercise(c, login, cache):
             route = re.sub(r"/(\d+|[a-f0-9]{24})(?=/|$)", "/{}", path.split("?")[0])
             route = re.sub(r"^texts/(fa|en)/[^/]+$", "texts/{}/{}", route)
             route = re.sub(r"^lotteries/\{\}/(draw|cancel)$", "lotteries/{}/{}", route)
+            route = re.sub(r"^system/crons/[^/]+", "system/crons/{}", route)
             passed.add((method, route.replace("section-media/start", "section-media/{}")))
         return r.json()
 
@@ -369,6 +370,28 @@ def exercise(c, login, cache):
             cache.delete(state_key)
     finally:
         cache.delete(report_key)
+    cron = "system/crons/"
+    beat = cron + "worker.heartbeat"
+    call("PUT", beat, {"enabled": False}, 422)
+    call("PUT", beat, {"interval_seconds": 29}, 422)
+    call("PUT", cron + "unknown", {}, 404)
+    assert put(beat, enabled=True, reset_interval=True)["effective_interval"] == 30
+    sweep_path = cron + "payments.sweep"
+    assert put(sweep_path, interval_seconds=60) == dict(
+        name="payments.sweep", enabled=False, effective_interval=60, custom_interval=60
+    )
+    assert put(sweep_path, enabled=True, reset_interval=True)["custom_interval"] is None
+    assert (
+        next(t for t in get("system/crons")["items"] if t["name"] == "payments.sweep")["effective_interval"]
+        == 30
+    )
+    run_key = "cron:run_now:worker.heartbeat"
+    assert not cache.exists(run_key)
+    try:
+        assert call("POST", beat + "/run") == {"ok": True, "name": "worker.heartbeat"}
+        assert cache.get(run_key) == b"1" and 0 < cache.ttl(run_key) <= 300
+    finally:
+        cache.delete(run_key)
     results = get("search?q=demo")["items"]
     assert [r["kind"] for r in results] == ["customer", "service", "ticket"]
     assert get("search?q=%25%25")["items"] == []
