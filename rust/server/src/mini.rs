@@ -18,6 +18,7 @@ mod payout;
 mod preferences;
 mod preview;
 mod receipts;
+mod referral;
 mod reports;
 mod reviews;
 mod services;
@@ -97,6 +98,7 @@ enum Op {
     Logo,
     Discounts,
     Gift,
+    ReferralClaim,
     TransferQuote,
     TransferConfirm,
     Reviews,
@@ -176,6 +178,10 @@ pub fn routes() -> Router<App> {
         .route(
             "/api/webapp/wallet/transfers/confirm",
             post(handle).layer(Extension(Op::TransferConfirm)),
+        )
+        .route(
+            "/api/webapp/referral/claim",
+            post(handle).layer(Extension(Op::ReferralClaim)),
         )
         .route(
             "/api/webapp/wallet/gift",
@@ -659,6 +665,7 @@ async fn run(
             | Op::Logo
             | Op::Discounts
             | Op::Gift
+            | Op::ReferralClaim
             | Op::TransferQuote
             | Op::TransferConfirm
             | Op::Reviews
@@ -837,6 +844,7 @@ async fn run(
                 return logo::serve(&mut redis, &who).await;
             }
             Op::Discounts => discounts::list(&mut tx, who.shop, account.id, query).await?,
+            Op::ReferralClaim => referral::claim(&mut tx, who.shop, account.id).await?,
             Op::Gift => gifts::redeem(&mut tx, &mut redis, &who, account.id, body).await?,
             Op::TransferQuote => {
                 transfers::quote(&mut tx, who.shop, account.id, &master, body).await?

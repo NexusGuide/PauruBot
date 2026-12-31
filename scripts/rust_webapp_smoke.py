@@ -1774,7 +1774,7 @@ async def main():
                 assert not info["enabled"] and info["last_spin"]["kind"] == "volume", info
                 assert (await c.post("wheel/spin")).status_code == 409
 
-                async def configure_wheel(**cfg):
+                async def configure_shop(**cfg):
                     for key, val in cfg.items():
                         await conn.execute(
                             text(
@@ -1784,7 +1784,7 @@ async def main():
                         )
                     await conn.commit()
 
-                await configure_wheel(
+                await configure_shop(
                     wheel_enabled=True,
                     wheel_buyers_only=False,
                     wheel_resellers_enabled=True,
@@ -1794,7 +1794,7 @@ async def main():
                 assert (await c.get("wheel")).json()["reason"] == "wheel_wait"
                 for kind in ["points", "discount", "days", "volume", "service", "wallet"]:
                     await conn.execute(text("UPDATE customers SET bonus_spins=1 WHERE id=:id"), {"id": cid})
-                    await configure_wheel(
+                    await configure_shop(
                         wheel_prizes=[
                             {"kind": kind, "label": "win", "value": 5, "weight": 1},
                             {"kind": "nothing", "label": "unused", "value": 0, "weight": 0},
@@ -1829,9 +1829,51 @@ async def main():
                         ),
                         {"id": cid},
                     )
-                    await configure_wheel(wheel_style=style)
+                    await configure_shop(wheel_style=style)
                     rolled = (await c.post("wheel/spin")).json()
                     assert 1 <= rolled["rolled"] <= maximum and rolled["spin_id"] == 0, rolled
+                claim_path = "referral/claim"
+                assert (await c.post(claim_path)).json()["detail"] == "referral_config_off"
+                await configure_shop(
+                    referral_enabled=True,
+                    referral_reward_mode="both",
+                    referral_config_every=2,
+                    referral_config_counts="purchase",
+                    referral_config_source="custom",
+                    referral_config_panel_id=1,
+                )
+                await conn.execute(
+                    m.Customer.__table__.insert(),
+                    [
+                        {"shop_id": 1, "telegram_id": 90000000 + i, "referrer_id": cid, "is_banned": i == 4}
+                        for i in range(5)
+                    ],
+                )
+                await conn.commit()
+                assert (await c.post(claim_path)).json()["detail"] == "referral_config_not_enough"
+                await configure_shop(referral_config_counts="join")
+                rewards = await asyncio.gather(c.post(claim_path), c.post(claim_path))
+                assert sorted(r.status_code for r in rewards) == [200, 409], [r.text for r in rewards]
+                reward = next(r.json() for r in rewards if r.is_success)
+                assert (
+                    reward["cash"] and reward["config"]["available"] == 1 and reward["config"]["counted"] == 4
+                ), reward
+                assert next(r.json()["detail"] for r in rewards if not r.is_success) == "referral_config_wait"
+                await conn.execute(
+                    text("UPDATE orders SET status='failed' WHERE id=:oid"), {"oid": reward["order_id"]}
+                )
+                await conn.execute(
+                    text(
+                        "UPDATE referral_claims SET created_at=now()-interval '10 seconds' WHERE customer_id=:id"
+                    ),
+                    {"id": cid},
+                )
+                await configure_shop(
+                    referral_reward_mode="config", referral_config_source="plan", referral_config_plan_id=1
+                )
+                plan_reward = (await c.post(claim_path)).json()
+                assert not plan_reward["cash"] and plan_reward["config"]["available"] == 1, plan_reward
+                assert plan_reward["config"]["reward"]["plan_title"] == "Test"
                 c.headers["x-telegram-init-data"] = other
                 await conn.execute(text("UPDATE customers SET is_banned=true"))
                 await conn.commit()
