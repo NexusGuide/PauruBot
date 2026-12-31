@@ -84,6 +84,8 @@ enum Op {
     Resume,
     Receipts,
     Receipt,
+    ReceiptUpload,
+    LegacyReceipt,
     Order,
     CancelOrder,
     PayOrder,
@@ -458,6 +460,18 @@ pub fn routes() -> Router<App> {
         )
         .layer(DefaultBodyLimit::max(16384))
         .route(
+            "/api/webapp/payments/{payment_id}/receipt-upload",
+            post(handle)
+                .layer::<_, std::convert::Infallible>(Extension(Op::ReceiptUpload))
+                .layer(DefaultBodyLimit::max(receipts::MAX + 16384)),
+        )
+        .route(
+            "/api/webapp/payments/{payment_id}/receipt",
+            post(handle)
+                .layer::<_, std::convert::Infallible>(Extension(Op::LegacyReceipt))
+                .layer(DefaultBodyLimit::max(receipts::MAX + 16384)),
+        )
+        .route(
             "/api/webapp/tickets/{ticket_id}/attachments",
             post(handle)
                 .layer::<_, std::convert::Infallible>(Extension(Op::Upload))
@@ -632,6 +646,8 @@ async fn run(
             | Op::Resume
             | Op::Receipts
             | Op::Receipt
+            | Op::LegacyReceipt
+            | Op::ReceiptUpload
             | Op::Order
             | Op::CancelOrder
             | Op::PayOrder
@@ -745,6 +761,18 @@ async fn run(
                     path.get("payment_id").copied(),
                     op,
                     query,
+                )
+                .await?
+            }
+            Op::LegacyReceipt | Op::ReceiptUpload => {
+                receipts::submit(
+                    &mut tx,
+                    &who,
+                    account.id,
+                    *path.get("payment_id").ok_or(BAD)?,
+                    headers,
+                    body,
+                    op == Op::LegacyReceipt,
                 )
                 .await?
             }

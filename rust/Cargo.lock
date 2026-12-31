@@ -1218,6 +1218,7 @@ dependencies = [
  "hmac",
  "idna",
  "image",
+ "multer",
  "pauru-core",
  "redis",
  "reqwest",

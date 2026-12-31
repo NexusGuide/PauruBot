@@ -487,13 +487,38 @@ async def main():
                 receipt_path = f"payments/{payment_id}/receipt-state"
                 receipt = (await c.get(receipt_path)).json()
                 assert receipt == expected_receipt, (receipt, expected_receipt)
+                upload = f"payments/{payment_id}/receipt-upload"
+                legacy = f"payments/{payment_id}/receipt"
+                invalid = {"file": ("test.jpg", b"not an image", "image/jpeg")}
+                revision = {"expected_revision": receipt["revision"]}
+                assert (await c.post(upload, files=invalid)).status_code == 422
+                assert (await c.post(legacy, files=invalid)).json()["detail"] == "receipt_revision_required"
+                assert (await c.post(upload, files=invalid, data={"expected_revision": "0" * 64})).json()[
+                    "detail"
+                ] == "receipt_state_changed"
+                assert (await c.post(upload, files=invalid, data=revision)).json()[
+                    "detail"
+                ] == "receipt_invalid_image"
+                assert (await c.post(legacy, files=invalid, data=revision)).json()[
+                    "detail"
+                ] == "receipt_invalid_image"
+                assert (
+                    await c.post(
+                        upload, files={"file": ("big.jpg", b"x" * (8 * 1024 * 1024 + 1))}, data=revision
+                    )
+                ).status_code == 413
+                assert (await c.get(receipt_path)).json() == receipt
                 assert (await c.get("receipts")).json() == {"items": [receipt], "next_before": None}
                 assert (await c.get(f"receipts?before={payment_id}")).json()["items"] == []
                 await conn.execute(
                     text("UPDATE payments SET status='verifying' WHERE id=:pid"), {"pid": payment_id}
                 )
                 await conn.commit()
-                assert (await c.get(receipt_path)).json()["phase"] == "under_review"
+                reviewed = (await c.get(receipt_path)).json()
+                assert reviewed["phase"] == "under_review"
+                assert (
+                    await c.post(upload, files=invalid, data={"expected_revision": reviewed["revision"]})
+                ).json()["detail"] == "payment_not_waiting"
                 await conn.execute(
                     m.Order.__table__.insert(),
                     [
