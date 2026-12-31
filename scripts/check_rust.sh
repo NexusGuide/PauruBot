@@ -29,3 +29,4 @@ python scripts/rust_fulfillment.py
 python scripts/rust_keyboards.py
 python scripts/rust_server_smoke.py "$CARGO_TARGET_DIR/debug/pauru-server"
 python scripts/rust_management_smoke.py "$CARGO_TARGET_DIR/debug/pauru-server"
+python scripts/rust_webapp_smoke.py "$CARGO_TARGET_DIR/debug/pauru-server"

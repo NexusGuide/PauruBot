@@ -161,10 +161,27 @@ pub(super) async fn submit(
     a: &Account,
     reply: Option<i64>,
     body: Bytes,
+    upload: Option<&HeaderMap>,
 ) -> Result<Value> {
     use pauru_server::queue::{Job, enqueue};
-    let data = Submission::parse(&body, reply.is_none())?;
-    let digest = data.digest();
+    let (data, digest, mime) = if let Some(h) = upload {
+        let (key, mime, digest) = media::parameters(h, &body)?;
+        (
+            Submission {
+                subject: None,
+                text: String::new(),
+                request_key: Some(key),
+                department_id: None,
+                service_id: None,
+            },
+            digest,
+            Some(mime),
+        )
+    } else {
+        let data = Submission::parse(&body, reply.is_none())?;
+        let digest = data.digest();
+        (data, digest, None)
+    };
     let cfg = &a.settings;
     let code = if reply.is_some() { 409 } else { 400 };
     sqlx::query("SELECT id FROM customers WHERE shop_id=$1 AND id=$2 FOR UPDATE")
@@ -180,7 +197,7 @@ pub(super) async fn submit(
     };
     if let Some(key) = &data.request_key {
         let previous: Option<(i64, Option<String>)> = if let Some(id) = reply {
-            sqlx::query_as("SELECT ticket_id::bigint,request_hash FROM ticket_messages WHERE ticket_id=$1 AND author_type='customer' AND author_id=$2 AND request_key=$3").bind(id).bind(a.id).bind(key).fetch_optional(&mut **tx).await?
+            sqlx::query_as("SELECT id::bigint,request_hash FROM ticket_messages WHERE ticket_id=$1 AND author_type='customer' AND author_id=$2 AND request_key=$3").bind(id).bind(a.id).bind(key).fetch_optional(&mut **tx).await?
         } else {
             sqlx::query_as("SELECT id::bigint,request_hash FROM tickets WHERE shop_id=$1 AND customer_id=$2 AND request_key=$3").bind(shop).bind(a.id).bind(key).fetch_optional(&mut **tx).await?
         };
@@ -188,7 +205,11 @@ pub(super) async fn submit(
             if old.as_ref() != Some(&digest) {
                 return Err(Fail(409, "ticket_request_conflict"));
             }
-            return view(tx, id).await;
+            let mut response = view(tx, reply.unwrap_or(id)).await?;
+            if upload.is_some() {
+                response["message_id"] = json!(id);
+            }
+            return Ok(response);
         }
     }
     let context = if let Some(service) = data.service_id {
@@ -204,11 +225,26 @@ pub(super) async fn submit(
     if data.text.chars().count() as i64 > cfg["ticket_body_max"].as_i64().unwrap_or(3500) {
         return Err(Fail(code, "ticket_body_long"));
     }
+    if upload.is_some() {
+        if closed && !reopen {
+            return Err(Fail(409, "ticket_closed"));
+        }
+        if cfg["ticket_files_enabled"] == false {
+            return Err(Fail(400, "ticket_files_disabled"));
+        }
+        if body.len() as i64 > cfg["ticket_file_mb"].as_i64().unwrap_or(4).clamp(0, 4) * 1024 * 1024
+        {
+            return Err(Fail(400, "ticket_file_too_large"));
+        }
+    }
     let limit = cfg["ticket_message_limit"].as_i64().unwrap_or(0);
     if limit > 0 {
         let count:i64=sqlx::query_scalar("SELECT count(*) FROM ticket_messages m JOIN tickets t ON t.id=m.ticket_id WHERE t.shop_id=$1 AND t.customer_id=$2 AND m.author_type='customer' AND m.created_at>=now()-($3::bigint*interval '1 minute')").bind(shop).bind(a.id).bind(cfg["ticket_window_minutes"].as_i64().unwrap_or(10)).fetch_one(&mut **tx).await?;
         if count >= limit {
-            return Err(Fail(code, "ticket_rate_limited"));
+            return Err(Fail(
+                if upload.is_some() { 400 } else { code },
+                "ticket_rate_limited",
+            ));
         }
     }
     if closed && !reopen {
@@ -222,6 +258,13 @@ pub(super) async fn submit(
             return Err(Fail(code, "feature_locked_by_parent"));
         }
     }
+    let file = if let Some(mime) = mime {
+        let file = media::validate(body, mime).await?;
+        media::quota(tx, shop, a.id, reply.ok_or(BAD)?, file.data.len() as i64).await?;
+        Some(file)
+    } else {
+        None
+    };
     if reply.is_none() || closed {
         let count: i64 = sqlx::query_scalar(
             "SELECT count(*) FROM tickets WHERE customer_id=$1 AND status<>'closed'",
@@ -245,7 +288,12 @@ pub(super) async fn submit(
         }
         sqlx::query_scalar("INSERT INTO tickets(shop_id,customer_id,subject,status,source,department_id,service_id,service_context,request_key,request_hash,last_customer_at,created_at,updated_at) VALUES($1,$2,$3,'open','webapp',$4,$5,$6,$7,$8,now(),now(),now()) RETURNING id::bigint").bind(shop).bind(a.id).bind(data.subject).bind(data.department_id).bind(data.service_id).bind(context).bind(&data.request_key).bind(&digest).fetch_one(&mut **tx).await?
     };
-    let message:i64=sqlx::query_scalar("INSERT INTO ticket_messages(ticket_id,author_type,author_id,text,request_key,request_hash,created_at) VALUES($1,'customer',$2,$3,$4,$5,now()) RETURNING id::bigint").bind(id).bind(a.id).bind(data.text).bind(reply.and(data.request_key)).bind(reply.map(|_|digest)).fetch_one(&mut **tx).await?;
+    let message: i64 = if let Some(file) = file {
+        sqlx::query_scalar("INSERT INTO ticket_messages(ticket_id,author_type,author_id,request_key,request_hash,created_at,attachment_kind,attachment_size,attachment_data,attachment_mime,attachment_name) VALUES($1,'customer',$2,$3,$4,now(),$5,$6,$7,$8,$9) RETURNING id::bigint")
+        .bind(id).bind(a.id).bind(data.request_key).bind(digest).bind(if file.mime.starts_with("image/"){"photo"}else{"document"}).bind(file.data.len() as i32).bind(file.data).bind(file.mime).bind(file.name).fetch_one(&mut **tx).await?
+    } else {
+        sqlx::query_scalar("INSERT INTO ticket_messages(ticket_id,author_type,author_id,text,request_key,request_hash,created_at) VALUES($1,'customer',$2,$3,$4,$5,now()) RETURNING id::bigint").bind(id).bind(a.id).bind(data.text).bind(reply.and(data.request_key)).bind(reply.map(|_|digest)).fetch_one(&mut **tx).await?
+    };
     enqueue(
         tx,
         Job {
@@ -260,5 +308,9 @@ pub(super) async fn submit(
         None,
     )
     .await?;
-    view(tx, id).await
+    let mut response = view(tx, id).await?;
+    if upload.is_some() {
+        response["message_id"] = json!(message);
+    }
+    Ok(response)
 }

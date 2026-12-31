@@ -662,7 +662,70 @@ async def main():
                 assert (await c.post("tickets", json=dict(opening, request_key=None))).json()[
                     "detail"
                 ] == "ticket_limit"
+                upload = f"tickets/{tid}/attachments"
+                meta = {"x-ticket-request-key": uuid4().hex, "content-type": "text/plain; charset=utf-8"}
+                data = "\ufeffمتن تست".encode()
+                assert (await c.post(upload, content=b"no key")).status_code == 422
+                assert (await c.post(upload, headers=meta, content=b"<SVG>")).status_code == 415
+                assert (await c.post(upload, headers=meta, content=b"\x00")).status_code == 415
+                result = await c.post(upload, headers=meta, content=data)
+                assert result.status_code == 200, result.text[:180]
+                mid = result.json()["message_id"]
+                assert (await c.post(upload, headers=meta, content=data)).json() == result.json()
+                assert (await c.post(upload, headers=meta, content=b"different")).status_code == 409
+                path = f"tickets/{tid}/messages/{mid}/attachment"
+                attached = await c.get(path)
+                assert attached.content == "متن تست".encode()
+                assert attached.headers["x-content-type-options"] == "nosniff"
+                assert "sandbox" in attached.headers["content-security-policy"]
+                assert "attachment.txt" in attached.headers["content-disposition"]
+                fingerprint = hashlib.sha256(
+                    json.dumps(
+                        {"file": hashlib.sha256(data).hexdigest(), "mime": "text/plain"}, sort_keys=True
+                    ).encode()
+                ).hexdigest()
+                assert (
+                    await conn.scalar(
+                        text("SELECT request_hash FROM ticket_messages WHERE id=:mid"), {"mid": mid}
+                    )
+                    == fingerprint
+                )
+                assert (
+                    await conn.scalar(
+                        text(
+                            "SELECT count(*) FROM jobs WHERE kind='ticket_new_message' AND (payload->>'message_id')::bigint=:mid"
+                        ),
+                        {"mid": mid},
+                    )
+                    == 1
+                )
+                await conn.execute(
+                    text(
+                        "UPDATE ticket_messages SET attachment_expired=true,attachment_data=NULL WHERE id=:mid"
+                    ),
+                    {"mid": mid},
+                )
+                await conn.commit()
+                assert (await c.get(path)).status_code == 410
+                assert (await c.post(upload, headers=meta, content=data)).json() == result.json()
+                from io import BytesIO
+
+                from PIL import Image
+
+                sample = BytesIO()
+                Image.new("RGB", (5, 5), "red").save(sample, "PNG")
+                media = {"x-ticket-request-key": uuid4().hex, "content-type": "image/png"}
+                image = await c.post(upload, headers=media, content=sample.getvalue() + b"trailing metadata")
+                assert image.status_code == 200, image.text[:100]
+                image_path = f"tickets/{tid}/messages/{image.json()['message_id']}/attachment"
+                downloaded = await c.get(image_path)
+                assert (
+                    downloaded.content.startswith(b"\x89PNG")
+                    and b"trailing metadata" not in downloaded.content
+                )
                 c.headers["x-telegram-init-data"] = raw
+                assert (await c.get(image_path)).status_code == 404
+                assert (await c.post(upload, headers=meta, content=data)).status_code == 404
                 assert (await c.get("own/admins")).status_code == 403
                 child_token = secrets.token_urlsafe(32)
                 child_cipher = secretbox._fernet(env["MASTER_KEY"].encode(), "bot-token")

@@ -10,6 +10,7 @@ mod history;
 mod inbox;
 mod logo;
 mod lottery;
+mod media;
 mod merchant;
 mod orders;
 mod payments;
@@ -119,6 +120,8 @@ enum Op {
     Locale,
     History,
     Groups,
+    Attachment,
+    Upload,
     Tickets,
     Thread,
     Close,
@@ -417,6 +420,16 @@ pub fn routes() -> Router<App> {
             post(handle).layer(Extension(Op::Phone)),
         )
         .layer(DefaultBodyLimit::max(16384))
+        .route(
+            "/api/webapp/tickets/{ticket_id}/attachments",
+            post(handle)
+                .layer::<_, std::convert::Infallible>(Extension(Op::Upload))
+                .layer(DefaultBodyLimit::max(media::MAX)),
+        )
+        .route(
+            "/api/webapp/tickets/{ticket_id}/messages/{message_id}/attachment",
+            get(handle).layer(Extension(Op::Attachment)),
+        )
 }
 #[derive(Debug)]
 struct Fail(u16, &'static str);
@@ -450,7 +463,7 @@ async fn handle(
         )
             .into_response(),
     };
-    if matches!(op, Op::Logo | Op::ReviewImage) && response.status().is_success() {
+    if matches!(op, Op::Logo | Op::ReviewImage | Op::Attachment) && response.status().is_success() {
         return response;
     }
     response.headers_mut().insert(
@@ -610,6 +623,8 @@ async fn run(
             | Op::SaveNote
             | Op::Help
             | Op::Editor
+            | Op::Upload
+            | Op::Attachment
             | Op::Tickets
             | Op::Thread
             | Op::Close
@@ -810,13 +825,24 @@ async fn run(
                 .await?
             }
             Op::Help | Op::Editor => help::project(&mut tx, who.shop, op == Op::Editor).await?,
-            Op::Open | Op::Reply => {
+            Op::Attachment => {
+                return media::download(
+                    tx,
+                    &who,
+                    account.id,
+                    id,
+                    *path.get("message_id").ok_or(BAD)?,
+                )
+                .await;
+            }
+            Op::Open | Op::Reply | Op::Upload => {
                 tickets::submit(
                     &mut tx,
                     who.shop,
                     &account,
-                    (op == Op::Reply).then_some(id),
+                    (op != Op::Open).then_some(id),
                     body,
+                    (op == Op::Upload).then_some(headers),
                 )
                 .await?
             }

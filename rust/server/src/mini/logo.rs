@@ -72,7 +72,7 @@ pub(super) async fn serve(redis: &mut MultiplexedConnection, who: &Identity) -> 
     )
         .into_response())
 }
-async fn download(
+pub(super) async fn download(
     client: &reqwest::Client,
     who: &Identity,
     id: &str,
