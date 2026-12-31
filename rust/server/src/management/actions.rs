@@ -335,7 +335,6 @@ pub(super) async fn reject_payment(c: &mut Context<'_>, id: i64, body: &Value) -
         c.owned("payments", id).await?;
         return Err(Failure::Conflict("payment_already_reviewed"));
     }
-    let label:String=sqlx::query_scalar("SELECT left(coalesce(nullif(display_name,''),nullif(username,''),'#'||id::text),96) FROM staff WHERE id=$1").bind(c.staff).fetch_one(&mut *c.db).await?;
     c.audit(
         "payment.rejected",
         "payment",
@@ -352,14 +351,7 @@ pub(super) async fn reject_payment(c: &mut Context<'_>, id: i64, body: &Value) -
         None,
     )
     .await?;
-    queue_job(
-        c,
-        "notify",
-        "review_decided",
-        json!({"payment_id":id,"outcome":"rejected","by":label}),
-        None,
-    )
-    .await?;
+    announce_review(c, id, "rejected").await?;
     crate::commerce::payment_view(&mut row);
     Ok(timestamps::normalize(json!({"payment":row})))
 }
@@ -405,4 +397,16 @@ pub(super) async fn old_receipts(c: &mut Context<'_>, body: &Value) -> Result<Va
         }
     }
     Ok(json!({"ids":ids}))
+}
+
+pub(super) async fn announce_review(c: &mut Context<'_>, id: i64, outcome: &str) -> Result<()> {
+    let label:String=sqlx::query_scalar("SELECT left(coalesce(nullif(display_name,''),nullif(username,''),'#'||id::text),96) FROM staff WHERE id=$1").bind(c.staff).fetch_one(&mut *c.db).await?;
+    queue_job(
+        c,
+        "notify",
+        "review_decided",
+        json!({"payment_id":id,"outcome":outcome,"by":label}),
+        None,
+    )
+    .await
 }

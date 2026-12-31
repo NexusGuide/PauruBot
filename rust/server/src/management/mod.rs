@@ -1514,3 +1514,20 @@ pub(crate) async fn reject_review(
     let result = actions::reject_payment(&mut ctx, id, body).await?;
     Ok(serde_json::json!({"status":result["payment"]["status"]}))
 }
+
+pub(crate) async fn record_approval(
+    db: &mut PgConnection,
+    shop: i64,
+    staff: i64,
+    id: i64,
+) -> Result<()> {
+    let mut ctx = Context {
+        db,
+        shop,
+        staff,
+        cid: None,
+    };
+    ctx.audit("payment.approved", "payment", Some(id), None, None)
+        .await?;
+    actions::announce_review(&mut ctx, id, "approved").await
+}

@@ -1346,12 +1346,62 @@ async def main():
                 )
                 await conn.commit()
                 assert (await c.get(review_url)).status_code == 403
+                approve_url = f"{review_url}/{review_ids[3]}/approve"
+                assert (await c.post(approve_url)).status_code == 403
                 reject_url = f"{review_url}/{review_ids[0]}/reject"
                 assert (await c.post(reject_url, json={})).status_code == 403
                 c.headers["x-telegram-init-data"] = child_data(user + 2)
                 assert (await c.post(reject_url, json={"reason": "a" * 201})).status_code == 422
+                assert (await c.post(f"{review_url}/{review_ids[5]}/approve")).status_code == 400
+                wallet = text(
+                    "SELECT coalesce(sum(balance),0) FROM ledger_accounts WHERE shop_id=2 AND customer_id=:id AND kind='wallet'"
+                )
+                before = (await conn.execute(wallet, {"id": merchant_id})).scalar_one()
+                await conn.commit()
+                approved = await c.post(approve_url)
+                assert approved.json() == {"status": "paid", "order_settled": False}, approved.text
+                assert (await c.post(approve_url)).status_code == 400
+                assert (await c.post(f"{review_url}/{review_ids[3]}/reject", json={})).status_code == 409
+                assert (await conn.execute(wallet, {"id": merchant_id})).scalar_one() == before + 123
+                assert (
+                    await conn.execute(
+                        text(
+                            "SELECT amount,provider_tx_id,fulfilled_at IS NOT NULL FROM payments WHERE id=:id"
+                        ),
+                        {"id": review_ids[3]},
+                    )
+                ).one() == (123, "private", True)
+                assert (
+                    await conn.execute(
+                        text(
+                            "SELECT count(*) FROM audit_log WHERE shop_id=2 AND action='payment.approved' AND entity_id=:id"
+                        ),
+                        {"id": review_ids[3]},
+                    )
+                ).scalar_one() == 1
+                await conn.commit()
                 assert (await c.post(f"{review_url}/{review_ids[-1]}/reject", json={})).status_code == 409
                 assert (await c.post(f"{review_url}/9999999/reject", json={})).status_code == 404
+                card_id = (
+                    await conn.execute(
+                        m.Payment.__table__.insert().returning(m.Payment.id),
+                        {
+                            "shop_id": 2,
+                            "customer_id": merchant_id,
+                            "purpose": "topup",
+                            "provider": "card",
+                            "amount": 70,
+                            "status": "verifying",
+                            "idempotency_key": uuid4().hex,
+                        },
+                    )
+                ).scalar_one()
+                await conn.commit()
+                card_url = f"{review_url}/{card_id}/approve"
+                decisions = await asyncio.gather(c.post(card_url), c.post(card_url))
+                assert sorted(r.status_code for r in decisions) == [200, 409], [r.text for r in decisions]
+                assert (await conn.execute(wallet, {"id": merchant_id})).scalar_one() == before + 193
+                await conn.commit()
                 reason = "رسید ناخوانا"
                 rejected = await c.post(reject_url, json={"reason": reason})
                 assert rejected.json() == {"status": "failed"}, rejected.text

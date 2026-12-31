@@ -61,7 +61,7 @@ pub async fn fulfill(pool: &PgPool, shop: i64, id: i64) -> Result<Outcome, Error
     Ok(result)
 }
 
-async fn apply(
+pub async fn apply(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     shop: i64,
     id: i64,

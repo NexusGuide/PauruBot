@@ -96,6 +96,7 @@ enum Op {
     Reviews,
     ReviewImage,
     ReviewReject,
+    ReviewApprove,
     StaffDashboard,
     Inventory,
     Content,
@@ -146,6 +147,10 @@ pub fn routes() -> Router<App> {
         .route(
             "/api/webapp/staff/reviews",
             get(handle).layer(Extension(Op::Reviews)),
+        )
+        .route(
+            "/api/webapp/staff/reviews/{payment_id}/approve",
+            post(handle).layer(Extension(Op::ReviewApprove)),
         )
         .route(
             "/api/webapp/staff/reviews/{payment_id}/reject",
@@ -614,6 +619,7 @@ async fn run(
             | Op::Reviews
             | Op::ReviewImage
             | Op::ReviewReject
+            | Op::ReviewApprove
             | Op::StaffDashboard
             | Op::Inventory
             | Op::Content
@@ -758,6 +764,16 @@ async fn run(
             }
             Op::TransferConfirm => {
                 transfers::confirm(&mut tx, who.shop, account.id, &master, body).await?
+            }
+            Op::ReviewApprove => {
+                let staff = reviews::authorize(&mut tx, &who).await?;
+                reviews::approve(
+                    &mut tx,
+                    who.shop,
+                    staff,
+                    *path.get("payment_id").ok_or(BAD)?,
+                )
+                .await?
             }
             Op::ReviewReject => {
                 let staff = reviews::authorize(&mut tx, &who).await?;
