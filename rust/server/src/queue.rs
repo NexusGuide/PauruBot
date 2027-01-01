@@ -57,18 +57,27 @@ pub async fn claim(
     limit: i64,
     seconds: i32,
 ) -> Result<Vec<Claim>> {
+    claim_matching(db, queue, None, limit, seconds).await
+}
+pub async fn claim_matching(
+    db: &mut PgConnection,
+    queue: &str,
+    kinds: Option<&[&str]>,
+    limit: i64,
+    seconds: i32,
+) -> Result<Vec<Claim>> {
     if seconds <= 0 || limit < 0 {
         return Err(Error::Protocol("invalid lease or limit".into()));
     }
     let rows=sqlx::query("WITH due AS (
- SELECT id FROM jobs WHERE queue=$1 AND run_at<=statement_timestamp() AND
+ SELECT id FROM jobs WHERE queue=$1 AND ($4::text[] IS NULL OR kind=ANY($4)) AND run_at<=statement_timestamp() AND
  (status='queued' OR (status='running' AND lease_until<statement_timestamp()))
  ORDER BY run_at,id LIMIT $2 FOR UPDATE SKIP LOCKED),
  leased AS (UPDATE jobs j SET status='running',claim_token=gen_random_uuid()::text,
  lease_until=statement_timestamp()+make_interval(secs=>$3::int),attempts=attempts+1,updated_at=statement_timestamp()
  FROM due WHERE j.id=due.id RETURNING j.*)
  SELECT id,shop_id,kind,payload,attempts,max_attempts,claim_token FROM leased ORDER BY run_at,id")
- .bind(queue).bind(limit).bind(seconds).fetch_all(db).await?;
+ .bind(queue).bind(limit).bind(seconds).bind(kinds).fetch_all(db).await?;
     rows.iter()
         .map(|r| {
             Ok(Claim {

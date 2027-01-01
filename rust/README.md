@@ -386,3 +386,14 @@ environment and an unusable PATH. On an isolated local test schema it checks
 two upgrades, ledger reconciliation, token issuance, readiness, owner setup,
 login, dashboard access, logout and session rejection. Use an isolated Redis
 database for this test. It does not exercise external payment or bot networks.
+
+### Customer notification worker on dev
+
+Use `ENVIRONMENT=test pauru-server notify-once` against a disposable database for a single claim.
+`notify-worker` repeats the same operation. Both require the normal database, Redis and bot
+configuration. Use isolated test credentials. A configured bot can send real messages.
+The worker selects only supported customer notifications, with a 90-second lease and a
+40-second delivery deadline. It commits the lease before contacting Telegram and fences the
+result with the claim token. Unknown jobs remain available to other workers. Telegram delivery
+is at least once if a process crashes after sending and before recording completion.
+The smoke test clears the bot token and runs the binary without Python on PATH.

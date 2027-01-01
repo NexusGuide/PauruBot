@@ -1948,6 +1948,52 @@ def probe(env, cache, key, token, initial, replacement):
         archives.cleanup()
 
 
+async def notify_tick(conn, env):
+    # No external bot credentials or Python interpreter on the worker's PATH.
+    jobs = [
+        ("unsupported", {}),
+        ("payment_voided", {"payment_id": 9501}),
+        ("wallet_adjusted", {"delta": -200}),
+        ("transfer_received", {"amount": 400, "name": "<test>"}),
+        ("private_code", {"code": "X"}),
+        ("ticket_closed", {"ticket_id": 1, "subject": "example"}),
+        ("card_verify_result", {"approved": True}),
+        ("reseller_decision", {"approved": True, "web_username": "user"}),
+        ("referral_joined", {"name": "test"}),
+        ("referral_config_ready", {}),
+        ("wallet_adjusted", {}),
+    ]
+    first = await conn.scalar(text("select max(id) from jobs"))
+    for kind, payload in jobs:
+        await conn.execute(
+            m.Job.__table__.insert(),
+            dict(
+                shop_id=1,
+                queue="notify",
+                kind=kind,
+                payload={"customer_id": 1, **payload},
+                run_at=datetime(2001, 1, 1, tzinfo=UTC),
+            ),
+        )
+    await conn.commit()
+    for _ in jobs[1:]:
+        proc = await asyncio.create_subprocess_exec(
+            sys.argv[1],
+            "notify-once",
+            env={**env, "BOT_TOKEN": "", "PATH": "/nonexistent"},
+            stderr=asyncio.subprocess.PIPE,
+        )
+        _, err = await asyncio.wait_for(proc.communicate(), 30)
+        assert proc.returncode == 0, err
+    rows = (
+        await conn.execute(
+            text("select status,attempts from jobs where id>:first order by id"), {"first": first}
+        )
+    ).all()
+    assert rows == [("queued", 0)] + [("done", 1)] * 9 + [("dead", 1)], rows
+    print("Rust notification worker handled nine kinds, isolated unknown jobs and rejected malformed data")
+
+
 async def maintenance_tick(conn, env, cache):
     tasks = ["jobs.cleanup", "audit.cleanup", "tickets.auto_close", "ticket_media.cleanup"]
     tasks.extend(
@@ -2632,6 +2678,7 @@ async def main():
                 )
                 == 2
             )
+            await notify_tick(conn, env)
             await recovery(conn, env, cache)
             await first_run(conn, env, cache)
         finally:

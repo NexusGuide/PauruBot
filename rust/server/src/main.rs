@@ -16,6 +16,7 @@ mod maintenance;
 mod management;
 mod migrate;
 mod mini;
+mod notify;
 mod readiness;
 mod roles;
 mod scheduler;
@@ -118,8 +119,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let reconcile = match env::args().nth(1).as_deref() {
         Some("reconcile") => true,
         Some(
-            "migrate" | "maintenance-worker" | "maintenance-once" | "maintenance" | "setup-token"
-            | "reseller-job" | "reseller-worker" | "fulfill-topup" | "topup-worker" | "topup-once",
+            "notify-worker" | "notify-once" | "migrate" | "maintenance-worker" | "maintenance-once"
+            | "maintenance" | "setup-token" | "reseller-job" | "reseller-worker" | "fulfill-topup"
+            | "topup-worker" | "topup-once",
         ) if matches!(
             env::var("ENVIRONMENT").as_deref(),
             Ok("test" | "development")
@@ -130,7 +132,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         None | Some("api") => false,
         _ => {
             return Err(
-                "expected api, migrate, maintenance, maintenance-worker, maintenance-once, setup-token, reconcile, reseller-job, reseller-worker, topup-worker, topup-once, fulfill-topup (development only) or --version".into(),
+                "expected api, notify-worker, notify-once, migrate, maintenance, maintenance-worker, maintenance-once, setup-token, reconcile, reseller-job, reseller-worker, topup-worker, topup-once, fulfill-topup (development only) or --version".into(),
             );
         }
     };
@@ -290,6 +292,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         redis: OnceCell::new(),
         root,
     });
+    if let Some(cmd @ ("notify-worker" | "notify-once")) = env::args().nth(1).as_deref() {
+        return notify::run(&app, cmd == "notify-once").await;
+    }
     if let Some(cmd @ ("maintenance-worker" | "maintenance-once")) = env::args().nth(1).as_deref() {
         return scheduler::run(&app, cmd == "maintenance-once").await;
     }
