@@ -13,6 +13,11 @@ async fn shared_login_refresh_and_legacy_fallback() {
     let count = Arc::new(AtomicUsize::new(0));
     let calls = count.clone();
     let router = Router::new()
+    .route("/prefix/api/admin-roles/simple", get(||async{StatusCode::NOT_FOUND}))
+    .route("/prefix/api/admin-roles", get(|h:HeaderMap|async move{
+        assert_eq!(h["authorization"],"Bearer 1");
+        Json(json!({"roles":[{"id":1,"is_owner":true},{"id":2,"name":"Seller","private":"hidden"},{"id":3},{}]}))
+    }))
         .route(
             "/prefix/api/admin/token",
             post(move |form: String| async move {
@@ -73,5 +78,12 @@ async fn shared_login_refresh_and_legacy_fallback() {
     assert_eq!(panel.user("bob", None).await, Err(Error::InvalidResponse));
     assert_eq!(panel.user("denied", None).await, Err(Error::Http(403)));
     assert_eq!(panel.user("..", None).await, Err(Error::Config));
+    assert_eq!(
+        panel.admin_roles().await.unwrap(),
+        vec![
+            json!({"id":"2","title":"Seller"}),
+            json!({"id":"3","title":"3"})
+        ]
+    );
     server.abort();
 }

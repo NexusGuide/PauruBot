@@ -46,6 +46,16 @@ impl Panel {
         login: String,
         password: String,
     ) -> Result<Self> {
+        Self::with_certificate(base, approved, driver, login, password, None)
+    }
+    pub fn with_certificate(
+        base: Url,
+        approved: SocketAddr,
+        driver: Driver,
+        login: String,
+        password: String,
+        pem: Option<&str>,
+    ) -> Result<Self> {
         let host = base.host_str().ok_or(Error::Config)?;
         if !(base.scheme() == "https"
             || (cfg!(test) && base.scheme() == "http" && approved.ip().is_loopback()))
@@ -66,9 +76,16 @@ impl Panel {
             .redirect(reqwest::redirect::Policy::none())
             .timeout(Duration::from_secs(12))
             .connect_timeout(Duration::from_secs(4))
-            .resolve(host, approved)
-            .build()
-            .map_err(|_| Error::Config)?;
+            .resolve(host, approved);
+        let client = if let Some(pem) = pem {
+            let cert = reqwest::Certificate::from_pem(pem.as_bytes()).map_err(|_| Error::Config)?;
+            client
+                .tls_built_in_root_certs(false)
+                .add_root_certificate(cert)
+        } else {
+            client
+        };
+        let client = client.build().map_err(|_| Error::Config)?;
         Ok(Self {
             client,
             base,
@@ -116,6 +133,62 @@ impl Panel {
         let t = Zeroizing::new(token);
         *guard = Some(t.clone());
         Ok(t)
+    }
+    async fn get(&self, parts: &[&str]) -> Result<Value> {
+        let mut token = self.fresh(None).await?;
+        for retry in [false, true] {
+            let response = self
+                .client
+                .get(self.path(parts))
+                .bearer_auth(token.as_str())
+                .header("Accept", "application/json")
+                .send()
+                .await
+                .map_err(|_| Error::Transport)?;
+            if response.status().as_u16() != 401 || retry {
+                return read(response).await;
+            }
+            token = self.fresh(Some(token.as_str())).await?;
+        }
+        Err(Error::Http(401))
+    }
+    pub async fn admin_roles(&self) -> Result<Vec<Value>> {
+        if !matches!(self.driver, Driver::Pasarguard { .. }) {
+            return Err(Error::Config);
+        }
+        let raw = match self.get(&["api", "admin-roles", "simple"]).await {
+            Err(Error::Http(404)) => match self.get(&["api", "admin-roles"]).await {
+                Err(Error::Http(404)) => return Ok(vec![]),
+                other => other?,
+            },
+            other => other?,
+        };
+        let rows = raw
+            .get("roles")
+            .unwrap_or(&raw)
+            .as_array()
+            .ok_or(Error::InvalidResponse)?;
+        Ok(rows
+            .iter()
+            .filter_map(|row| {
+                if !matches!(
+                    row.get("is_owner"),
+                    None | Some(Value::Null | Value::Bool(false))
+                ) {
+                    return None;
+                }
+                let id = match &row["id"] {
+                    Value::Number(n) => n.to_string(),
+                    Value::String(s) => s.clone(),
+                    _ => return None,
+                };
+                let title = row["name"]
+                    .as_str()
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or(&id);
+                Some(json!({"id":id,"title":title}))
+            })
+            .collect())
     }
     pub async fn user(&self, name: &str, enabled: Option<bool>) -> Result<Value> {
         if name.is_empty()

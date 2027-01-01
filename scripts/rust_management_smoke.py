@@ -1358,6 +1358,10 @@ def exercise(c, login, cache):
         renew_packages_enabled=True,
         renew_packages=[dict(days=5, gb=10, price=5000, users=0)],
     )
+    call("GET", "account-plans/roles/1", status=422)
+    call("GET", "account-plans/roles/2", status=404)
+    roles = get("account-plans/roles/3")
+    assert roles == {"ok": False, "roles": [], "error": "panel_unavailable"}
     call("POST", "account-plans", dict(account, panel_id=1), 422)
     call("POST", "account-plans", dict(account, panel_id=2), 404)
     call("POST", "account-plans", dict(account, days_min=7, days_max=5), 422)

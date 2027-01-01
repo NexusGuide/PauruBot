@@ -94,7 +94,7 @@ pub struct Target {
     pub address: std::net::SocketAddr,
     pub master: Zeroizing<String>,
 }
-fn allowed(ip: std::net::IpAddr, private: bool) -> bool {
+pub fn allowed(ip: std::net::IpAddr, private: bool) -> bool {
     use std::net::{IpAddr, Ipv4Addr};
     match ip {
         IpAddr::V4(v) => {

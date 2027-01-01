@@ -248,7 +248,7 @@ pub(crate) async fn response(app: &App, headers: &HeaderMap, action: Action<'_>)
     let seconds = if matches!(action,Action::ManageShop(r) if r.verifies_backup() || r.long_operation())
     {
         300
-    } else if matches!(action,Action::ManageShop(r) if r.hashes_password() || r.uses_telegram()) {
+    } else if matches!(action,Action::ManageShop(r) if r.hashes_password() || r.uses_network()) {
         20
     } else {
         3

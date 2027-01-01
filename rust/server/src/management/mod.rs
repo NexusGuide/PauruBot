@@ -24,6 +24,7 @@ mod messages;
 mod metering;
 mod outreach;
 mod own;
+mod panel_access;
 mod partners;
 mod personnel;
 mod plans;
@@ -267,6 +268,7 @@ enum Op {
     Domains,
     Panels,
     ConnectionHealth,
+    AccountRoles,
     Claims,
     Cancellations,
     Stuck,
@@ -627,6 +629,10 @@ pub fn routes() -> Router<App> {
         .route(
             "/api/admin/connection",
             get(handle).layer(Extension(ConnectionHealth)),
+        )
+        .route(
+            "/api/admin/account-plans/roles/{panel_id}",
+            get(handle).layer(Extension(AccountRoles)),
         )
         .route("/api/admin/panels", get(handle).layer(Extension(Panels)))
         .route("/api/admin/domains", get(handle).layer(Extension(Domains)))
@@ -1710,10 +1716,11 @@ impl Request<'_> {
             NotifyOwners | ImportBundle | VerifyChannels | SetupTopics
         )
     }
-    pub fn uses_telegram(self) -> bool {
+    pub fn uses_network(self) -> bool {
         matches!(
             self.op,
             CustomerMessage
+                | AccountRoles
                 | AddTrust
                 | AddForced
                 | PreviewText
@@ -1831,6 +1838,7 @@ impl Request<'_> {
                 | Domains
                 | Panels
                 | ConnectionHealth
+                | AccountRoles
                 | Claims
                 | Cancellations
                 | Stuck
@@ -1883,7 +1891,7 @@ impl Request<'_> {
             ImportStock | BulkStock | StockContent | StockMapping | NationalSwitch | ListStock
             | ShowStock | AddStock | DeleteStock | PlanPrices | SavePlan | ArchivePlan
             | ClonePlan => "catalog.write",
-            SaveAccountPlan | ArchiveAccountPlan => "resellers.manage",
+            AccountRoles | SaveAccountPlan | ArchiveAccountPlan => "resellers.manage",
             Sales | SalesCsv | TopCustomers | Funnel => "reports.read",
             ReferralRank => "customers.read",
             TempTexts | Variables | Looks | Links | PreviewTable => "settings.read",
@@ -2043,6 +2051,7 @@ impl Request<'_> {
             Save(Forced) if locked => Err(Failure::Forbidden),
             Save(k) | Remove(k) => records::change(&mut ctx, self, k).await,
             BulkGift | BulkDiscount | SaveGift | SaveDiscount => codes::save(&mut ctx, self).await,
+            AccountRoles => panel_access::roles(&mut ctx, self.id.ok_or(Failure::NotFound)?).await,
             ConnectionHealth | Panels | Channels | Domains | Claims | Cancellations | Stuck => {
                 reports::read(&mut ctx, self).await
             }
