@@ -1929,6 +1929,54 @@ async def main():
                 plan_reward = (await c.post(claim_path)).json()
                 assert not plan_reward["cash"] and plan_reward["config"]["available"] == 1, plan_reward
                 assert plan_reward["config"]["reward"]["plan_title"] == "Test"
+                from paurubot.api.routes.webapp import catalog_view
+                from paurubot.core import settings as catalog_settings
+
+                location = await insert_fixture(m.Location, shop_id=1, title="West", flag="W")
+                category = await insert_fixture(m.Category, shop_id=1, title="Family")
+                sub = await insert_fixture(m.Category, shop_id=1, title="Plus", parent_id=category)
+                plan = await insert_fixture(
+                    m.Plan,
+                    shop_id=1,
+                    title="Catalog test",
+                    price=64000,
+                    category_id=sub,
+                    location_id=location,
+                    panel_id=1,
+                    button_style={"emoji": "🔥", "badge": "New"},
+                )
+                await insert_fixture(
+                    m.Plan, shop_id=1, title="Hidden", price=60000, panel_id=1, audience="resellers"
+                )
+                await conn.execute(text("update panels set is_active=true,national_mode=false where id=1"))
+                await conn.execute(text("update customers set tier_percent=5 where id=:id"), {"id": cid})
+                await configure_shop(
+                    custom_buy_enabled=True,
+                    custom_panel_id=1,
+                    catalog_discount_percent=10,
+                    catalog_discount_category_ids=[sub],
+                    usdt_rate=60000,
+                    panel_fx_pricing={"1": {"enabled": True, "usd_price": "1.025", "multiplier": "1.5"}},
+                )
+                async with AsyncSession(conn) as session:
+                    ctx = SimpleNamespace(
+                        session=session,
+                        shop=await session.get(m.Shop, 1),
+                        customer=await session.get(m.Customer, cid),
+                        cfg=await catalog_settings.load(session, 1, fresh=True),
+                    )
+                    expected_catalog = await catalog_view(ctx)
+                await conn.commit()
+                response = await c.get("catalog")
+                assert response.is_success, response.text
+                assert response.json() == expected_catalog, (response.json(), expected_catalog)
+                price = next(v for v in expected_catalog["plans"] if v["id"] == plan)
+                assert price["base_price"] == 92000 and price["price"] == 78700, price
+                await conn.execute(
+                    text("update customers set hidden_panel_ids='[1]' where id=:id"), {"id": cid}
+                )
+                await conn.commit()
+                assert all(v["panel_id"] != 1 for v in (await c.get("catalog")).json()["plans"])
                 c.headers["x-telegram-init-data"] = other
                 await conn.execute(text("UPDATE customers SET is_banned=true"))
                 await conn.commit()

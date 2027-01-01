@@ -2,6 +2,7 @@
 mod accounts;
 mod apply;
 mod cards;
+mod catalog;
 pub(crate) mod channel;
 mod discounts;
 mod gifts;
@@ -98,6 +99,7 @@ enum Op {
     Volume,
     Cards,
     Logo,
+    Catalog,
     Discounts,
     Gift,
     ReferralClaim,
@@ -188,6 +190,10 @@ pub fn routes() -> Router<App> {
         .route(
             "/api/webapp/wallet/gift",
             post(handle).layer(Extension(Op::Gift)),
+        )
+        .route(
+            "/api/webapp/catalog",
+            get(handle).layer(Extension(Op::Catalog)),
         )
         .route(
             "/api/webapp/discounts",
@@ -675,6 +681,7 @@ async fn run(
             | Op::Volume
             | Op::Cards
             | Op::Logo
+            | Op::Catalog
             | Op::Discounts
             | Op::Gift
             | Op::ReferralClaim
@@ -865,6 +872,7 @@ async fn run(
                 tx.commit().await?;
                 return logo::serve(&mut redis, &who).await;
             }
+            Op::Catalog => catalog::list(&mut tx, who.shop, account.id).await?,
             Op::Discounts => discounts::list(&mut tx, who.shop, account.id, query).await?,
             Op::ReferralClaim => referral::claim(&mut tx, who.shop, account.id).await?,
             Op::Gift => gifts::redeem(&mut tx, &mut redis, &who, account.id, body).await?,
