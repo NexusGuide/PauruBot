@@ -36,6 +36,11 @@ async def seed(db, initial):
                 shop_id=1,
                 kind="marzban",
                 name="A",
+                options={
+                    "api_token_enc": "fixture_private",
+                    "allow_trials": True,
+                    "unknown": "fixture_private",
+                },
                 base_url="https://example.org",
                 username="test",
                 password_enc="test",
@@ -500,6 +505,8 @@ async def seed(db, initial):
             )
         )
     await db.execute(text("update orders set completed_at=now() where id=1"))
+    for days, ok in [(0, True), (0, False), (3, True), (9, False)]:
+        db.add(m.PanelCheck(panel_id=1, checked_at=datetime.now(UTC) - timedelta(days=days), ok=ok))
     await db.commit()
 
 
@@ -718,6 +725,12 @@ def exercise(c, login, cache):
     )
     assert call("PATCH", "tickets/1", {"assigned_staff_id": None})["ticket"]["assigned_staff_id"] is None
     assert get("domains")["domains"][0]["host"] == "shop.test"
+    panels = get("panels")["items"]
+    assert [row["name"] for row in panels] == ["A", "Accounts"]
+    assert panels[0]["uptime"] == {"day": 50, "week": 66.67}
+    assert panels[1]["uptime"] == {"day": None, "week": None}
+    assert panels[0]["has_api_token"] and panels[0]["options"] == {"allow_trials": True}
+    assert "fixture_private" not in str(panels) and "password_enc" not in panels[0]
     assert get("channels")["forced"][0]["title"] == "demo"
     assert get("service-claims?status=pending")["items"][0]["panel"]["name"] == "A"
     assert get("cancellations")["items"][0]["service"]["label"] == "demo"

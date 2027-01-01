@@ -265,6 +265,7 @@ enum Op {
     StopBot,
     AllowBot,
     Domains,
+    Panels,
     Claims,
     Cancellations,
     Stuck,
@@ -622,6 +623,7 @@ pub fn routes() -> Router<App> {
             "/api/admin/system/maintenance/clear-cache",
             post(handle).layer(Extension(ClearCache)),
         )
+        .route("/api/admin/panels", get(handle).layer(Extension(Panels)))
         .route("/api/admin/domains", get(handle).layer(Extension(Domains)))
         .route(
             "/api/admin/domains",
@@ -1822,6 +1824,7 @@ impl Request<'_> {
                 | MyBot
                 | ResellerBot
                 | Domains
+                | Panels
                 | Claims
                 | Cancellations
                 | Stuck
@@ -1883,6 +1886,7 @@ impl Request<'_> {
             Save(Location | Category) | Remove(Location | Category) => "catalog.write",
             Save(Group) | Price => "resellers.manage",
             Save(_) | Remove(_) => "settings.write",
+            Panels => "panels.read",
             Channels | Domains | Settings | FxSettings | Files | Shelves | Overrides | Media
             | Cards | Telemetry | Deposits | Tronado | TrustQueue => "settings.read",
             LogFiles | LogRead | LogDownload => "audit.read",
@@ -2033,7 +2037,7 @@ impl Request<'_> {
             Save(Forced) if locked => Err(Failure::Forbidden),
             Save(k) | Remove(k) => records::change(&mut ctx, self, k).await,
             BulkGift | BulkDiscount | SaveGift | SaveDiscount => codes::save(&mut ctx, self).await,
-            Channels | Domains | Claims | Cancellations | Stuck => {
+            Panels | Channels | Domains | Claims | Cancellations | Stuck => {
                 reports::read(&mut ctx, self).await
             }
             Price => records::price(&mut ctx, self.body).await,

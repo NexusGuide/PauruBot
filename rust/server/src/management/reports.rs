@@ -74,6 +74,13 @@ impl Request<'_> {
 }
 pub(super) async fn read(ctx: &mut Context<'_>, r: Request<'_>) -> Result<Value> {
     let shop = ctx.shop;
+    if r.op == Panels {
+        let items = sqlx::query_scalar::<_, Value>(include_str!("panels.sql"))
+            .bind(shop)
+            .fetch_all(&mut *ctx.db)
+            .await?;
+        return Ok(json!({"items":items}));
+    }
     if r.op == Channels {
         let mut data = json!({"topics":TOPICS,"trust_kinds":KINDS});
         for (key, table, cols, order) in [
