@@ -25,6 +25,7 @@ mod metering;
 mod outreach;
 mod own;
 mod panel_access;
+mod panel_webhook;
 mod partners;
 mod personnel;
 mod plans;
@@ -269,6 +270,7 @@ enum Op {
     Panels,
     ConnectionHealth,
     AccountRoles,
+    RotatePanelSecret,
     Claims,
     Cancellations,
     Stuck,
@@ -1017,6 +1019,14 @@ pub fn routes() -> Router<App> {
         .route(
             "/api/admin/foxima/card-rules",
             post(handle).layer(Extension(AddCard)),
+        )
+        .route(
+            "/api/webhooks/panel/{panel_id}",
+            post(panel_webhook::receive).layer(DefaultBodyLimit::max(512 * 1024)),
+        )
+        .route(
+            "/api/admin/panels/{panel_id}/webhook",
+            post(handle).layer(Extension(RotatePanelSecret)),
         )
         .route(
             "/api/sms/card/{shop_id}",
@@ -1858,7 +1868,7 @@ impl Request<'_> {
             UpdateStatus | RequestUpdate | CancelUpdate | BackupVerify | BackupStart
             | ImportBundle | ExportBundle | BackupDownload | BackupDelete | BackupList
             | BackupTelegram | BackupSchedule | SaveBackupTelegram => "backups.manage",
-            AddDomain | LinkDomain | RemoveDomain => "panels.secrets",
+            RotatePanelSecret | AddDomain | LinkDomain | RemoveDomain => "panels.secrets",
             MyHook | PointMine | MyBot | DisconnectBot => "resellers.bot",
             OwnHold | OwnDetails | OwnDisconnect | OwnAdd | OwnRemove | NotifyOwners
             | PartnerHook | PointPartner | ResellerHook | PointReseller | OwnHook | PointOwn
@@ -2051,6 +2061,9 @@ impl Request<'_> {
             Save(Forced) if locked => Err(Failure::Forbidden),
             Save(k) | Remove(k) => records::change(&mut ctx, self, k).await,
             BulkGift | BulkDiscount | SaveGift | SaveDiscount => codes::save(&mut ctx, self).await,
+            RotatePanelSecret => {
+                panel_webhook::rotate(&mut ctx, self.id.ok_or(Failure::NotFound)?).await
+            }
             AccountRoles => panel_access::roles(&mut ctx, self.id.ok_or(Failure::NotFound)?).await,
             ConnectionHealth | Panels | Channels | Domains | Claims | Cancellations | Stuck => {
                 reports::read(&mut ctx, self).await

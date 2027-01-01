@@ -915,6 +915,28 @@ def exercise(c, login, cache):
     assert get("foxima/card-deposits")["items"] == []
     from concurrent.futures import ThreadPoolExecutor as SmsPool
 
+    hook = "/api/webhooks/panel/1"
+    assert c.post(hook, json=[]).status_code == 403
+    call("POST", "panels/2/webhook", status=404)
+    old = call("POST", "panels/1/webhook")["secret"]
+    fresh = call("POST", "panels/1/webhook")
+    assert fresh["url"].endswith(hook)
+    assert c.post(hook, headers={"x-webhook-secret": old}, json=[]).status_code == 403
+    h = {"x-webhook-secret": fresh["secret"]}
+    assert c.post(hook, headers=h, content=b"broken").status_code == 400
+    assert c.post(hook, headers=h, content=b"x" * 524289).status_code == 413
+    change = {"user": {"username": "demo", "status": "deleted", "used_traffic": 999999}}
+    assert c.post(hook, headers=h, json=[None] * 500 + [change]).json() == dict(
+        received=501, applied=0, queued=0
+    )
+
+    def hint(_):
+        return c.post(hook, headers=h, json=[change, change, {"user": {"username": "unknown"}}]).json()
+
+    with SmsPool(max_workers=3) as executor:
+        assert list(executor.map(hint, range(3))) == [dict(received=3, applied=0, queued=1)] * 3
+    assert get("panels")["items"][0]["webhook_enabled"]
+    assert fresh["secret"] not in str(get("panels"))
     path_sms = "/api/sms/card/1"
     sms_key = "test-forwarder-123456789012345"
     sms_headers = {"x-api-key": sms_key}
@@ -2921,6 +2943,15 @@ async def main():
                 )
                 == 2
             )
+            assert (
+                await conn.scalar(
+                    text(
+                        "select count(*) from jobs where shop_id=1 and queue='provision' and kind='refresh_service' and payload->>'service_id'='1' and status='queued'"
+                    )
+                )
+                == 1
+            )
+            assert await conn.scalar(text("select status from services where id=1")) == "active"
             await notify_tick(conn, env)
             await recovery(conn, env, cache)
             await first_run(conn, env, cache)
