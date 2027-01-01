@@ -6,6 +6,8 @@ use serde_json::{Value, json};
 use std::error::Error;
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
 const KINDS: &[&str] = &[
+    "reserve_notice",
+    "staff_message",
     "tier_up",
     "service_claim_decided",
     "cancellation_decided",
@@ -52,6 +54,13 @@ impl Texts<'_> {
         let ctx = self.0;
         let val = |k: &str| esc(p[k].as_str().unwrap_or_default());
         let text = match kind {
+            "reserve_notice" => format!(
+                "{} #{} · {} UTC",
+                self.text("reserve_due", &[]),
+                p["order_id"].as_i64()?,
+                ctx["detail"].as_str()?
+            ),
+
             "tier_up" => self.text(
                 kind,
                 &[
@@ -190,6 +199,7 @@ impl Texts<'_> {
 }
 
 enum Delivery {
+    Continue,
     Done,
     Blocked(i64),
     Retry(f64),
@@ -203,6 +213,30 @@ async fn deliver(app: &App, client: &reqwest::Client, job: &Claim) -> Result<Del
     let payment = job.kind == "payment_voided";
     let mut detail = Value::Null;
     let id = match job.kind.as_str() {
+        "staff_message" => return staff_message(app, client, job, shop).await,
+        "reserve_notice" => {
+            let (Some(owner), Some(order), Some(time)) = (
+                p["customer_id"].as_i64(),
+                p["order_id"].as_i64(),
+                p["time"].as_str(),
+            ) else {
+                return Ok(Delivery::Invalid);
+            };
+            let due=sqlx::query_scalar::<_,String>("SELECT to_char(j.run_at AT TIME ZONE 'UTC','YYYY-MM-DD HH24:MI')
+             FROM orders o JOIN jobs j ON j.dedupe_key='order:'||o.id::text||':provision' AND j.shop_id=o.shop_id
+             JOIN services s ON s.id=o.service_id AND s.shop_id=o.shop_id AND s.customer_id=o.customer_id
+             WHERE o.shop_id=$1 AND o.customer_id=$2 AND o.id=$3 AND o.kind='renew' AND o.status='paid'
+             AND o.params->>'queued'='true' AND j.status='queued' AND j.run_at>now()
+             AND to_char(j.run_at AT TIME ZONE 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS')||
+             CASE WHEN to_char(j.run_at,'US')='000000' THEN '' ELSE to_char(j.run_at,'.US') END||'+00:00'=$4")
+             .bind(shop).bind(owner).bind(order).bind(time).fetch_optional(&app.db).await?;
+            let Some(due) = due else {
+                return Ok(Delivery::Done);
+            };
+            detail = json!(due);
+            Some(owner)
+        }
+
         "service_claim_decided" | "cancellation_decided" => {
             let (field, sql) = if job.kind == "service_claim_decided" {
                 (
@@ -274,6 +308,110 @@ async fn deliver(app: &App, client: &reqwest::Client, job: &Claim) -> Result<Del
     ) else {
         return Ok(Delivery::Invalid);
     };
+    send(app, client, shop, &ctx, body).await
+}
+async fn staff_message(
+    app: &App,
+    client: &reqwest::Client,
+    job: &Claim,
+    shop: i64,
+) -> Result<Delivery> {
+    let p = &job.payload;
+    let Some(text) = p["text"].as_str().filter(|s| !s.is_empty()) else {
+        return Ok(Delivery::Done);
+    };
+    let Some(ids) = p["customer_ids"].as_array() else {
+        return Ok(Delivery::Invalid);
+    };
+    let Some(done) = p
+        .get("done")
+        .unwrap_or(&json!(0))
+        .as_u64()
+        .and_then(|n| usize::try_from(n).ok())
+    else {
+        return Ok(Delivery::Invalid);
+    };
+    if done >= ids.len() {
+        return Ok(Delivery::Done);
+    }
+    if ids.iter().any(|id| id.as_i64().is_none()) {
+        return Ok(Delivery::Invalid);
+    }
+    let label = if p["reply"] == true {
+        let ctx:Value=sqlx::query_scalar("SELECT jsonb_build_object('locale',s.default_locale,'overrides',jsonb_build_object('btn_reply_staff',coalesce(
+        (SELECT temporary_value FROM temporary_bot_texts WHERE shop_id=s.id AND lang=s.default_locale AND text_key='btn_reply_staff' AND expires_at>now()),
+        (SELECT value FROM bot_texts WHERE shop_id=s.id AND locale=s.default_locale AND key='btn_reply_staff')))) FROM shops s WHERE s.id=$1").bind(shop).fetch_one(&app.db).await?;
+        Some(Texts(&ctx).text("btn_reply_staff", &[]))
+    } else {
+        None
+    };
+    let mut progress = p.clone();
+    let started = std::time::Instant::now();
+    for (index, id) in ids.iter().enumerate().skip(done).take(20) {
+        let Some(customer) = id.as_i64() else {
+            return Ok(Delivery::Invalid);
+        };
+        let ctx: Option<Value> = sqlx::query_scalar(include_str!("notify.sql"))
+            .bind(shop)
+            .bind(customer)
+            .bind(false)
+            .bind(false)
+            .bind(None::<i64>)
+            .bind(None::<i64>)
+            .fetch_optional(&app.db)
+            .await?;
+        let mut blocked = false;
+        if let Some(ctx) = ctx.filter(|v| v["banned"] != true) {
+            let mut rows = Vec::new();
+            if let Some(name) = &label {
+                rows.push(json!([{"text":name,"callback_data":"mn:tickets"}]));
+            }
+            if ctx["chat"].as_i64().is_some_and(|id| id > 0) && ctx["dismiss"] == true {
+                rows.push(json!([{"text":Texts(&ctx).text("btn_dismiss_notice",&[]),"callback_data":"n:dismiss_notice:0"}]));
+            }
+            let mut body = json!({"chat_id":ctx["chat"],"text":esc(text),"parse_mode":"HTML"});
+            if !rows.is_empty() {
+                body["reply_markup"] = json!({"inline_keyboard":rows});
+            }
+            match send(app, client, shop, &ctx, body).await? {
+                Delivery::Done => {}
+                Delivery::Blocked(_) => blocked = true,
+                other => return Ok(other),
+            }
+        }
+        progress["done"] = json!(index + 1);
+        let mut tx = app.db.begin().await?;
+        sqlx::query("SET TRANSACTION READ WRITE")
+            .execute(&mut *tx)
+            .await?;
+        if !job.progress(&mut tx, &progress).await? {
+            return Err("notification lease lost".into());
+        }
+        if blocked {
+            sqlx::query("UPDATE customers SET blocked_bot_at=now() WHERE shop_id=$1 AND id=$2")
+                .bind(shop)
+                .bind(customer)
+                .execute(&mut *tx)
+                .await?;
+        }
+        tx.commit().await?;
+        if index + 1 == ids.len() {
+            return Ok(Delivery::Done);
+        }
+        if started.elapsed() >= Duration::from_secs(22) {
+            break;
+        }
+    }
+    Ok(Delivery::Continue)
+}
+
+async fn send(
+    app: &App,
+    client: &reqwest::Client,
+    shop: i64,
+    ctx: &Value,
+    body: Value,
+) -> Result<Delivery> {
     if body["chat_id"]
         .as_i64()
         .is_some_and(|n| n <= -1_000_000_000_000_000)
@@ -341,6 +479,10 @@ pub(super) async fn run(app: &App, once: bool) -> Result<()> {
                 .execute(&mut *tx)
                 .await?;
             match outcome {
+                Delivery::Continue => {
+                    job.defer(&mut tx, "next notification batch", 1).await?;
+                }
+
                 Delivery::Done | Delivery::Blocked(_) => {
                     if job.complete(&mut tx).await?
                         && let Delivery::Blocked(customer) = outcome

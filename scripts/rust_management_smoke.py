@@ -2138,6 +2138,11 @@ async def notify_tick(conn, env):
         ("tier_up", {}),
         ("service_claim_decided", {"claim_id": 1, "customer_id": 99999}),
         ("cancellation_decided", {"request_id": 1, "customer_id": 99999}),
+        ("reserve_notice", {"order_id": 999999, "time": "2025-01-01T00:00:00+00:00"}),
+        (
+            "staff_message",
+            {"customer_ids": [1] + list(range(50001, 50020)) + [1], "text": "Hello", "reply": True},
+        ),
         ("wallet_adjusted", {}),
     ]
     first = await conn.scalar(text("select max(id) from jobs"))
@@ -2153,7 +2158,16 @@ async def notify_tick(conn, env):
             ),
         )
     await conn.commit()
-    for _ in jobs[1:]:
+    for tick in range(len(jobs)):
+        if tick == len(jobs) - 1:
+            done = await conn.scalar(
+                text(
+                    """update jobs set run_at='2000-01-01' where id>:first and status='queued' and attempts=0 and kind='staff_message' returning payload->>'done'"""
+                ),
+                {"first": first},
+            )
+            assert done == "20"
+            await conn.commit()
         proc = await asyncio.create_subprocess_exec(
             sys.argv[1],
             "notify-once",
@@ -2167,8 +2181,17 @@ async def notify_tick(conn, env):
             text("select status,attempts from jobs where id>:first order by id"), {"first": first}
         )
     ).all()
-    assert rows == [("queued", 0)] + [("done", 1)] * 12 + [("dead", 1)], rows
-    print("Rust notification worker handled twelve kinds, isolated unknown jobs and rejected malformed data")
+    assert rows == [("queued", 0)] + [("done", 1)] * 14 + [("dead", 1)], rows
+    assert (
+        await conn.scalar(
+            text("select payload->>'done' from jobs where id>:first and kind='staff_message'"),
+            {"first": first},
+        )
+        == "21"
+    )
+    print(
+        "Rust notification worker handled fourteen kinds, isolated unknown jobs and rejected malformed data"
+    )
 
 
 async def maintenance_tick(conn, env, cache):
