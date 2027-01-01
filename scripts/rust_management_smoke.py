@@ -1902,6 +1902,7 @@ def mock_telegram(received=None):
                 "/createForumTopic": dict(message_thread_id=next(threads)),
                 "/sendMessage": dict(message_id=555),
                 "/deleteMessage": True,
+                "/setMessageReaction": True,
                 "/editMessageText": True,
                 "/answerCallbackQuery": True,
             }[self.path]
@@ -2165,6 +2166,13 @@ async def telegram_tick(conn, env):
         ("record_delete_button", True),
         ("bot_enabled", True),
         ("admission_enabled", False),
+        ("languages", ["fa", "en"]),
+        ("menu_mode", "reply"),
+        ("start_decorations", True),
+        ("start_reaction", "🔥"),
+        ("start_effect", "👍"),
+        ("start_media", {"type": "custom_emoji", "text": "🔥", "id": "12345"}),
+        ("start_media_enabled", True),
     ):
         await conn.execute(
             text(
@@ -2204,7 +2212,16 @@ async def telegram_tick(conn, env):
                 assert (
                     await c.post(path, json={"update_id": i, "callback_query": callback}, headers=headers)
                 ).json() == {"ok": True}
-        for _ in range(4):
+            for i, cmd in enumerate(("/start", "/language"), 103):
+                update["message"]["text"] = cmd
+                update["update_id"] = i
+                assert (await c.post(path, json=update, headers=headers)).json() == {"ok": True}
+            callback["id"] = "105"
+            callback["data"] = "l:en"
+            assert (
+                await c.post(path, json={"update_id": 105, "callback_query": callback}, headers=headers)
+            ).json() == {"ok": True}
+        for _ in range(7):
             task = await asyncio.create_subprocess_exec(
                 sys.argv[1], "telegram-once", env=env, stderr=asyncio.subprocess.PIPE
             )
@@ -2213,12 +2230,20 @@ async def telegram_tick(conn, env):
         rows = (
             await conn.execute(text("select status,payload from jobs where queue='telegram' order by id"))
         ).all()
-        assert len(rows) == 4 and all(
+        assert len(rows) == 7 and all(
             status == "done" and "Sample" not in str(payload) for status, payload in rows
         ), [r.status for r in rows]
         assert received[0]["reply_markup"]["inline_keyboard"][0][0]["callback_data"] == "n:help:0", received
         assert any(v.get("text") == "<b>Topic &amp;</b>\n\nBody &lt;test&gt;" for v in received), received
         assert {"chat_id": 101, "message_id": 55} in received, received
+        assert any(v.get("reaction") == [{"type": "emoji", "emoji": "🔥"}] for v in received), received
+        assert any(v.get("entities") and v["entities"][0]["length"] == 2 for v in received), received
+        assert any(v.get("message_effect_id") == "5107584321108051014" for v in received), received
+        assert (
+            await conn.scalar(text("select locale from customers where shop_id=1 and telegram_id=101"))
+            == "en"
+        )
+        assert received[-1]["reply_markup"]["keyboard"] and "Sample" in received[-1]["text"], received[-1]
     finally:
         proc.terminate()
         await proc.wait()

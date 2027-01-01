@@ -407,7 +407,7 @@ the same database, master key and bot credentials. For one queue tick use
 token-derived secret. Accepted updates are encrypted and deduplicated by
 shop, bot and update ID before the API acknowledges them.
 
-Coverage currently includes private help messages, help topic navigation
+Coverage currently includes plain private starts, language selection, help messages, help topic navigation
 and dismissal of bot notices. Unsupported updates receive HTTP 503. Keep
 production delivery on the existing dispatcher until all handlers and
 middleware have passed parity tests.

@@ -1,4 +1,5 @@
 //! Development Telegram ingress. Acknowledge only updates durably accepted by a native handler.
+mod home;
 use super::*;
 use crate::mini::channel::telegram;
 use axum::{
@@ -47,11 +48,19 @@ async fn child(
 }
 fn supported(v: &Value) -> bool {
     if let Some(text) = v["message"]["text"].as_str() {
-        return text.split_whitespace().next() == Some("/help");
+        return matches!(text.trim(), "/start" | "/language" | "/help");
     }
     matches!(
         v["callback_query"]["data"].as_str(),
-        Some("n:dismiss_notice:0" | "n:help_home:0" | "mn:guide")
+        Some(
+            "n:dismiss_notice:0"
+                | "n:help_home:0"
+                | "mn:guide"
+                | "mn:language"
+                | "l:fa"
+                | "l:en"
+                | "n:home:0"
+        )
     ) || v["callback_query"]["data"]
         .as_str()
         .and_then(|s| s.strip_prefix("n:help:"))
@@ -172,27 +181,108 @@ async fn handle(app: &App, client: &reqwest::Client, job: &queue::Claim) -> Resu
         .split([',', ';'])
         .filter_map(|s| s.trim().parse().ok())
         .collect::<Vec<_>>();
-    let Admission::Allowed(account) = visit(&mut tx, &who, &owners).await? else {
+    let Admission::Allowed(mut account) = visit(&mut tx, &who, &owners).await? else {
         tx.commit().await?;
         return Ok(());
     };
-    let cfg=sqlx::query_scalar::<_,Value>("SELECT coalesce(jsonb_object_agg(key,value),'{}') FROM shop_settings WHERE shop_id=$1 AND key IN ('help_items','record_delete_button')").bind(shop).fetch_one(&mut *tx).await?;
+    let cfg=sqlx::query_scalar::<_,Value>("SELECT coalesce((SELECT jsonb_object_agg(key,value) FROM shop_settings WHERE shop_id=$1 AND key IN ('help_items','record_delete_button','languages','menu_layout','button_styles','menu_mode','menu_cleanup','menu_restart_row','keyboard_restart','menu_persistent','keyboard_persistent','trial_enabled','trial_hide_after_use','referral_enabled','download_apps','wheel_enabled','lottery_enabled','panel_accounts_enabled','miniapp_enabled','start_decorations','start_reaction','start_big_reaction','start_media_enabled','start_media','start_effect','partner_watermark','shop_name','support_username')),'{}')
+     ||jsonb_build_object('own_bot',s.own_account_id IS NOT NULL OR s.own_mode='partner_panels','title',s.title,
+     'trial_used',EXISTS(SELECT FROM trial_grants WHERE shop_id=s.id AND customer_id=$2 AND generation=coalesce((SELECT (value#>>'{}')::int FROM shop_settings WHERE shop_id=s.id AND key='trial_generation'),1)))
+     FROM shops s WHERE s.id=$1").bind(shop).bind(account.id).fetch_one(&mut *tx).await?;
+    let action = event["data"].as_str().unwrap_or_default();
+    let cmd = event["text"].as_str().unwrap_or_default().trim();
+    if callback.is_some() && msg["from"]["id"] != bot_id {
+        return Ok(());
+    }
+    let mut changed = false;
+    if let Some(code) = action.strip_prefix("l:")
+        && cfg["own_bot"] != true
+        && home::languages(&cfg).contains(&code)
+    {
+        sqlx::query("UPDATE customers SET locale=$1 WHERE id=$2 AND shop_id=$3")
+            .bind(code)
+            .bind(account.id)
+            .bind(shop)
+            .execute(&mut *tx)
+            .await?;
+        account.locale = code.to_owned();
+        changed = true;
+    }
+    if cmd == "/start" {
+        sqlx::query("UPDATE customers SET broadcast_unreachable=false WHERE id=$1 AND shop_id=$2")
+            .bind(account.id)
+            .bind(shop)
+            .execute(&mut *tx)
+            .await?;
+    }
     let labels=sqlx::query_scalar::<_,Value>("SELECT coalesce((SELECT jsonb_object_agg(key,value) FROM bot_texts WHERE shop_id=$1 AND locale=$2),'{}')||coalesce((SELECT jsonb_object_agg(text_key,temporary_value) FROM temporary_bot_texts WHERE shop_id=$1 AND lang=$2 AND expires_at>now()),'{}')").bind(shop).bind(&account.locale).fetch_one(&mut *tx).await?;
     tx.commit().await?;
     let t = |k: &str| {
-        labels[k]
+        let raw = labels[k]
             .as_str()
             .filter(|s| !s.is_empty())
-            .unwrap_or_else(|| pauru_core::messages::lookup(&account.locale, k))
-            .to_owned()
+            .unwrap_or_else(|| pauru_core::messages::lookup(&account.locale, k));
+        pauru_core::messages::render(raw, |v| {
+            Some(match v {
+                "name" | "first_name" => esc(who.user.first_name.as_deref().unwrap_or_default()),
+                "username" => esc(who.user.username.as_deref().unwrap_or_default()),
+                "shop" => esc(cfg["shop_name"]
+                    .as_str()
+                    .filter(|s| !s.is_empty())
+                    .or_else(|| cfg["title"].as_str())
+                    .unwrap_or("PauruBot")),
+                "support" => esc(cfg["support_username"].as_str().unwrap_or_default()),
+                _ => format!("{{{v}}}"),
+            })
+        })
+        .unwrap_or_else(|| raw.to_string())
     };
+    let home = home::Home {
+        app,
+        client,
+        who: &who,
+        cfg: &cfg,
+        staff: account.exempt,
+    };
+    if cmd == "/start" {
+        return home.send(&t, Some(msg), "welcome").await;
+    }
+    if action == "n:home:0" || action.starts_with("l:") {
+        let mut answer = json!({"callback_query_id":event["id"]});
+        if changed {
+            answer["text"] = json!(t("language_changed"));
+        }
+        telegram(client, &who.token, "answerCallbackQuery", answer).await;
+        if changed || action == "n:home:0" {
+            home.send(&t, None, "welcome").await?;
+        }
+        return Ok(());
+    }
+    if cmd == "/language" || action == "mn:language" {
+        if callback.is_some() {
+            telegram(
+                client,
+                &who.token,
+                "answerCallbackQuery",
+                json!({"callback_query_id":event["id"]}),
+            )
+            .await;
+        }
+        let languages = home::languages(&cfg);
+        if cfg["own_bot"] == true || languages.len() < 2 {
+            return home.send(&t, None, "unknown_command").await;
+        }
+        let rows=languages.chunks(2).map(|row|row.iter().map(|lang|json!({"text":t(&format!("lang_{lang}")),"callback_data":format!("l:{lang}")})).collect::<Vec<_>>()).collect::<Vec<_>>();
+        telegram(client,&who.token,"sendMessage",json!({"chat_id":chat,"text":t("choose_language"),"reply_markup":{"inline_keyboard":rows}})).await.ok_or("language failed")?;
+        return Ok(());
+    }
     let mut rows = vec![];
     let mut text = t("guide_text");
     let items = cfg["help_items"]
         .as_array()
         .map(Vec::as_slice)
         .unwrap_or_default();
-    let action = event["data"].as_str().unwrap_or_default();
+
     if let Some(c) = callback {
         let mut answer = json!({"callback_query_id":c["id"]});
         let own = msg["from"]["id"] == bot_id;
