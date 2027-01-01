@@ -29,6 +29,7 @@ pub(crate) mod settlement;
 pub(crate) mod stock;
 mod system;
 mod tools;
+mod updater;
 use super::{
     App,
     sessions::{self, Action, Failure},
@@ -163,6 +164,9 @@ enum Op {
     RecordSettlement,
     RefundOrder,
     ConfirmRefund,
+    UpdateStatus,
+    RequestUpdate,
+    CancelUpdate,
     BackupList,
     BackupDownload,
     BackupStart,
@@ -341,6 +345,18 @@ pub fn routes() -> Router<App> {
         .route(
             "/api/admin/backups/{name}/verify",
             post(handle).layer(Extension(BackupVerify)),
+        )
+        .route(
+            "/api/admin/updates",
+            get(handle).layer(Extension(UpdateStatus)),
+        )
+        .route(
+            "/api/admin/updates",
+            post(handle).layer(Extension(RequestUpdate)),
+        )
+        .route(
+            "/api/admin/updates",
+            delete(handle).layer(Extension(CancelUpdate)),
         )
         .route(
             "/api/admin/backups",
@@ -1303,6 +1319,7 @@ async fn handle(
             | ResetTexts
             | SaveTemp
             | PreviewTable
+            | RequestUpdate
             | BulkPrice
             | SuspendReseller
             | SaveProfile
@@ -1566,6 +1583,7 @@ impl Request<'_> {
                 | Announcements
                 | Settings
                 | FxSettings
+                | UpdateStatus
                 | BackupList
                 | BackupTelegram
                 | Files
@@ -1608,8 +1626,9 @@ impl Request<'_> {
             ClearCache | ExportSettings => "settings.write",
             CreateStaff | EditStaff => "staff.manage",
             RefundOrder | ConfirmRefund | RecordSettlement => "payments.refund",
-            BackupVerify | BackupStart | BackupDownload | BackupDelete | BackupList
-            | BackupTelegram | BackupSchedule | SaveBackupTelegram => "backups.manage",
+            UpdateStatus | RequestUpdate | CancelUpdate | BackupVerify | BackupStart
+            | BackupDownload | BackupDelete | BackupList | BackupTelegram | BackupSchedule
+            | SaveBackupTelegram => "backups.manage",
             AddDomain | LinkDomain | RemoveDomain => "panels.secrets",
             MyBot | DisconnectBot => "resellers.bot",
             ResellerBot | StopBot | AllowBot => "resellers.manage",
@@ -1768,6 +1787,9 @@ impl Request<'_> {
             UpdateCron | RunCron => system::change(&mut ctx, self).await,
             MigrationLast | Crons => system::read(&mut ctx, self.op).await,
             LogFiles | LogRead | LogDownload => masked_logs::read(self).await,
+            UpdateStatus | RequestUpdate | CancelUpdate => {
+                updater::handle_update(&mut ctx, self).await
+            }
             BulkPrice => foxima::prices(&mut ctx, self.body).await,
             ResolveDispute => foxima::resolve(&mut ctx, self).await,
             Files | Shelves | Overrides | Media | Cards | Telemetry | Deposits | Disputes

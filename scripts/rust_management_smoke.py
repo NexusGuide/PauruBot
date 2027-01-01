@@ -1353,6 +1353,31 @@ def exercise(c, login, cache):
     changed = call("PUT", "backups/schedule", schedule)["schedule"]
     assert schedule.items() <= changed.items()
     assert get("backups")["schedule"] == changed
+    # Exercise only an empty local updater namespace, with no host agent attached.
+    assert not list(cache.scan_iter("updater:*"))
+    assert not get("updates")["agent_online"]
+    call("POST", "updates", {"action": "update"}, 409)
+    state = {
+        "updater:heartbeat": int(datetime.now(UTC).timestamp()),
+        "updater:version": "v1.0.0-beta.2",
+        "updater:channel": "beta",
+        "updater:latest": "v1.0.0-beta.11",
+    }
+    try:
+        for key, value in state.items():
+            assert cache.set(key, value, ex=50, nx=True)
+        assert get("updates")["update_available"]
+        call("POST", "updates", {"action": "rollback"}, 409)
+        call("POST", "updates", {"action": "update", "version": "invalid"}, 409)
+        update = {"action": "update", "channel": "beta", "version": state["updater:latest"]}
+        assert call("POST", "updates", update) == {"requested": update}
+        assert b'"action": "update"' in cache.get("updater:request")
+        assert get("updates")["pending"] == update
+        call("POST", "updates", update, 409)
+        assert call("DELETE", "updates") == {"canceled": True}
+        assert call("DELETE", "updates") == {"canceled": False}
+    finally:
+        cache.delete(*state, "updater:request")
     assert call("POST", "backups") == {"queued": True}
     paths = [f"backups/paurubot-20261010-11111{i}.pbak" for i in range(4)]
     assert len(get("backups")["items"]) == 3
