@@ -1590,6 +1590,14 @@ def exercise(c, login, cache):
     assert not applied["dry_run"] and applied["count"] == restored["count"] > 0
     for a, b in zip(applied["items"], restored["items"], strict=True):
         assert a["old_price"] + 3 == b["old_price"] and a["old_price"] == b["new_price"]
+    download = c.get("/api/admin/bundle")
+    assert download.status_code == 200, download.text[:140]
+    assert "paurubot-bundle-" in download.headers["content-disposition"]
+    assert download.headers["cache-control"] == "no-store"
+    reports["bundle"] = download.json()
+    assert "rialit_api_key" not in reports["bundle"]["settings"]
+    assert "secret_fixture" not in download.text and "password_enc" not in download.text
+    passed.add(("GET", "bundle"))
     assert expected <= passed, expected - passed
     print(f"{len(expected)} native admin operations exercised successfully")
     return (
@@ -2167,6 +2175,20 @@ async def main():
                 reseller = SimpleNamespace(
                     shop_id=1, scoped=True, staff=SimpleNamespace(reseller_profile_id=1)
                 )
+                from paurubot.core import bundle
+
+                reference = await bundle.export(session, 1)
+                assert reports["bundle"].keys() == reference.keys()
+                for section, expected_part in reference.items():
+                    observed = reports["bundle"][section]
+                    if isinstance(expected_part, list) and section != "plans":
+                        expected_part = sorted(expected_part, key=lambda row: json.dumps(row, sort_keys=True))
+                        observed = sorted(observed, key=lambda row: json.dumps(row, sort_keys=True))
+                    assert observed == expected_part, (
+                        section,
+                        repr(observed)[:130],
+                        repr(expected_part)[:130],
+                    )
                 assert reports["subs"] == await people.sub_resellers(reseller, session)
                 assert reports["billing"] == await people._billing_view(session, profile)
                 assert reports["billing_csv"] == (await people._billing_csv(session, profile)).body

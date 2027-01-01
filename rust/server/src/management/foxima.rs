@@ -3,7 +3,7 @@ use super::*;
 use pauru_core::settings::{CATALOG, account_layout, spec, truthy};
 use serde_json::Map;
 
-async fn loaded(ctx: &mut Context<'_>) -> Result<Map<String, Value>> {
+pub(super) async fn loaded(ctx: &mut Context<'_>) -> Result<Map<String, Value>> {
     let rows=sqlx::query_as::<_,(String,Value)>("SELECT key,value FROM shop_settings WHERE shop_id=$1 AND key NOT IN ('install_app','install_admin')").bind(ctx.shop).fetch_all(&mut *ctx.db).await?;
     let mut data: Map<String, Value> = rows.into_iter().collect();
     // Follow dedicated bots only, stopping at the first shop that owns its language list.
