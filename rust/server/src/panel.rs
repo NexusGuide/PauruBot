@@ -1,4 +1,5 @@
 //! Persist a normalized panel response under the caller's service lease and row lock.
+pub mod monitor;
 use serde_json::Value;
 use sqlx::{Error, Postgres, Transaction};
 

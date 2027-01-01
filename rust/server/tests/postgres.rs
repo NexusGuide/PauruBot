@@ -19,7 +19,7 @@ fn journal(key: &str) -> Journal<'_> {
 }
 
 #[tokio::test]
-#[ignore = "requires PAURU_TEST_DATABASE_URL on a local test cluster"]
+#[ignore = "requires local PAURU_TEST_DATABASE_URL and PAURU_TEST_REDIS_URL"]
 async fn transactions() {
     let url = std::env::var("PAURU_TEST_DATABASE_URL")
         .unwrap()
@@ -160,6 +160,7 @@ async fn exercise(pool: PgPool) {
     wallet_checks(&pool).await;
     topup_checks(&pool).await;
     panel_checks(&pool).await;
+    monitor_checks(&pool).await;
     sqlx::query("UPDATE ledger_accounts SET balance=9 WHERE id=2")
         .execute(&pool)
         .await
@@ -746,5 +747,104 @@ async fn panel_checks(pool: &PgPool) {
     update.client = Some(("Hiddify", "2025-01-01T00:09:59Z"));
     apply(&mut tx, 1, 1, update, Change::Sync).await.unwrap();
     assert!(sqlx::query_scalar::<_,bool>("SELECT status='expired' AND sub_fetched_at='2025-01-01T00:00:00Z' FROM services WHERE id=1").fetch_one(&mut *tx).await.unwrap());
+    tx.rollback().await.unwrap();
+}
+
+async fn monitor_checks(pool: &PgPool) {
+    use pauru_server::panel::monitor::{Probe, record};
+    use serde_json::json;
+    let mut tx = pool.begin().await.unwrap();
+    let redis_url = std::env::var("PAURU_TEST_REDIS_URL").unwrap();
+    assert!(redis_url.starts_with("redis://127.0.0.1:"));
+    let cache = redis::Client::open(redis_url).unwrap();
+    let id = -i64::try_from(
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos(),
+    )
+    .unwrap();
+    sqlx::query("CREATE TEMP TABLE panels(id bigint,shop_id bigint,national_mode bool,stats json,stats_at timestamptz,health_checked_at timestamptz,updated_at timestamptz,is_healthy bool,health_error text,down_since timestamptz)").execute(&mut *tx).await.unwrap();
+    sqlx::query("CREATE TEMP TABLE panel_checks(id bigserial,panel_id bigint,checked_at timestamptz,ok bool,latency_ms integer,error text)").execute(&mut *tx).await.unwrap();
+    sqlx::query("INSERT INTO panels(id,shop_id,national_mode,stats) VALUES($1,1,false,'{}'),($2,1,true,'{}')").bind(id).bind(id-1).execute(&mut *tx).await.unwrap();
+    let fail = || Probe::Failure("network");
+    for (shop, panel) in [(2, id), (1, id - 1)] {
+        assert!(
+            record(&mut tx, &cache, shop, panel, fail())
+                .await
+                .unwrap()
+                .is_empty()
+        );
+    }
+    let ok = json!({"nodes":[{"id":"7","name":"edge","status":"Online"}]});
+    let good = || Probe::Success {
+        stats: &ok,
+        latency_ms: 25,
+    };
+    assert!(
+        record(&mut tx, &cache, 1, id, good())
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    assert!(
+        record(&mut tx, &cache, 1, id, fail())
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    assert_eq!(
+        record(&mut tx, &cache, 1, id, fail()).await.unwrap()[0]["event"],
+        "down"
+    );
+    assert!(
+        record(&mut tx, &cache, 1, id, fail())
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    let quota = json!({"admin":{"users":9,"max_users":10,"used_traffic":97,"data_limit":100},"nodes":[{"id":7,"name":"edge","status":"offline"}]});
+    let recover = || Probe::Success {
+        stats: &quota,
+        latency_ms: 42,
+    };
+    let events = record(&mut tx, &cache, 1, id, recover()).await.unwrap();
+    assert_eq!(events.len(), 3);
+    assert_eq!(events[0]["event"], "up");
+    assert_eq!(events[1]["event"], "node_down");
+    assert_eq!(events[2]["percent"], 97);
+    assert!(
+        record(&mut tx, &cache, 1, id, recover())
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    assert_eq!(
+        record(&mut tx, &cache, 1, id, good()).await.unwrap()[0]["event"],
+        "node_up"
+    );
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM panel_checks")
+            .fetch_one(&mut *tx)
+            .await
+            .unwrap(),
+        7
+    );
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>(
+            "SELECT count(*) FROM jobs WHERE kind='panel_alert' AND payload->>'panel_id'=$1"
+        )
+        .bind(id.to_string())
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap(),
+        5
+    );
+    let mut conn = cache.get_multiplexed_async_connection().await.unwrap();
+    redis::cmd("DEL")
+        .arg(format!("once:panel:{id}:quota"))
+        .query_async::<i64>(&mut conn)
+        .await
+        .unwrap();
     tx.rollback().await.unwrap();
 }
