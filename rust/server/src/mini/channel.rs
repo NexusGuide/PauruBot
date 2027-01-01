@@ -7,7 +7,7 @@ pub(super) async fn enabled(tx: &mut Transaction<'_, Postgres>, shop: i64) -> Re
  FROM shops s WHERE s.id=$1").bind(shop).fetch_one(&mut **tx).await?)
 }
 
-fn target(raw: &str) -> Result<(Value, &str)> {
+pub(crate) fn target(raw: &str) -> Result<(Value, &str)> {
     let (name, link) = raw.split_once('|').unwrap_or((raw, ""));
     let name = name.trim();
     if name.is_empty() {
@@ -60,8 +60,21 @@ pub(crate) async fn telegram(
     method: &str,
     data: Value,
 ) -> Option<Value> {
+    let url = format!("https://api.telegram.org/bot{token}/{method}");
+    // Only the exact synthetic bot can reach the local contract-test server.
+    #[cfg(debug_assertions)]
+    let url = if token == "0:local-fixture" && std::env::var("ENVIRONMENT").as_deref() == Ok("test")
+    {
+        let port = std::env::var("PAURU_TEST_TELEGRAM_PORT")
+            .ok()?
+            .parse::<u16>()
+            .ok()?;
+        format!("http://127.0.0.1:{port}/{method}")
+    } else {
+        url
+    };
     let resp = client
-        .post(format!("https://api.telegram.org/bot{token}/{method}"))
+        .post(url)
         .json(&data)
         .send()
         .await

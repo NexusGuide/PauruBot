@@ -9,6 +9,7 @@ mod bots;
 mod brand;
 mod bundle;
 mod campaigns;
+mod channels;
 mod codes;
 mod desk;
 mod detail;
@@ -149,6 +150,7 @@ enum Op {
     Audience,
     TargetAudience,
     SendBroadcast,
+    TestBroadcast,
     SendTargeted,
     RetryBroadcast,
     Sales,
@@ -227,6 +229,13 @@ enum Op {
     Remove(Kind),
     Price,
     Channels,
+    CheckChannel,
+    VerifyChannels,
+    AddForced,
+    AddTrust,
+    SetupTopics,
+    TestTopic,
+    PreviewText,
     PartnerInstall,
     CloneStarter,
     CreateStaff,
@@ -833,6 +842,34 @@ pub fn routes() -> Router<App> {
     }
     router
         .route(
+            "/api/admin/channels/check",
+            post(handle).layer(Extension(CheckChannel)),
+        )
+        .route(
+            "/api/admin/channels/verify",
+            post(handle).layer(Extension(VerifyChannels)),
+        )
+        .route(
+            "/api/admin/channels/forced",
+            post(handle).layer(Extension(AddForced)),
+        )
+        .route(
+            "/api/admin/channels/trust",
+            post(handle).layer(Extension(AddTrust)),
+        )
+        .route(
+            "/api/admin/channels/logs/auto-setup",
+            post(handle).layer(Extension(SetupTopics)),
+        )
+        .route(
+            "/api/admin/channels/logs/{row_id}/test",
+            post(handle).layer(Extension(TestTopic)),
+        )
+        .route(
+            "/api/admin/texts/{locale}/{key}/preview",
+            post(handle).layer(Extension(PreviewText)),
+        )
+        .route(
             "/api/admin/payments/batch/old-receipts",
             post(handle).layer(Extension(OldReceipts)),
         )
@@ -1157,6 +1194,10 @@ pub fn routes() -> Router<App> {
             post(handle).layer(Extension(SendBroadcast)),
         )
         .route(
+            "/api/admin/broadcasts/test",
+            post(handle).layer(Extension(TestBroadcast)),
+        )
+        .route(
             "/api/admin/broadcasts/targeted",
             post(handle).layer(Extension(SendTargeted)),
         )
@@ -1364,6 +1405,7 @@ async fn handle(
                     | SetMedia
                     | DeleteMedia
                     | SaveText
+                    | PreviewText
                     | ResetText
             )
         })
@@ -1431,6 +1473,11 @@ async fn handle(
             | Binding
             | EditPartner
             | SaveText
+            | PreviewText
+            | CheckChannel
+            | AddForced
+            | AddTrust
+            | SetupTopics
             | ResetTexts
             | SaveTemp
             | PreviewTable
@@ -1472,6 +1519,7 @@ async fn handle(
             | ResetTrial
             | PlanPrices
             | ServiceGift
+            | TestBroadcast
             | SendBroadcast
             | SendTargeted
             | CreateLottery
@@ -1650,12 +1698,21 @@ impl Request<'_> {
         self.op == CreatePreset
     }
     pub fn long_operation(self) -> bool {
-        matches!(self.op, NotifyOwners | ImportBundle)
+        matches!(
+            self.op,
+            NotifyOwners | ImportBundle | VerifyChannels | SetupTopics
+        )
     }
     pub fn uses_telegram(self) -> bool {
         matches!(
             self.op,
             CustomerMessage
+                | AddTrust
+                | AddForced
+                | PreviewText
+                | TestTopic
+                | TestBroadcast
+                | CheckChannel
                 | OwnDisconnect
                 | PartnerHook
                 | PointPartner
@@ -1775,7 +1832,8 @@ impl Request<'_> {
             return permissions.contains(&"resellers.manage");
         }
         let key = match self.op {
-            ClearCache | ExportSettings => "settings.write",
+            ClearCache | ExportSettings | CheckChannel | VerifyChannels | AddForced | AddTrust
+            | SetupTopics | TestTopic => "settings.write",
             CreateStaff | EditStaff => "staff.manage",
             VoidPayment | ConfirmVoid | RefundOrder | ConfirmRefund | RecordSettlement => {
                 "payments.refund"
@@ -1793,7 +1851,7 @@ impl Request<'_> {
             Brand | SaveBrand | UpdateCron | RunCron => "settings.write",
             Crons => "settings.read",
             MigrationLast => "backups.manage",
-            Texts | SaveText | ResetTexts | ResetText => "texts.write",
+            Texts | SaveText | ResetTexts | ResetText | PreviewText => "texts.write",
             GiftPreview | SendGift => "wallet.adjust",
             ResetTrial | TrialPreview => "settings.write",
             ServicePreview | ServiceGift => "services.write",
@@ -1969,6 +2027,9 @@ impl Request<'_> {
             }
             Update | Note | Reopen => desk::edit(&mut ctx, self).await,
             SaveButtons | DeleteButtons => growth::buttons(&mut ctx, self).await,
+            AddForced if locked => Err(Failure::Forbidden),
+            CheckChannel | VerifyChannels | AddForced | AddTrust | SetupTopics | TestTopic
+            | TestBroadcast | PreviewText => channels::execute(&mut ctx, self).await,
             Save(Forced) if locked => Err(Failure::Forbidden),
             Save(k) | Remove(k) => records::change(&mut ctx, self, k).await,
             BulkGift | BulkDiscount | SaveGift | SaveDiscount => codes::save(&mut ctx, self).await,

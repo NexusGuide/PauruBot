@@ -149,10 +149,10 @@ async fn start(c: &mut Context<'_>, id: i64, scheduled: bool) -> Result<()> {
     Ok(())
 }
 
-async fn create(c: &mut Context<'_>, r: Request<'_>) -> Result<Value> {
+fn draft(r: Request<'_>) -> Result<(Draft, &str)> {
     let d: Draft = serde_json::from_value(r.body.clone()).map_err(|_| Failure::Invalid(vec![]))?;
     let kind = match r.body.get("kind") {
-        None if r.op == SendBroadcast => "all",
+        None if matches!(r.op, SendBroadcast | TestBroadcast) => "all",
         Some(Value::String(k)) => k.as_str(),
         _ => return Err(Failure::Invalid(vec!["kind"])),
     };
@@ -174,6 +174,15 @@ async fn create(c: &mut Context<'_>, r: Request<'_>) -> Result<Value> {
     if !(0..=720).contains(&d.pin_hours) {
         return Err(Failure::Invalid(vec!["pin_hours"]));
     }
+    Ok((d, kind))
+}
+pub(super) fn test_draft(r: Request<'_>) -> Result<(String, Vec<Value>)> {
+    let (d, _) = draft(r)?;
+    Ok((d.text, d.buttons))
+}
+
+async fn create(c: &mut Context<'_>, r: Request<'_>) -> Result<Value> {
+    let (d, kind) = draft(r)?;
     if let Some(date) = &d.scheduled_at {
         let valid:bool=sqlx::query_scalar("SELECT CASE WHEN $1::text ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}[Tt ][0-9]{2}:[0-9]{2}(:[0-9]{2}([.][0-9]+)?)?([Zz]|[+-][0-9]{2}:?[0-9]{2})$'
  AND pg_input_is_valid($1,'timestamptz') THEN $1::text::timestamptz>now() AND $1::text::timestamptz<=now()+interval '60 days' ELSE false END").bind(date).fetch_one(&mut *c.db).await?;

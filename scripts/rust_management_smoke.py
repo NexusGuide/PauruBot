@@ -29,7 +29,7 @@ async def seed(db, initial):
     await db.flush()
     db.add_all(
         [
-            m.Staff(shop_id=1, role="owner", password_hash=initial),
+            m.Staff(shop_id=1, role="owner", telegram_id=10001, password_hash=initial),
             m.Staff(shop_id=1, role="support"),
             m.Customer(shop_id=1, telegram_id=101, username="demo"),
             m.Panel(
@@ -527,7 +527,7 @@ def exercise(c, login, cache):
         assert r.status_code == status, (method, path, r.status_code, r.text[:200])
         if status in (200, 201):
             route = re.sub(r"/(\d+|[a-f0-9]{24})(?=/|$)", "/{}", path.split("?")[0])
-            route = re.sub(r"^texts/(fa|en)/[^/]+$", "texts/{}/{}", route)
+            route = re.sub(r"^texts/(fa|en)/[^/]+(?=/preview$|$)", "texts/{}/{}", route)
             route = re.sub(r"^lotteries/\{\}/(draw|cancel)$", "lotteries/{}/{}", route)
             route = re.sub(r"^system/crons/[^/]+", "system/crons/{}", route)
             route = re.sub(r"^install-brand/(app|admin)$", "install-brand/{}", route)
@@ -761,6 +761,32 @@ def exercise(c, login, cache):
     log = put("channels/logs", topic="orders", chat_id=1)
     assert put("channels/logs", topic="orders", chat_id=2)["id"] == log["id"]
     delete("channels/logs/" + str(log["id"]))
+    channel = {"chat_id": "@fixture"}
+    assert call("POST", "channels/check", channel)["bot_admin"]
+    call("POST", "channels/forced", {"chat_id": "@denied"}, 422)
+    forced = call("POST", "channels/forced", channel)
+    assert forced["url"] == "https://t.me/fixture"
+    call("POST", "channels/forced", channel, 409)
+    trust = call("POST", "channels/trust", dict(channel, kinds=["trial"]))
+    assert call("POST", "channels/verify")["ok"] == 2
+    delete(f"channels/forced/{forced['id']}")
+    delete(f"channels/trust/{trust['id']}")
+    setup = "channels/logs/auto-setup"
+    forum = {"chat_id": -10012345}
+    assert len(call("POST", setup, forum)["created"]) == 15
+    assert len(call("POST", setup, forum)["skipped"]) == 15
+    logs = get("channels")["logs"]
+    assert call("POST", f"channels/logs/{logs[0]['id']}/test")["message_id"] == 555
+    for topic in logs:
+        delete(f"channels/logs/{topic['id']}")
+    assert call("POST", "texts/fa/btn_buy/preview", {"value": "خرید"})["sent"]
+    trial = {
+        "text": "<preview>",
+        "buttons": [{"action": "home"}, {"action": "buy"}, {"text": "Link", "url": "https://example.org"}],
+    }
+    assert call("POST", "broadcasts/test", trial) == {"sent_to": 10001}
+    call("POST", "broadcasts/test", dict(trial, buttons=[{"action": "invalid"}]), 422)
+    call("POST", "broadcasts/test", {"text": "offline"}, 502)
     assert get("discounts")["summary"] == dict(
         used=1, completed=1, buyers=1, sales=9000, average=9000, savings=1000, unused=0
     )
@@ -1779,6 +1805,49 @@ def exercise(c, login, cache):
     )
 
 
+def mock_telegram():
+    import threading
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    from itertools import count
+
+    threads = count(10)
+
+    class Telegram(BaseHTTPRequestHandler):
+        def log_message(self, *args):
+            pass
+
+        def do_POST(self):
+            data = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            if data.get("text") == "&lt;preview&gt;":
+                assert data["chat_id"] == 10001
+                rows = data["reply_markup"]["inline_keyboard"]
+                assert rows[0][0]["callback_data"] == "n:home:0"
+                assert rows[1][0]["callback_data"] == "mn:buy"
+                assert rows[2][0]["url"] == "https://example.org"
+            chat = data.get("chat_id")
+            result = {
+                "/getChat": dict(
+                    id=-10012346 if chat == "@denied" else -10012345,
+                    username="fixture",
+                    title="Fixture",
+                    is_forum=True,
+                ),
+                "/getMe": dict(id=1),
+                "/getChatMember": dict(status="administrator" if chat == -10012345 else "member"),
+                "/createForumTopic": dict(message_thread_id=next(threads)),
+                "/sendMessage": dict(message_id=555),
+            }[self.path]
+            body = json.dumps(dict(ok="offline" not in data.get("text", ""), result=result)).encode()
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Telegram)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    return server
+
+
 def probe(env, cache, key, token, initial, replacement):
     import io
     import tarfile
@@ -1820,10 +1889,12 @@ def probe(env, cache, key, token, initial, replacement):
     )
     (root / "linked.log").symlink_to(root / files[0])
     (root / files[3]).symlink_to(root / files[0])
+    tg = mock_telegram()
     env = dict(
         env,
         BOT_MODE="polling",
-        BOT_TOKEN="",
+        BOT_TOKEN="0:local-fixture",
+        PAURU_TEST_TELEGRAM_PORT=str(tg.server_port),
         BACKUP_DIR=str(root),
         PAURUBOT_LOG_DIR=str(root),
         BACKUP_PASSPHRASE="fixture-only",
@@ -1998,6 +2069,8 @@ def probe(env, cache, key, token, initial, replacement):
     finally:
         proc.terminate()
         proc.wait(timeout=10)
+        tg.shutdown()
+        tg.server_close()
         archives.cleanup()
 
 
