@@ -478,6 +478,27 @@ async def seed(db, initial):
         )
         await wallet.topup(db, 1, 6, 130, provider="card", payment_id=pid)
         await wallet.charge(db, 1, 6, 130, order_id=pid)
+    db.add(m.ShopSetting(shop_id=1, key="card_sms_enabled", value=True))
+    db.add(
+        m.ShopSetting(
+            shop_id=1,
+            key="card_sms_secret",
+            value={"enc": secretbox.encrypt("payment", "test-forwarder-123456789012345")},
+        )
+    )
+    for pid, amount in enumerate([120000, 123000, 123000, 124000], 9601):
+        db.add(
+            m.Payment(
+                id=pid,
+                shop_id=1,
+                customer_id=6,
+                status="pending",
+                provider="card",
+                purpose="topup",
+                amount=amount,
+                idempotency_key=f"sms-test-{pid}",
+            )
+        )
     await db.execute(text("update orders set completed_at=now() where id=1"))
     await db.commit()
 
@@ -829,6 +850,38 @@ def exercise(c, login, cache):
     assert call("POST", "foxima/card-deposits/1/ignore") == {"ok": True}
     call("POST", "foxima/card-deposits/1/ignore", status=404)
     assert get("foxima/card-deposits")["items"] == []
+    from concurrent.futures import ThreadPoolExecutor as SmsPool
+
+    path_sms = "/api/sms/card/1"
+    sms_key = "test-forwarder-123456789012345"
+    sms_headers = {"x-api-key": sms_key}
+
+    def sms(message):
+        return c.post(path_sms, headers=sms_headers, json={"message": message}).json()
+
+    assert c.post(path_sms, json={"text": "test"}).status_code == 401
+    assert c.post(path_sms, data={"key": sms_key, "text": "fixture", "test": "true"}).json() == {
+        "status": "test"
+    }
+    assert c.post(
+        path_sms, headers={"authorization": "Bearer " + sms_key}, json={"msg": "برداشت ۱۲۰۰۰۰۰-"}
+    ).json() == {"status": "not_deposit"}
+    assert c.post(path_sms, content=b"a" * 16385).status_code == 413
+    with SmsPool(max_workers=2) as pool:
+        outcomes = list(pool.map(sms, ["واریز ۱٬۲۰۰٬۰۰۰ ریال"] * 2))
+    assert sorted(x["status"] for x in outcomes) == ["approved", "duplicate"], outcomes
+    assert sms("واریز ۱٬۲۳۰٬۰۰۰ ریال") == {"status": "ambiguous"}
+    assert sms("واریز ۱٬۰۰۰٬۰۰۰ ریال") == {"status": "unmatched"}
+    deposits = get("foxima/card-deposits")["items"]
+    assert len(deposits) == 2
+    for entry, pid, ok in zip(deposits, [9604, 9602], [False, True], strict=True):
+        attach = f"foxima/card-deposits/{entry['id']}/attach"
+        call("POST", attach, {"payment_id": 99999}, 404)
+        result = call("POST", attach, {"payment_id": pid})
+        assert result == {"ok": ok, "status": "attached" if ok else "disputed"}
+        call("POST", attach, {"payment_id": 9603}, 409)
+    assert sms("واریز ۱٬۲۳۰٬۰۰۰ ریال") == {"status": "duplicate"}
+
     call("POST", "foxima/file-rules", {"panel_id": 999}, 404)
     fid = create("foxima/file-rules", panel_id=1, extension=".txt")
     assert get("foxima/file-rules")["items"][0]["extension"] == "txt"
@@ -2674,6 +2727,19 @@ async def main():
                 await conn.scalar(
                     text(
                         "select count(*) from jobs where kind in ('payment_voided','void_service') and payload->>'payment_id'='9501'"
+                    )
+                )
+                == 2
+            )
+            assert list(
+                await conn.scalars(
+                    text("SELECT status FROM payments WHERE id BETWEEN 9601 AND 9604 ORDER BY id")
+                )
+            ) == ["paid", "paid", "pending", "disputed"]
+            assert (
+                await conn.scalar(
+                    text(
+                        "select count(*) from jobs where queue='payments' and kind='fulfill' and payload->>'payment_id' in ('9601','9602')"
                     )
                 )
                 == 2

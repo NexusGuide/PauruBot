@@ -31,6 +31,7 @@ mod records;
 mod refunds;
 mod reports;
 pub(crate) mod settlement;
+mod sms;
 pub(crate) mod stock;
 mod system;
 mod tools;
@@ -215,6 +216,7 @@ enum Op {
     AddMap,
     SetOverride,
     AddCard,
+    AttachDeposit,
     IgnoreDeposit,
     DeleteFile,
     DeleteOverride,
@@ -967,6 +969,14 @@ pub fn routes() -> Router<App> {
             post(handle).layer(Extension(AddCard)),
         )
         .route(
+            "/api/sms/card/{shop_id}",
+            post(sms::receive).layer(DefaultBodyLimit::max(16 * 1024)),
+        )
+        .route(
+            "/api/admin/foxima/card-deposits/{deposit_id}/attach",
+            post(handle).layer(Extension(AttachDeposit)),
+        )
+        .route(
             "/api/admin/foxima/card-deposits/{deposit_id}/ignore",
             post(handle).layer(Extension(IgnoreDeposit)),
         )
@@ -1474,6 +1484,7 @@ async fn handle(
             | CloneStarter
             | CreateStaff
             | RecordSettlement
+            | AttachDeposit
             | VoidPayment
             | RefundOrder
             | SaveBackupTelegram
@@ -1822,7 +1833,7 @@ impl Request<'_> {
             Disputes | SetOverride | DeleteOverride => "services.write",
             AddShelf | AddItems | AddMap => "catalog.write",
             AddFile | DeleteFile | AddCard | DeleteCard | SetMedia | DeleteMedia
-            | IgnoreDeposit => "settings.write",
+            | AttachDeposit | IgnoreDeposit => "settings.write",
             Claims | Cancellations => "services.write",
             Stuck => "orders.read",
             TicketOpen | TicketReply | TicketFile | TicketClose | TicketResolve | Note | Reopen
@@ -1913,6 +1924,7 @@ impl Request<'_> {
                 metering::execute(db, shop, staff, self).await
             }
             RecordSettlement => settlement::record(db, shop, staff, self).await,
+            AttachDeposit => sms::attach(&mut ctx, self).await,
             ImportBundle => import_bundle::apply(&mut ctx, self).await,
             ExportBundle => bundle::export(&mut ctx).await,
             ExportSettings => foxima::export(&mut ctx, self).await,
