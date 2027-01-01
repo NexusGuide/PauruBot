@@ -1,4 +1,5 @@
 //! Dedicated customer notifications. Never claim jobs that require another handler.
+mod reports;
 use super::{App, Duration, sessions};
 use pauru_core::{display::money, messages};
 use pauru_server::queue::{self, Claim};
@@ -6,6 +7,10 @@ use serde_json::{Value, json};
 use std::error::Error;
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
 const KINDS: &[&str] = &[
+    "panel_alert",
+    "domain_alert",
+    "report",
+    "payment_fix_requested",
     "reserve_notice",
     "staff_message",
     "tier_up",
@@ -54,6 +59,18 @@ impl Texts<'_> {
         let ctx = self.0;
         let val = |k: &str| esc(p[k].as_str().unwrap_or_default());
         let text = match kind {
+            "payment_fix_requested" => self.text(
+                if p["kind"] == "card" {
+                    "payment_fix_card"
+                } else {
+                    "payment_fix_amount"
+                },
+                &[
+                    ("amount", money(ctx["detail"].as_i64()?)),
+                    ("payment_id", p["payment_id"].as_i64()?.to_string()),
+                ],
+            ),
+
             "reserve_notice" => format!(
                 "{} #{} · {} UTC",
                 self.text("reserve_due", &[]),
@@ -191,8 +208,15 @@ impl Texts<'_> {
         };
         let chat = ctx["chat"].as_i64()?;
         let mut body = json!({"chat_id":chat,"text":text,"parse_mode":"HTML"});
+        let mut rows = vec![];
+        if kind == "payment_fix_requested" {
+            rows.push(json!([{"text":self.text("btn_receipt_resend",&[]),"callback_data":format!("rc:resend:{}",p["payment_id"].as_i64()?)}]));
+        }
         if chat > 0 && ctx["dismiss"] == true {
-            body["reply_markup"] = json!({"inline_keyboard":[[{"text":self.text("btn_dismiss_notice",&[]),"callback_data":"n:dismiss_notice:0"}]]});
+            rows.push(json!([{"text":self.text("btn_dismiss_notice",&[]),"callback_data":"n:dismiss_notice:0"}]));
+        }
+        if !rows.is_empty() {
+            body["reply_markup"] = json!({"inline_keyboard":rows});
         }
         Some(body)
     }
@@ -213,6 +237,17 @@ async fn deliver(app: &App, client: &reqwest::Client, job: &Claim) -> Result<Del
     let payment = job.kind == "payment_voided";
     let mut detail = Value::Null;
     let id = match job.kind.as_str() {
+        "panel_alert" | "domain_alert" | "report" => {
+            return reports::deliver(app, client, job, shop).await;
+        }
+        "payment_fix_requested" => {
+            let Some(pid) = p["payment_id"].as_i64() else {
+                return Ok(Delivery::Invalid);
+            };
+            let Some((owner,amount))=sqlx::query_as::<_,(i64,i64)>("SELECT customer_id::bigint,amount::bigint FROM payments WHERE shop_id=$1 AND id=$2 AND status='pending' AND coalesce(receipt_file_id,'')=''").bind(shop).bind(pid).fetch_optional(&app.db).await? else{return Ok(Delivery::Done)};
+            detail = json!(amount);
+            Some(owner)
+        }
         "staff_message" => return staff_message(app, client, job, shop).await,
         "reserve_notice" => {
             let (Some(owner), Some(order), Some(time)) = (
@@ -424,7 +459,8 @@ async fn send(
     else {
         return Ok(Delivery::Done);
     };
-    let url = format!("https://api.telegram.org/bot{}/sendMessage", token.as_str());
+    let url =
+        crate::mini::channel::telegram_url(&token, "sendMessage").ok_or("missing test endpoint")?;
     let Ok(response) = client.post(url).json(&body).send().await else {
         return Ok(Delivery::Retry(0.));
     };
@@ -436,12 +472,12 @@ async fn send(
         .to_ascii_lowercase();
     Ok(match status {
         200 if data["ok"] == true => Delivery::Done,
-        403 => Delivery::Blocked(ctx["id"].as_i64().ok_or("missing customer")?),
+        403 => ctx["id"].as_i64().map_or(Delivery::Done, Delivery::Blocked),
         400 if ["chat not found", "user is deactivated", "peer_id_invalid"]
             .iter()
             .any(|s| message.contains(s)) =>
         {
-            Delivery::Blocked(ctx["id"].as_i64().ok_or("missing customer")?)
+            ctx["id"].as_i64().map_or(Delivery::Done, Delivery::Blocked)
         }
         429 => Delivery::Retry(
             data["parameters"]["retry_after"]

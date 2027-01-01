@@ -54,12 +54,7 @@ pub(crate) fn target(raw: &str) -> Result<(Value, &str)> {
     };
     Ok((chat, link))
 }
-pub(crate) async fn telegram(
-    client: &reqwest::Client,
-    token: &str,
-    method: &str,
-    data: Value,
-) -> Option<Value> {
+pub(crate) fn telegram_url(token: &str, method: &str) -> Option<String> {
     let url = format!("https://api.telegram.org/bot{token}/{method}");
     // Only the exact synthetic bot can reach the local contract-test server.
     #[cfg(debug_assertions)]
@@ -73,6 +68,15 @@ pub(crate) async fn telegram(
     } else {
         url
     };
+    Some(url)
+}
+pub(crate) async fn telegram(
+    client: &reqwest::Client,
+    token: &str,
+    method: &str,
+    data: Value,
+) -> Option<Value> {
+    let url = telegram_url(token, method)?;
     let resp = client
         .post(url)
         .json(&data)

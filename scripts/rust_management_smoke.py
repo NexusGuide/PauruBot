@@ -1842,7 +1842,7 @@ def exercise(c, login, cache):
     )
 
 
-def mock_telegram():
+def mock_telegram(received=None):
     import threading
     from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
     from itertools import count
@@ -1861,6 +1861,8 @@ def mock_telegram():
                 assert rows[0][0]["callback_data"] == "n:home:0"
                 assert rows[1][0]["callback_data"] == "mn:buy"
                 assert rows[2][0]["url"] == "https://example.org"
+            if received is not None:
+                received.append(data)
             chat = data.get("chat_id")
             result = {
                 "/getChat": dict(
@@ -2138,6 +2140,10 @@ async def notify_tick(conn, env):
         ("tier_up", {}),
         ("service_claim_decided", {"claim_id": 1, "customer_id": 99999}),
         ("cancellation_decided", {"request_id": 1, "customer_id": 99999}),
+        ("payment_fix_requested", {"payment_id": 9603, "kind": "card"}),
+        ("panel_alert", {"panel_id": 1, "event": "node_up", "node": "edge"}),
+        ("domain_alert", {"event": "cert_expiring", "host": "test.invalid", "days": 7}),
+        ("report", {"topic": "trials", "key": "btn_buy"}),
         ("reserve_notice", {"order_id": 999999, "time": "2025-01-01T00:00:00+00:00"}),
         (
             "staff_message",
@@ -2145,6 +2151,11 @@ async def notify_tick(conn, env):
         ),
         ("wallet_adjusted", {}),
     ]
+    await conn.execute(
+        text(
+            "insert into log_channels(shop_id,topic,chat_id,thread_id,created_at) values(1,'orders',-100501,71,now()) on conflict(shop_id,topic) do update set chat_id=-100501,thread_id=71"
+        )
+    )
     first = await conn.scalar(text("select max(id) from jobs"))
     for kind, payload in jobs:
         await conn.execute(
@@ -2158,30 +2169,45 @@ async def notify_tick(conn, env):
             ),
         )
     await conn.commit()
-    for tick in range(len(jobs)):
-        if tick == len(jobs) - 1:
-            done = await conn.scalar(
-                text(
-                    """update jobs set run_at='2000-01-01' where id>:first and status='queued' and attempts=0 and kind='staff_message' returning payload->>'done'"""
-                ),
-                {"first": first},
+    received = []
+    tg = mock_telegram(received)
+    try:
+        for tick in range(len(jobs)):
+            if tick == len(jobs) - 1:
+                done = await conn.scalar(
+                    text(
+                        """update jobs set run_at='2000-01-01' where id>:first and status='queued' and attempts=0 and kind='staff_message' returning payload->>'done'"""
+                    ),
+                    {"first": first},
+                )
+                assert done == "20"
+                await conn.commit()
+            proc = await asyncio.create_subprocess_exec(
+                sys.argv[1],
+                "notify-once",
+                env={
+                    **env,
+                    "BOT_TOKEN": "0:local-fixture",
+                    "OWNER_TELEGRAM_IDS": "",
+                    "PAURU_TEST_TELEGRAM_PORT": str(tg.server_port),
+                    "PATH": "/nonexistent",
+                },
+                stderr=asyncio.subprocess.PIPE,
             )
-            assert done == "20"
-            await conn.commit()
-        proc = await asyncio.create_subprocess_exec(
-            sys.argv[1],
-            "notify-once",
-            env={**env, "BOT_TOKEN": "", "PATH": "/nonexistent"},
-            stderr=asyncio.subprocess.PIPE,
-        )
-        _, err = await asyncio.wait_for(proc.communicate(), 30)
-        assert proc.returncode == 0, err
+            _, err = await asyncio.wait_for(proc.communicate(), 30)
+            assert proc.returncode == 0, err
+    finally:
+        tg.shutdown()
+        tg.server_close()
+    assert len([v for v in received if v.get("text") == "Hello"]) == 2
+    assert any(v.get("chat_id") == -100501 and v.get("message_thread_id") == 71 for v in received)
+    assert any("rc:resend:9603" in str(v.get("reply_markup")) for v in received)
     rows = (
         await conn.execute(
             text("select status,attempts from jobs where id>:first order by id"), {"first": first}
         )
     ).all()
-    assert rows == [("queued", 0)] + [("done", 1)] * 14 + [("dead", 1)], rows
+    assert rows == [("queued", 0)] + [("done", 1)] * 18 + [("dead", 1)], rows
     assert (
         await conn.scalar(
             text("select payload->>'done' from jobs where id>:first and kind='staff_message'"),
@@ -2190,7 +2216,7 @@ async def notify_tick(conn, env):
         == "21"
     )
     print(
-        "Rust notification worker handled fourteen kinds, isolated unknown jobs and rejected malformed data"
+        "Rust notification worker handled eighteen kinds, isolated unknown jobs and rejected malformed data"
     )
 
 
