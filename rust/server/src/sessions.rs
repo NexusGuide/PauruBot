@@ -245,7 +245,9 @@ pub(crate) fn invalid(headers: &HeaderMap, fields: &[&str]) -> Response {
 }
 pub(crate) async fn response(app: &App, headers: &HeaderMap, action: Action<'_>) -> Response {
     // Password writes use the login budget for Argon2. Normal requests keep their short deadline.
-    let seconds = if matches!(action,Action::ManageShop(r) if r.hashes_password()) {
+    let seconds = if matches!(action,Action::ManageShop(r) if r.verifies_backup()) {
+        300
+    } else if matches!(action,Action::ManageShop(r) if r.hashes_password()) {
         20
     } else {
         3
@@ -271,7 +273,7 @@ pub(crate) async fn response(app: &App, headers: &HeaderMap, action: Action<'_>)
         Ok(Ok(value)) if matches!(action, Action::Report(super::admin::Report::Export(_))) => {
             return super::admin::download(value);
         }
-        Ok(Ok(value)) if matches!(action,Action::ManageShop(req) if req.csv()) => {
+        Ok(Ok(value)) if matches!(action,Action::ManageShop(req) if req.is_download()) => {
             if let Action::ManageShop(req) = action {
                 return req.download(value);
             }
@@ -527,6 +529,9 @@ async fn authorized(
             .execute(&mut tx, shop, data.staff_id, forced_locked, &grants, &off)
             .await?;
         tx.commit().await?;
+        if req.verifies_backup() && payload.is_null() {
+            return Err(Failure::Rule("backup_verify_failed"));
+        }
         req.finish_report(app, shop, &mut payload).await?;
         return Ok(payload);
     }

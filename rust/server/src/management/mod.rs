@@ -150,6 +150,10 @@ enum Op {
     ExportSettings,
     RecordSettlement,
     BackupList,
+    BackupDownload,
+    BackupStart,
+    BackupVerify,
+    BackupDelete,
     BackupSchedule,
     BackupTelegram,
     SaveBackupTelegram,
@@ -236,6 +240,7 @@ enum Op {
 }
 #[derive(Clone, Copy)]
 pub struct Request<'a> {
+    archive: &'a std::sync::Mutex<Option<tokio::fs::File>>,
     app: &'a App,
     upload: Option<(&'a HeaderMap, &'a Bytes)>,
     report_profile: Option<i64>,
@@ -254,6 +259,22 @@ pub struct Request<'a> {
 }
 pub fn routes() -> Router<App> {
     let router = Router::new()
+        .route(
+            "/api/admin/backups/{name}/verify",
+            post(handle).layer(Extension(BackupVerify)),
+        )
+        .route(
+            "/api/admin/backups",
+            post(handle).layer(Extension(BackupStart)),
+        )
+        .route(
+            "/api/admin/backups/{name}",
+            get(handle).layer(Extension(BackupDownload)),
+        )
+        .route(
+            "/api/admin/backups/{name}",
+            delete(handle).layer(Extension(BackupDelete)),
+        )
         .route(
             "/api/admin/settlements",
             post(handle).layer(Extension(RecordSettlement)),
@@ -1121,7 +1142,10 @@ async fn handle(
         .filter(|_| {
             !matches!(
                 op,
-                PartnerInstall
+                BackupVerify
+                    | BackupDelete
+                    | BackupDownload
+                    | PartnerInstall
                     | Brand
                     | SaveBrand
                     | UpdateCron
@@ -1266,7 +1290,9 @@ async fn handle(
             return sessions::invalid(&headers, &[]);
         }
     }
+    let archive = std::sync::Mutex::new(None);
     let req = Request {
+        archive: &archive,
         app: &app,
         upload: (op == TicketFile).then_some((&headers, &bytes)),
         report_profile: None,
@@ -1353,7 +1379,10 @@ impl Request<'_> {
         self.report_profile = Some(id);
         Ok(self)
     }
-    pub fn csv(self) -> bool {
+    pub fn is_download(self) -> bool {
+        self.op == BackupDownload || self.csv()
+    }
+    fn csv(self) -> bool {
         matches!(
             self.op,
             SalesCsv | BotCsv | MyCsv | BillingCsv | OwnBillingCsv
@@ -1365,6 +1394,9 @@ impl Request<'_> {
         })
     }
     pub fn download(self, body: Value) -> Response {
+        if self.op == BackupDownload {
+            return backups::download(self, body);
+        }
         if matches!(self.op, BillingCsv | OwnBillingCsv) {
             billing::download(body)
         } else if self.op == SalesCsv {
@@ -1376,11 +1408,17 @@ impl Request<'_> {
     pub fn created(self) -> bool {
         self.op == CreatePreset
     }
+    pub fn verifies_backup(self) -> bool {
+        self.op == BackupVerify
+    }
     pub fn hashes_password(self) -> bool {
         matches!(self.op, CreateStaff | EditStaff) && self.body["password"].is_string()
     }
     pub fn audited_view(self) -> bool {
-        matches!(self.op, ExportSettings | ShowStock | StockContent)
+        matches!(
+            self.op,
+            BackupDownload | ExportSettings | ShowStock | StockContent
+        )
     }
     pub fn writes(self) -> bool {
         !matches!(
@@ -1472,7 +1510,8 @@ impl Request<'_> {
             ClearCache | ExportSettings => "settings.write",
             CreateStaff | EditStaff => "staff.manage",
             RecordSettlement => "payments.refund",
-            BackupList | BackupTelegram | BackupSchedule | SaveBackupTelegram => "backups.manage",
+            BackupVerify | BackupStart | BackupDownload | BackupDelete | BackupList
+            | BackupTelegram | BackupSchedule | SaveBackupTelegram => "backups.manage",
             AddDomain | LinkDomain | RemoveDomain => "panels.secrets",
             MyBot | DisconnectBot => "resellers.bot",
             ResellerBot | StopBot | AllowBot => "resellers.manage",
@@ -1596,7 +1635,8 @@ impl Request<'_> {
             | Variables | Looks | Links | PreviewTable => {
                 messages::execute(&mut ctx, self, off).await
             }
-            BackupList | BackupTelegram | BackupSchedule | SaveBackupTelegram => {
+            BackupVerify | BackupStart | BackupDownload | BackupDelete | BackupList
+            | BackupTelegram | BackupSchedule | SaveBackupTelegram => {
                 backups::handle(&mut ctx, self).await
             }
             RecordSettlement => settlement::record(db, shop, staff, self).await,

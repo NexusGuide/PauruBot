@@ -1,3 +1,5 @@
+#[path = "backup_verify.rs"]
+mod verify;
 use super::*;
 use pauru_core::settings::truthy;
 fn schedule(cfg: &Value) -> Value {
@@ -36,7 +38,7 @@ fn valid(name: &str) -> bool {
     }) && parts.next().is_none()
 }
 async fn files(c: &mut Context<'_>) -> Result<Vec<Value>> {
-    let dir = std::env::var("BACKUP_DIR").unwrap_or_else(|_| "/var/lib/paurubot/backups".into());
+    let dir = directory();
     let mut items = vec![];
     let mut entries = match tokio::fs::read_dir(dir).await {
         Ok(v) => v,
@@ -82,11 +84,41 @@ pub(super) async fn handle(c: &mut Context<'_>, r: Request<'_>) -> Result<Value>
     if c.shop != root {
         return Err(Failure::HttpError(403, "backup_root_only"));
     }
-    if r.writes() {
+    if r.writes() && !matches!(r.op, BackupDownload | BackupVerify) {
         sqlx::query("SELECT id FROM shops WHERE id=$1 FOR UPDATE")
             .bind(root)
             .fetch_one(&mut *c.db)
             .await?;
+    }
+    if r.op == BackupStart {
+        use pauru_server::queue;
+        if std::env::var("BACKUP_PASSPHRASE")
+            .unwrap_or_default()
+            .is_empty()
+        {
+            return Err(Failure::Conflict("backup_passphrase_missing"));
+        }
+        let key:String=sqlx::query_scalar("SELECT 'backup:manual:'||to_char(statement_timestamp() AT TIME ZONE 'UTC','YYYYMMDDHH24MI')").fetch_one(&mut *c.db).await?;
+        let job = queue::enqueue(
+            c.db,
+            queue::Job {
+                shop: Some(c.shop),
+                queue: "ops",
+                kind: "backup",
+                payload: &json!({"label":format!("staff:{}",c.staff)}),
+                dedupe: Some(&key),
+                maximum: 2,
+                delay_seconds: 0.,
+            },
+            c.cid,
+        )
+        .await?;
+        c.audit("backup.requested", "backup", None, None, None)
+            .await?;
+        return Ok(json!({"queued":job.is_some()}));
+    }
+    if matches!(r.op, BackupVerify | BackupDownload | BackupDelete) {
+        return archive(c, r).await;
     }
     let mut cfg:Value=sqlx::query_scalar("SELECT coalesce(jsonb_object_agg(key,value),'{}') FROM shop_settings WHERE shop_id=$1 AND key LIKE 'backup_%'").bind(root).fetch_one(&mut *c.db).await?;
     let b = r.body;
@@ -182,4 +214,125 @@ pub(super) async fn handle(c: &mut Context<'_>, r: Request<'_>) -> Result<Value>
     out["schedule"]["passphrase_set"] =
         json!(std::env::var("BACKUP_PASSPHRASE").is_ok_and(|s| !s.is_empty()));
     Ok(out)
+}
+
+async fn archive(c: &mut Context<'_>, r: Request<'_>) -> Result<Value> {
+    use std::path::Path;
+    let missing = Failure::HttpError(404, "not_found");
+    if r.op == BackupVerify {
+        static SLOT: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(1);
+        let slot = SLOT.try_acquire().map_err(|_| Failure::Unavailable)?;
+        let name = r.text_key.unwrap_or_default();
+        let checked = if valid(name) {
+            let path = Path::new(&directory()).join(name);
+            tokio::task::spawn_blocking(move || {
+                let _guard = slot;
+                let mut options = std::fs::OpenOptions::new();
+                options.read(true);
+                #[cfg(unix)]
+                {
+                    use std::os::unix::fs::OpenOptionsExt;
+                    options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+                }
+                let file = options.open(path).ok()?;
+                if !file.metadata().ok()?.is_file() {
+                    return None;
+                }
+                verify::check(file).ok()
+            })
+            .await
+            .map_err(|_| Failure::Unavailable)?
+        } else {
+            None
+        };
+        c.audit(
+            if checked.is_some() {
+                "backup.verified"
+            } else {
+                "backup.verify_failed"
+            },
+            "backup",
+            None,
+            None,
+            Some(json!({"name":name})),
+        )
+        .await?;
+        return Ok(checked.unwrap_or(Value::Null));
+    }
+    let name = r.text_key.unwrap_or_default();
+    if !valid(name) {
+        return Err(if r.op == BackupDelete {
+            Failure::Rule("invalid_backup_name")
+        } else {
+            missing
+        });
+    }
+    let path = Path::new(&directory()).join(name);
+    let meta = tokio::fs::symlink_metadata(&path)
+        .await
+        .map_err(|_| Failure::HttpError(404, "not_found"))?;
+    if !meta.is_file() {
+        return Err(missing);
+    }
+    let info = json!({"name":name});
+    if r.op == BackupDelete {
+        if ["PAURUBOT_PREVIOUS_BACKUP", "PAURUBOT_PRE_DEV_BACKUP"]
+            .iter()
+            .filter_map(std::env::var_os)
+            .any(|s| Path::new(&s).file_name() == Some(name.as_ref()))
+        {
+            return Err(Failure::Conflict("backup_protected"));
+        }
+        c.audit("backup.deleted", "backup", None, None, Some(info))
+            .await?;
+        tokio::fs::remove_file(path)
+            .await
+            .map_err(|_| Failure::Unavailable)?;
+        return Ok(json!({"deleted":name}));
+    }
+    let mut options = tokio::fs::OpenOptions::new();
+    options.read(true);
+    #[cfg(unix)]
+    options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+    let file = options
+        .open(path)
+        .await
+        .map_err(|_| Failure::HttpError(404, "not_found"))?;
+    let actual = file.metadata().await.map_err(|_| Failure::Unavailable)?;
+    if !actual.is_file() {
+        return Err(missing);
+    }
+    c.audit("backup.downloaded", "backup", None, None, Some(info))
+        .await?;
+    *r.archive.lock().map_err(|_| Failure::Unavailable)? = Some(file);
+    Ok(json!({"size":actual.len()}))
+}
+
+// Only stream the descriptor opened by the authorized transaction, after commit.
+pub(super) fn download(r: Request<'_>, body: Value) -> Response {
+    let Some(file) = r.archive.lock().ok().and_then(|mut slot| slot.take()) else {
+        return Response::builder()
+            .status(503)
+            .body(axum::body::Body::empty())
+            .unwrap();
+    };
+    Response::builder()
+        .header("content-type", "application/octet-stream")
+        .header("cache-control", "no-store")
+        .header("x-content-type-options", "nosniff")
+        .header("content-length", body["size"].as_u64().unwrap_or_default())
+        .header(
+            "content-disposition",
+            format!(
+                "attachment; filename=\"{}\"",
+                r.text_key.unwrap_or_default()
+            ),
+        )
+        .body(axum::body::Body::from_stream(
+            tokio_util::io::ReaderStream::new(file),
+        ))
+        .unwrap()
+}
+fn directory() -> String {
+    std::env::var("BACKUP_DIR").unwrap_or_else(|_| "/var/lib/paurubot/backups".into())
 }

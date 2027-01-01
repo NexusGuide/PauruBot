@@ -1257,6 +1257,32 @@ def exercise(c, login, cache):
     changed = call("PUT", "backups/schedule", schedule)["schedule"]
     assert schedule.items() <= changed.items()
     assert get("backups")["schedule"] == changed
+    assert call("POST", "backups") == {"queued": True}
+    paths = [f"backups/paurubot-20261010-11111{i}.pbak" for i in range(4)]
+    assert len(get("backups")["items"]) == 3
+    login(3)
+    call("GET", paths[2], status=403)
+    call("DELETE", paths[2], status=403)
+    login(1)
+    verified = call("POST", paths[0] + "/verify")
+    assert verified["ok"] and verified["master_key_included"] and verified["objects"] > 0
+    passed.add(("POST", "backups/{}/verify"))
+    for bad in paths[1:]:
+        call("POST", bad + "/verify", status=422)
+    for protected in paths[:2]:
+        call("DELETE", protected, status=409)
+    call("DELETE", "backups/invalid", status=422)
+    call("GET", paths[3], status=404)
+    call("DELETE", paths[3], status=404)
+    response = c.get("/api/admin/" + paths[2])
+    assert response.status_code == 200 and response.content == b"fixture" * 65536
+    assert response.headers["cache-control"] == "no-store"
+    assert paths[2].split("/")[-1] in response.headers["content-disposition"]
+    passed.add(("GET", "backups/{}"))
+    assert delete(paths[2]) == {"deleted": paths[2].split("/")[-1]}
+    passed.add(("DELETE", "backups/{}"))
+    call("GET", paths[2], status=404)
+    assert len(get("backups")["items"]) == 2
     tg = "backups/telegram"
     call("PUT", tg, {"bot_token": "wrong"}, 422)
     fake = "123456:" + "X" * 32
@@ -1331,6 +1357,46 @@ def exercise(c, login, cache):
 
 
 def probe(env, cache, key, token, initial, replacement):
+    import io
+    import tarfile
+    import tempfile
+
+    from paurubot.ops.backup import pg_env
+    from paurubot.ops.crypto import encrypt_stream
+
+    archives = tempfile.TemporaryDirectory()
+    root = Path(archives.name)
+    files = [f"paurubot-20261010-11111{i}.pbak" for i in range(4)]
+    for name in files[:3]:
+        (root / name).write_bytes(b"fixture" * 65536)
+    schema = env["DATABASE_URL"].split("search_path%3D")[-1]
+    assert re.fullmatch("native_[0-9a-f]{32}", schema)
+    dump = subprocess.check_output(
+        ["pg_dump", "--format=custom", "--schema-only", f"--schema={schema}"], env=pg_env(env["DATABASE_URL"])
+    )
+    manifest = {"format": 1, "files": {"db.dump": {"size": len(dump), "sha256": sha256(dump).hexdigest()}}}
+    raw = io.BytesIO()
+    with tarfile.open(fileobj=raw, mode="w") as archive:
+        for filename, content in [
+            ("db.dump", dump),
+            ("manifest.json", json.dumps(manifest).encode()),
+            ("keys.json", b'{"master_key":"sample"}'),
+        ]:
+            info = tarfile.TarInfo(filename)
+            info.size = len(content)
+            archive.addfile(info, io.BytesIO(content))
+    raw.seek(0)
+    with (root / files[0]).open("wb") as target:
+        encrypt_stream(raw, target, "fixture-only", n_log2=10)
+    (root / files[1]).write_bytes((root / files[0]).read_bytes()[:-1])
+    (root / files[3]).symlink_to(root / files[0])
+    env = dict(
+        env,
+        BACKUP_DIR=str(root),
+        BACKUP_PASSPHRASE="fixture-only",
+        PAURUBOT_PREVIOUS_BACKUP=str(root / files[0]),
+        PAURUBOT_PRE_DEV_BACKUP=files[1],
+    )
     proc = subprocess.Popen([sys.argv[1]], env=env, stderr=subprocess.PIPE, text=True)
     try:
         line = proc.stderr.readline()
@@ -1499,6 +1565,7 @@ def probe(env, cache, key, token, initial, replacement):
     finally:
         proc.terminate()
         proc.wait(timeout=10)
+        archives.cleanup()
 
 
 async def maintenance_tick(conn, env, cache):
@@ -1929,6 +1996,14 @@ async def main():
             assert await conn.scalar(text("select count(*) from ledger_journals where kind='reward'")) == 1
             assert await conn.scalar(text("select count(*) from jobs where kind='lottery_result'")) == 2
             assert await conn.scalar(text("select sum(amount) from ledger_entries")) == 0
+            assert (
+                await conn.scalar(
+                    text(
+                        "SELECT count(*) FROM jobs WHERE queue='ops' AND kind='backup' AND max_attempts=2 AND payload->>'label'='staff:1' AND shop_id=1"
+                    )
+                )
+                == 1
+            )
             lines = (
                 await conn.execute(
                     text(
