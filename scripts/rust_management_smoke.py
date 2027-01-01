@@ -434,6 +434,50 @@ async def seed(db, initial):
     )
     await db.flush()
     db.add_all([m.ResellerApplication(shop_id=1, customer_id=v.id) for v in candidates])
+    from paurubot.ledger import wallet
+
+    db.add(
+        m.Service(
+            id=9501,
+            shop_id=1,
+            customer_id=6,
+            panel_id=1,
+            panel_username="void-fixture",
+            status="expired",
+            auto_renew={"mode": "renew", "plan_id": 1},
+        )
+    )
+    await db.flush()
+    db.add(
+        m.Order(
+            id=9501,
+            shop_id=1,
+            customer_id=6,
+            kind="purchase",
+            status="completed",
+            amount=130,
+            service_id=9501,
+            completed_at=datetime.now(UTC),
+        )
+    )
+    await db.flush()
+    for pid in (9501, 9502):
+        db.add(
+            m.Payment(
+                id=pid,
+                shop_id=1,
+                customer_id=6,
+                order_id=9501 if pid == 9501 else None,
+                purpose="order" if pid == 9501 else "topup",
+                provider="card",
+                amount=130,
+                status="paid",
+                fulfilled_at=datetime.now(UTC),
+                idempotency_key=f"void-fixture-{pid}",
+            )
+        )
+        await wallet.topup(db, 1, 6, 130, provider="card", payment_id=pid)
+        await wallet.charge(db, 1, 6, 130, order_id=pid)
     await db.execute(text("update orders set completed_at=now() where id=1"))
     await db.commit()
 
@@ -619,6 +663,27 @@ def exercise(c, login, cache):
     assert approved["payment"]["voidable"] and "receipt_file_id" not in approved["payment"]
     call("POST", approve, status=409)
     call("POST", "payments/5/reject", {}, 409)
+    challenge = "payments/9501/confirm-void"
+    void = "payments/9501/void"
+    payload = {"reason": "fake_receipt", "note": "  wrong   payment ", "block_card": True}
+    call("POST", "payments/2/confirm-void", status=409)
+    call("POST", void, {"reason": "invalid"}, 422)
+    call("POST", void, payload, 428)
+    first = call("POST", challenge)
+    assert first["required"] and first["action"] == "payment.void" and first["phrase"] == "130"
+    call("POST", void, dict(payload, confirm_token=first["token"], confirm_text="131"), 428)
+    call("POST", void, dict(payload, confirm_token=first["token"], confirm_text="130"), 428)
+    spent = call("POST", "payments/9502/confirm-void")
+    error = call(
+        "POST", "payments/9502/void", dict(payload, confirm_token=spent["token"], confirm_text="130"), 409
+    )
+    assert error["error"] == "void_wallet_spent", error
+    token = call("POST", challenge)["token"]
+    revoked = call("POST", void, dict(payload, confirm_token=token, confirm_text="۱۳۰"))
+    assert revoked["order_id"] == 9501 and revoked["service_id"] == 9501 and not revoked["kept"]
+    assert revoked["payment"]["status"] == "voided" and not revoked["payment"]["voidable"]
+    assert revoked["payment"]["void"]["note"] == "wrong payment"
+    call("POST", challenge, status=409)
     results = get("search?q=demo")["items"]
     assert [r["kind"] for r in results] == ["customer", "service", "ticket"]
     assert get("search?q=%25%25")["items"] == []
@@ -2543,6 +2608,30 @@ async def main():
                 == 2
             )
             assert await conn.scalar(text("SELECT status FROM payments WHERE id=2")) == "paid"
+            assert await conn.scalar(text("select status from payments where id=9502")) == "paid"
+            assert await conn.scalar(text("select card_trust from customers where id=6")) == "blocked"
+            assert await conn.scalar(text("select auto_renew from services where id=9501")) is None
+            assert await conn.scalar(text("select status from orders where id=9501")) == "refunded"
+            assert (
+                await conn.scalar(
+                    text("select balance from ledger_accounts where code='wallet:6' and shop_id=1")
+                )
+                == 0
+            )
+            assert (
+                await conn.scalar(
+                    text("select count(*) from ledger_journals where idempotency_key='payment:9502:void'")
+                )
+                == 0
+            )
+            assert (
+                await conn.scalar(
+                    text(
+                        "select count(*) from jobs where kind in ('payment_voided','void_service') and payload->>'payment_id'='9501'"
+                    )
+                )
+                == 2
+            )
             await recovery(conn, env, cache)
             await first_run(conn, env, cache)
         finally:

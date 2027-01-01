@@ -20,7 +20,7 @@ fn normalize(s: &str) -> String {
         .to_owned()
 }
 
-async fn confirm(
+pub(super) async fn confirm(
     r: Request<'_>,
     staff: i64,
     id: i64,
@@ -28,11 +28,16 @@ async fn confirm(
     required: bool,
     enforced: bool,
 ) -> Result<Option<Value>> {
-    let key = format!("confirm:staff:{staff}:order.refund:{id}");
+    let action = if matches!(r.op, ConfirmVoid | VoidPayment) {
+        "payment.void"
+    } else {
+        "order.refund"
+    };
+    let key = format!("confirm:staff:{staff}:{action}:{id}");
     let phrase = amount.to_string();
     let digest = |s: &str| format!("{:x}", Sha256::digest(s.as_bytes()));
     let denied = Failure::HttpError(428, "confirmation_required");
-    if r.op == ConfirmRefund {
+    if matches!(r.op, ConfirmRefund | ConfirmVoid) {
         let mut bytes = [0; 18];
         getrandom::getrandom(&mut bytes).map_err(|_| Failure::Unavailable)?;
         let token = URL_SAFE_NO_PAD.encode(bytes);
@@ -47,7 +52,7 @@ async fn confirm(
             .await
             .map_err(|_| Failure::Unavailable)?;
         return Ok(Some(
-            json!({"action":"order.refund","phrase":phrase,"token":token,"expires_in":300,"required":required}),
+            json!({"action":action,"phrase":phrase,"token":token,"expires_in":300,"required":required}),
         ));
     }
     for (field, max) in [("confirm_token", 64), ("confirm_text", 128)] {
@@ -145,16 +150,7 @@ pub(super) async fn process(
         staff,
         cid: r.cid,
     };
-    let prior:Option<(i64,String)>=sqlx::query_as("SELECT e.delta::bigint,coalesce(nullif(c.locale,''),'fa') FROM customers c JOIN club_entries e ON e.customer_id=c.id AND e.shop_id=c.shop_id WHERE c.shop_id=$1 AND c.id=$2 AND e.event=$3 AND e.delta<>0 AND NOT EXISTS(SELECT FROM club_entries WHERE shop_id=$1 AND customer_id=$2 AND event=$4) FOR UPDATE OF c")
-    .bind(shop).bind(customer).bind(format!("order:{id}")).bind(format!("refund:{id}")).fetch_optional(&mut *ctx.db).await?;
-    if let Some((delta, locale)) = prior {
-        let reason = format!(
-            "{} #{id}",
-            pauru_core::messages::lookup(&locale, "sale_points_refund")
-        );
-        sqlx::query("WITH member AS (UPDATE customers SET club_points=club_points-$3::bigint WHERE shop_id=$1 AND id=$2 RETURNING club_points) INSERT INTO club_entries(shop_id,customer_id,delta,balance,event,reason,created_at) SELECT $1,$2,-$3::bigint,club_points,$4,$5,now() FROM member")
-        .bind(shop).bind(customer).bind(delta).bind(format!("refund:{id}")).bind(reason).execute(&mut *ctx.db).await?;
-    }
+    points(&mut ctx, customer, id).await?;
     ctx.audit(
         "order.refund",
         "order",
@@ -172,4 +168,19 @@ pub(super) async fn process(
     )
     .await?;
     Ok(json!({"order":order}))
+}
+
+pub(super) async fn points(ctx: &mut Context<'_>, customer: i64, id: i64) -> Result<()> {
+    let shop = ctx.shop;
+    let prior:Option<(i64,String)>=sqlx::query_as("SELECT e.delta::bigint,coalesce(nullif(c.locale,''),'fa') FROM customers c JOIN club_entries e ON e.customer_id=c.id AND e.shop_id=c.shop_id WHERE c.shop_id=$1 AND c.id=$2 AND e.event=$3 AND e.delta<>0 AND NOT EXISTS(SELECT FROM club_entries WHERE shop_id=$1 AND customer_id=$2 AND event=$4) FOR UPDATE OF c")
+    .bind(shop).bind(customer).bind(format!("order:{id}")).bind(format!("refund:{id}")).fetch_optional(&mut *ctx.db).await?;
+    if let Some((delta, locale)) = prior {
+        let reason = format!(
+            "{} #{id}",
+            pauru_core::messages::lookup(&locale, "sale_points_refund")
+        );
+        sqlx::query("WITH member AS (UPDATE customers SET club_points=club_points-$3::bigint WHERE shop_id=$1 AND id=$2 RETURNING club_points) INSERT INTO club_entries(shop_id,customer_id,delta,balance,event,reason,created_at) SELECT $1,$2,-$3::bigint,club_points,$4,$5,now() FROM member")
+        .bind(shop).bind(customer).bind(delta).bind(format!("refund:{id}")).bind(reason).execute(&mut *ctx.db).await?;
+    }
+    Ok(())
 }

@@ -35,6 +35,7 @@ pub(crate) mod stock;
 mod system;
 mod tools;
 mod updater;
+mod voids;
 use super::{
     App,
     sessions::{self, Action, Failure},
@@ -169,6 +170,8 @@ enum Op {
     ExportBundle,
     ExportSettings,
     RecordSettlement,
+    ConfirmVoid,
+    VoidPayment,
     RefundOrder,
     ConfirmRefund,
     UpdateStatus,
@@ -355,6 +358,14 @@ pub fn routes() -> Router<App> {
         .route(
             "/api/admin/foxima/logs/download",
             get(handle).layer(Extension(LogDownload)),
+        )
+        .route(
+            "/api/admin/payments/{payment_id}/confirm-void",
+            post(handle).layer(Extension(ConfirmVoid)),
+        )
+        .route(
+            "/api/admin/payments/{payment_id}/void",
+            post(handle).layer(Extension(VoidPayment)),
         )
         .route(
             "/api/admin/orders/{order_id}/refund",
@@ -1463,6 +1474,7 @@ async fn handle(
             | CloneStarter
             | CreateStaff
             | RecordSettlement
+            | VoidPayment
             | RefundOrder
             | SaveBackupTelegram
             | BackupSchedule
@@ -1754,7 +1766,9 @@ impl Request<'_> {
         let key = match self.op {
             ClearCache | ExportSettings => "settings.write",
             CreateStaff | EditStaff => "staff.manage",
-            RefundOrder | ConfirmRefund | RecordSettlement => "payments.refund",
+            VoidPayment | ConfirmVoid | RefundOrder | ConfirmRefund | RecordSettlement => {
+                "payments.refund"
+            }
             UpdateStatus | RequestUpdate | CancelUpdate | BackupVerify | BackupStart
             | ImportBundle | ExportBundle | BackupDownload | BackupDelete | BackupList
             | BackupTelegram | BackupSchedule | SaveBackupTelegram => "backups.manage",
@@ -1890,6 +1904,7 @@ impl Request<'_> {
             | BackupTelegram | BackupSchedule | SaveBackupTelegram => {
                 backups::handle(&mut ctx, self).await
             }
+            VoidPayment | ConfirmVoid => voids::process(db, shop, staff, self).await,
             RefundOrder | ConfirmRefund => refunds::process(db, shop, staff, self).await,
             SaveProfile | DecideReseller | AddSub | EditSub => {
                 profiles::execute(&mut ctx, self).await
@@ -2115,13 +2130,22 @@ pub(crate) async fn approve(
     crate::management::record_approval(tx, shop, staff, id)
         .await
         .map_err(|_| Failure::Unavailable)?;
+    let row = payment_result(tx, shop, id).await?;
+    Ok(timestamps::normalize(
+        json!({"payment":row,"order_settled":settled}),
+    ))
+}
+
+async fn payment_result(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    shop: i64,
+    id: i64,
+) -> Result<Value> {
     let mut row:Value=sqlx::query_scalar("SELECT to_jsonb(v) FROM (SELECT p.id,p.customer_id,p.order_id,p.purpose,p.provider,p.status,p.amount,p.currency,
         p.provider_amount,p.provider_currency,p.provider_tx_id,p.receipt_text,p.duplicate_of_id,p.review_note,
         p.created_at,p.paid_at,p.fulfilled_at,p.reviewed_at,p.failure_reason,p.meta->'void' AS void,
         p.meta->'late_tx' AS late_tx,p.meta->'disputed_tx' AS disputed_tx,p.meta->'disputed_amount' AS disputed_amount
         FROM payments p WHERE p.shop_id=$1 AND p.id=$2) v").bind(shop).bind(id).fetch_one(&mut **tx).await?;
     crate::commerce::payment_view(&mut row);
-    Ok(timestamps::normalize(
-        json!({"payment":row,"order_settled":settled}),
-    ))
+    Ok(row)
 }
