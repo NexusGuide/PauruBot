@@ -36,6 +36,13 @@ async def seed(db, initial):
                 shop_id=1,
                 kind="marzban",
                 name="A",
+                stats={
+                    "nodes": [
+                        None,
+                        {"name": "edge", "status": "Online", "ignored": "node_extra"},
+                        {"id": 7, "message": "X" * 250},
+                    ]
+                },
                 options={
                     "api_token_enc": "fixture_private",
                     "allow_trials": True,
@@ -506,7 +513,14 @@ async def seed(db, initial):
         )
     await db.execute(text("update orders set completed_at=now() where id=1"))
     for days, ok in [(0, True), (0, False), (3, True), (9, False)]:
-        db.add(m.PanelCheck(panel_id=1, checked_at=datetime.now(UTC) - timedelta(days=days), ok=ok))
+        db.add(
+            m.PanelCheck(
+                panel_id=1,
+                checked_at=datetime.now(UTC) - timedelta(days=days),
+                ok=ok,
+                latency_ms=71 if ok and days == 0 else 200,
+            )
+        )
     await db.commit()
 
 
@@ -731,6 +745,16 @@ def exercise(c, login, cache):
     assert panels[1]["uptime"] == {"day": None, "week": None}
     assert panels[0]["has_api_token"] and panels[0]["options"] == {"allow_trials": True}
     assert "fixture_private" not in str(panels) and "password_enc" not in panels[0]
+    health = get("connection")["panels"]
+    assert [row["id"] for row in health] == [row["id"] for row in panels]
+    assert health[0]["latency_ms"] == health[0]["latency_avg"] == 71
+    assert health[0]["uptime"] == panels[0]["uptime"]
+    assert [c["ok"] for c in health[0]["history"]] == [False, True, True, False]
+    assert health[0]["nodes"] == [
+        dict(name="edge", status="Online", ok=True, message=None),
+        dict(name="7", status="unknown", ok=False, message="X" * 200),
+    ]
+    assert health[1]["history"] == [] and health[1]["latency_ms"] is None
     assert get("channels")["forced"][0]["title"] == "demo"
     assert get("service-claims?status=pending")["items"][0]["panel"]["name"] == "A"
     assert get("cancellations")["items"][0]["service"]["label"] == "demo"
