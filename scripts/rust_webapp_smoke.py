@@ -1942,6 +1942,44 @@ async def main():
                 plan_reward = (await c.post(claim_path)).json()
                 assert not plan_reward["cash"] and plan_reward["config"]["available"] == 1, plan_reward
                 assert plan_reward["config"]["reward"]["plan_title"] == "Test"
+                claim_path = "foxima/crypto/submit-hash"
+                payment_id = await conn.scalar(
+                    text(
+                        "update payments set provider_amount=531 where shop_id=1 and customer_id=:id and provider='crypto' returning id"
+                    ),
+                    {"id": cid},
+                )
+                assert payment_id
+                await conn.commit()
+                claim = dict(
+                    network="usdt_trc20",
+                    payment_id=payment_id,
+                    tx_input="https://tronscan.org/#/transaction/" + "a" * 64,
+                    expected_units=1,
+                    received_units=999,
+                )
+                assert (await c.post(claim_path, json=claim)).status_code == 403
+                await configure_shop(crypto_manual_hash_enabled=True)
+                assert (await c.post(claim_path, json=dict(claim, tx_input="bad claim !"))).status_code == 422
+                assert (await c.post(claim_path, json=dict(claim, payment_id=99999999))).status_code == 404
+                results = await asyncio.gather(c.post(claim_path, json=claim), c.post(claim_path, json=claim))
+                assert sorted(r.status_code for r in results) == [200, 409], [r.text for r in results]
+                result = next(r.json() for r in results if r.is_success)
+                assert (
+                    result["chain"] == "tron"
+                    and result["status"] == "pending"
+                    and result["tx_hash"] == "a" * 64
+                )
+                assert (
+                    await conn.execute(
+                        text("select expected_units,received_units from crypto_hash_claims where id=:id"),
+                        {"id": result["id"]},
+                    )
+                ).one() == (531, 0)
+                assert (
+                    await conn.scalar(text("select status from payments where id=:id"), {"id": payment_id})
+                ) == "pending"
+                await conn.commit()
                 from paurubot.api.routes.webapp import catalog_view
                 from paurubot.core import settings as catalog_settings
 

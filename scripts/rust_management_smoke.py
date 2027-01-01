@@ -499,6 +499,13 @@ async def seed(db, initial):
             value={"enc": secretbox.encrypt("payment", "test-forwarder-123456789012345")},
         )
     )
+    db.add(
+        m.ShopSetting(
+            shop_id=1,
+            key="tronado_ipn_key",
+            value={"enc": secretbox.encrypt("payment", "test-signed-dispute")},
+        )
+    )
     for pid, amount in enumerate([120000, 123000, 123000, 124000], 9601):
         db.add(
             m.Payment(
@@ -923,8 +930,23 @@ def exercise(c, login, cache):
     assert call("POST", "foxima/card-deposits/1/ignore") == {"ok": True}
     call("POST", "foxima/card-deposits/1/ignore", status=404)
     assert get("foxima/card-deposits")["items"] == []
+    import hmac
     from concurrent.futures import ThreadPoolExecutor as SmsPool
 
+    dispute_path = "/api/pay/foxima/tronado-dispute/1"
+    signed_payload = b'{"event_id":"evt-1","dispute_id":"dis-1","order_id":"1"}'
+    signature = hmac.new(b"test-signed-dispute", signed_payload, "sha256").hexdigest()
+    proof = {"x-tronado-signature": "sha256=" + signature}
+    assert c.post(dispute_path, content=signed_payload + b" ", headers=proof).status_code == 403
+    assert c.post(dispute_path, content=signed_payload).status_code == 403
+
+    def submit_dispute(_):
+        return c.post(dispute_path, content=signed_payload, headers=proof).json()
+
+    with SmsPool(max_workers=3) as executor:
+        events = list(executor.map(submit_dispute, range(3)))
+    assert events.count({"ok": True}) == 1 and events.count({"ok": True, "duplicate": True}) == 2, events
+    assert get("foxima/tronado-disputes")["items"][0]["payment_id"] == 1
     hook = "/api/webhooks/panel/1"
     assert c.post(hook, json=[]).status_code == 403
     call("POST", "panels/2/webhook", status=404)

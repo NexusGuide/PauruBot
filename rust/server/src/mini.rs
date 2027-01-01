@@ -4,6 +4,7 @@ mod apply;
 mod cards;
 mod catalog;
 pub(crate) mod channel;
+mod crypto;
 mod discounts;
 mod gifts;
 mod help;
@@ -101,6 +102,7 @@ enum Op {
     Cards,
     Logo,
     Catalog,
+    CryptoClaim,
     ResellerDesk,
     Discounts,
     Gift,
@@ -196,6 +198,10 @@ pub fn routes() -> Router<App> {
         .route(
             "/api/webapp/reseller/desk",
             get(handle).layer(Extension(Op::ResellerDesk)),
+        )
+        .route(
+            "/api/webapp/foxima/crypto/submit-hash",
+            post(handle).layer(Extension(Op::CryptoClaim)),
         )
         .route(
             "/api/webapp/catalog",
@@ -688,6 +694,7 @@ async fn run(
             | Op::Cards
             | Op::Logo
             | Op::ResellerDesk
+            | Op::CryptoClaim
             | Op::Catalog
             | Op::Discounts
             | Op::Gift
@@ -880,6 +887,7 @@ async fn run(
                 return logo::serve(&mut redis, &who).await;
             }
             Op::ResellerDesk => reseller::view(&mut tx, who.shop, account.id, query).await?,
+            Op::CryptoClaim => crypto::submit(&mut tx, who.shop, account.id, body).await?,
             Op::Catalog => catalog::list(&mut tx, who.shop, account.id).await?,
             Op::Discounts => discounts::list(&mut tx, who.shop, account.id, query).await?,
             Op::ReferralClaim => referral::claim(&mut tx, who.shop, account.id).await?,

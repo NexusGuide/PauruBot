@@ -13,6 +13,7 @@ mod channels;
 mod codes;
 mod desk;
 mod detail;
+mod dispute;
 mod foxima;
 mod growth;
 mod hooks;
@@ -1026,6 +1027,10 @@ pub fn routes() -> Router<App> {
         .route(
             "/api/admin/foxima/card-rules",
             post(handle).layer(Extension(AddCard)),
+        )
+        .route(
+            "/api/pay/foxima/tronado-dispute/{shop_id}",
+            post(dispute::receive).layer(DefaultBodyLimit::max(512 * 1024)),
         )
         .route(
             "/api/webhooks/panel/{panel_id}",
