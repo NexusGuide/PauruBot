@@ -1333,6 +1333,17 @@ def exercise(c, login, cache):
     assert len(delete(admins + "/201")["bot"]["admins"]) == 3
     call("DELETE", admins + "/201", status=404)
     assert len(call("POST", admins, {"telegram_id": 201})["bot"]["admins"]) == 4
+    for hold in (True, False):
+        assert call("POST", own + "/hold", {"hold": hold})["bot"]["hold"] is hold
+    call("POST", own + "/hold", {}, 422)
+    call("POST", "customers/2/message", {"text": "foreign"}, 404)
+    call("POST", "customers/1/message", {"text": ""}, 422)
+    assert call("POST", "customers/1/message", {"text": "<test> & test"}) == {"ok": True}
+    notice = "partner-bots/network/broadcast-owners"
+    call("POST", notice, {"text": "test", "kind_filter": "invalid"}, 422)
+    for audience, count in (("partner", 1), ("own", 1), ("reseller", 1), ("all", 3)):
+        result = call("POST", notice, {"text": "offline", "kind_filter": audience})
+        assert result == {"sent": 0, "targeted": count, "failed": count}, result
     assert not delete(own)["bot"]["connected"]
     call("GET", own + "/webhook", status=422)
     disconnected(bot_path)
@@ -2394,6 +2405,13 @@ async def main():
                 )
                 == 3
             )
+            assert list(
+                await conn.scalars(
+                    text(
+                        "SELECT payload->>'alert' FROM jobs WHERE shop_id=5 AND queue='notify' AND kind='own_panel_alert' ORDER BY id"
+                    )
+                )
+            ) == ["own_paused_hold", "own_resumed"]
             assert delegated == [
                 (1, 3, "reseller.debt_settled"),
                 (1, 3, "reseller_bot.stopped"),

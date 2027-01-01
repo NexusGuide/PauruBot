@@ -19,6 +19,7 @@ pub(crate) mod lotteries;
 mod masked_logs;
 mod messages;
 mod metering;
+mod outreach;
 mod own;
 mod partners;
 mod personnel;
@@ -225,6 +226,9 @@ enum Op {
     AddDomain,
     RemoveDomain,
     LinkDomain,
+    OwnHold,
+    NotifyOwners,
+    CustomerMessage,
     OwnDetails,
     OwnAdd,
     OwnRemove,
@@ -594,6 +598,18 @@ pub fn routes() -> Router<App> {
         .route(
             "/api/admin/domains/links",
             put(handle).layer(Extension(LinkDomain)),
+        )
+        .route(
+            "/api/admin/customers/{customer_id}/own-bot/hold",
+            post(handle).layer(Extension(OwnHold)),
+        )
+        .route(
+            "/api/admin/customers/{customer_id}/message",
+            post(handle).layer(Extension(CustomerMessage)),
+        )
+        .route(
+            "/api/admin/partner-bots/network/broadcast-owners",
+            post(handle).layer(Extension(NotifyOwners)),
         )
         .route(
             "/api/admin/customers/{customer_id}/own-bot",
@@ -1383,6 +1399,9 @@ async fn handle(
             | ResetTexts
             | SaveTemp
             | PreviewTable
+            | OwnHold
+            | NotifyOwners
+            | CustomerMessage
             | OwnAdd
             | RequestUpdate
             | BulkPrice
@@ -1495,7 +1514,8 @@ impl Request<'_> {
     pub fn parent_only(self) -> bool {
         matches!(
             self.op,
-            PartnerHook
+            NotifyOwners
+                | PartnerHook
                 | PointPartner
                 | CloneStarter
                 | PartnerInstall
@@ -1589,10 +1609,14 @@ impl Request<'_> {
     pub fn created(self) -> bool {
         self.op == CreatePreset
     }
+    pub fn broadcasts(self) -> bool {
+        self.op == NotifyOwners
+    }
     pub fn uses_telegram(self) -> bool {
         matches!(
             self.op,
-            OwnDisconnect
+            CustomerMessage
+                | OwnDisconnect
                 | PartnerHook
                 | PointPartner
                 | ResellerHook
@@ -1719,9 +1743,9 @@ impl Request<'_> {
             | SaveBackupTelegram => "backups.manage",
             AddDomain | LinkDomain | RemoveDomain => "panels.secrets",
             MyHook | PointMine | MyBot | DisconnectBot => "resellers.bot",
-            OwnDetails | OwnDisconnect | OwnAdd | OwnRemove | PartnerHook | PointPartner
-            | ResellerHook | PointReseller | OwnHook | PointOwn | ResellerBot | StopBot
-            | AllowBot => "resellers.manage",
+            OwnHold | OwnDetails | OwnDisconnect | OwnAdd | OwnRemove | NotifyOwners
+            | PartnerHook | PointPartner | ResellerHook | PointReseller | OwnHook | PointOwn
+            | ResellerBot | StopBot | AllowBot => "resellers.manage",
             OldReceipts if !permissions.contains(&"payments.read") => return false,
             OldReceipts | RejectPayment | ApprovePayment => "payments.review",
             Brand | SaveBrand | UpdateCron | RunCron => "settings.write",
@@ -1732,7 +1756,7 @@ impl Request<'_> {
             ResetTrial | TrialPreview => "settings.write",
             ServicePreview | ServiceGift => "services.write",
             Ranking => "resellers.manage",
-            CreateCustomer => "customers.write",
+            CustomerMessage | CreateCustomer => "customers.write",
             RemoveCustomer | BulkCustomers | BanCustomer => "customers.ban",
             AdjustWallet => "wallet.adjust",
             Delivered | RetryOrder => "services.write",
@@ -1868,7 +1892,10 @@ impl Request<'_> {
             CloneStarter => infrastructure::clone_starter(&mut ctx, self).await,
             PartnerHook | PointPartner | ResellerHook | PointReseller | OwnHook | PointOwn
             | MyHook | PointMine => hooks::execute(&mut ctx, self).await,
-            OwnDetails | OwnDisconnect | OwnAdd | OwnRemove => own::execute(&mut ctx, self).await,
+            OwnHold | OwnDetails | OwnDisconnect | OwnAdd | OwnRemove => {
+                own::execute(&mut ctx, self).await
+            }
+            CustomerMessage | NotifyOwners => outreach::execute(&mut ctx, self).await,
             PartnerInstall => infrastructure::progress(&ctx, self).await,
             OldReceipts => actions::old_receipts(&mut ctx, self.body).await,
             ApprovePayment => unreachable!(),

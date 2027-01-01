@@ -71,6 +71,40 @@ pub(super) async fn execute(c: &mut Context<'_>, r: Request<'_>) -> Result<Value
         .await?;
     let mut after = json!({"shop_id":child});
     let action = match r.op {
+        OwnHold => {
+            let hold = r.body["hold"]
+                .as_bool()
+                .ok_or(Failure::Invalid(vec!["hold"]))?;
+            sqlx::query("INSERT INTO shop_settings(shop_id,key,value) VALUES($1,'own_sales_hold',$2) ON CONFLICT(shop_id,key) DO UPDATE SET value=excluded.value").bind(child).bind(json!(hold)).execute(&mut *c.db).await?;
+            let paused:bool=sqlx::query_scalar("SELECT EXISTS(SELECT FROM shop_settings WHERE shop_id=$1 AND key='own_sales_paused' AND coalesce(value#>>'{}','')<>'')").bind(child).fetch_one(&mut *c.db).await?;
+            if hold || !paused {
+                use pauru_server::queue;
+                let alert = if hold {
+                    "own_paused_hold"
+                } else {
+                    "own_resumed"
+                };
+                queue::enqueue(
+                    c.db,
+                    queue::Job {
+                        shop: Some(child),
+                        queue: "notify",
+                        kind: "own_panel_alert",
+                        payload: &json!({"shop_id":child,"alert":alert}),
+                        dedupe: None,
+                        maximum: 8,
+                        delay_seconds: 0.,
+                    },
+                    c.cid,
+                )
+                .await?;
+            }
+            if hold {
+                "own_bot.hold"
+            } else {
+                "own_bot.release"
+            }
+        }
         OwnDisconnect => {
             if std::env::var("BOT_MODE").as_deref() == Ok("webhook")
                 && let Ok(Some(token)) = sessions::login::recovery::bot(r.app, child).await
