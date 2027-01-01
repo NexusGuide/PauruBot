@@ -372,7 +372,16 @@ async def seed(db, initial):
             ),
         ]
     )
-    db.add(m.Shop(title="Reseller", parent_id=1, reseller_profile_id=1))
+    fixture_token = secretbox.encrypt("bot-token", "12345:fixture")
+    db.add(
+        m.Shop(
+            title="Reseller",
+            parent_id=1,
+            reseller_profile_id=1,
+            status="suspended",
+            bot_token_enc=fixture_token,
+        )
+    )
     await db.flush()
     db.add(
         m.Job(
@@ -401,6 +410,28 @@ async def seed(db, initial):
         for telegram in (105, 106)
     ]
     db.add_all(candidates)
+    await db.flush()
+    db.add(
+        m.PanelAccount(
+            shop_id=1,
+            panel_id=1,
+            customer_id=candidates[1].id,
+            username="offline",
+            password_enc="test",
+            status="expired",
+        )
+    )
+    await db.flush()
+    db.add(
+        m.Shop(
+            title="Owned",
+            parent_id=1,
+            own_account_id=1,
+            own_mode="own_panel",
+            status="suspended",
+            bot_token_enc=fixture_token,
+        )
+    )
     await db.flush()
     db.add_all([m.ResellerApplication(shop_id=1, customer_id=v.id) for v in candidates])
     await db.execute(text("update orders set completed_at=now() where id=1"))
@@ -1277,12 +1308,28 @@ def exercise(c, login, cache):
     assert delete(f"domains/{domain['id']}")["ok"]
     call("DELETE", f"domains/{domain['id']}", status=404)
     bot_path = "resellers/1/bot"
+
+    def disconnected(path):
+        status = get(path + "/webhook")
+        assert status["error"] == "bot_not_connected" and not status["matches"] and not status["ok"], status
+        assert call("POST", path + "/webhook/repoint") == status
+
+    disconnected("partner-bots/3")
+    disconnected("customers/6/own-bot")
+    disconnected(bot_path)
+    call("GET", "partner-bots/4/webhook", status=404)
+    call("GET", "customers/1/own-bot/webhook", status=404)
+    login(3)
+    disconnected("my-bot")
+    call("POST", bot_path + "/webhook/repoint", status=403)
+    login(1)
     bot = get(bot_path)
     assert bot["shop_id"] == 4 and "bot_token_enc" not in bot and "bot_enabled" in bot["settings"], bot
     assert call("POST", bot_path + "/stop")["blocked"]
     login(3)
     call("GET", bot_path, status=403)
     call("POST", "domains", {"host": "other.example.com"}, 403)
+    call("GET", "my-bot/webhook", status=422)
     assert get("my-bot")["blocked"]
     assert delete("my-bot")["blocked"]
     login(1)
@@ -1568,6 +1615,8 @@ def probe(env, cache, key, token, initial, replacement):
     (root / files[3]).symlink_to(root / files[0])
     env = dict(
         env,
+        BOT_MODE="polling",
+        BOT_TOKEN="",
         BACKUP_DIR=str(root),
         PAURUBOT_LOG_DIR=str(root),
         BACKUP_PASSPHRASE="fixture-only",
@@ -2322,6 +2371,7 @@ async def main():
             assert delegated == [
                 (1, 3, "reseller.debt_settled"),
                 (1, 3, "reseller_bot.stopped"),
+                (1, 3, "reseller_bot.webhook_repoint"),
                 (1, 3, "subreseller.create"),
                 (1, 3, "subreseller.update"),
             ], delegated

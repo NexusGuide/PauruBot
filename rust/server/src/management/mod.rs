@@ -13,6 +13,7 @@ mod desk;
 mod detail;
 mod foxima;
 mod growth;
+mod hooks;
 mod infrastructure;
 pub(crate) mod lotteries;
 mod masked_logs;
@@ -223,6 +224,14 @@ enum Op {
     AddDomain,
     RemoveDomain,
     LinkDomain,
+    PartnerHook,
+    PointPartner,
+    OwnHook,
+    PointOwn,
+    ResellerHook,
+    PointReseller,
+    MyHook,
+    PointMine,
     MyBot,
     DisconnectBot,
     ResellerBot,
@@ -580,6 +589,38 @@ pub fn routes() -> Router<App> {
         .route(
             "/api/admin/domains/links",
             put(handle).layer(Extension(LinkDomain)),
+        )
+        .route(
+            "/api/admin/partner-bots/{shop_id}/webhook",
+            get(handle).layer(Extension(PartnerHook)),
+        )
+        .route(
+            "/api/admin/partner-bots/{shop_id}/webhook/repoint",
+            post(handle).layer(Extension(PointPartner)),
+        )
+        .route(
+            "/api/admin/customers/{customer_id}/own-bot/webhook",
+            get(handle).layer(Extension(OwnHook)),
+        )
+        .route(
+            "/api/admin/customers/{customer_id}/own-bot/webhook/repoint",
+            post(handle).layer(Extension(PointOwn)),
+        )
+        .route(
+            "/api/admin/resellers/{profile_id}/bot/webhook",
+            get(handle).layer(Extension(ResellerHook)),
+        )
+        .route(
+            "/api/admin/resellers/{profile_id}/bot/webhook/repoint",
+            post(handle).layer(Extension(PointReseller)),
+        )
+        .route(
+            "/api/admin/my-bot/webhook",
+            get(handle).layer(Extension(MyHook)),
+        )
+        .route(
+            "/api/admin/my-bot/webhook/repoint",
+            post(handle).layer(Extension(PointMine)),
         )
         .route("/api/admin/my-bot", get(handle).layer(Extension(MyBot)))
         .route(
@@ -1430,7 +1471,9 @@ impl Request<'_> {
     pub fn parent_only(self) -> bool {
         matches!(
             self.op,
-            CloneStarter
+            PartnerHook
+                | PointPartner
+                | CloneStarter
                 | PartnerInstall
                 | Defaults
                 | Features
@@ -1462,7 +1505,9 @@ impl Request<'_> {
     pub fn for_reseller(mut self, id: i64) -> Result<Self> {
         if !matches!(
             self.op,
-            MyBot
+            MyHook
+                | PointMine
+                | MyBot
                 | DisconnectBot
                 | TicketOpen
                 | TicketReply
@@ -1519,6 +1564,19 @@ impl Request<'_> {
     }
     pub fn created(self) -> bool {
         self.op == CreatePreset
+    }
+    pub fn uses_telegram(self) -> bool {
+        matches!(
+            self.op,
+            PartnerHook
+                | PointPartner
+                | ResellerHook
+                | PointReseller
+                | OwnHook
+                | PointOwn
+                | MyHook
+                | PointMine
+        )
     }
     pub fn verifies_backup(self) -> bool {
         self.op == BackupVerify
@@ -1610,6 +1668,10 @@ impl Request<'_> {
                 | Broadcasts
                 | Failures
                 | Channels
+                | PartnerHook
+                | MyHook
+                | ResellerHook
+                | OwnHook
                 | MyBot
                 | ResellerBot
                 | Domains
@@ -1630,8 +1692,9 @@ impl Request<'_> {
             | BackupDownload | BackupDelete | BackupList | BackupTelegram | BackupSchedule
             | SaveBackupTelegram => "backups.manage",
             AddDomain | LinkDomain | RemoveDomain => "panels.secrets",
-            MyBot | DisconnectBot => "resellers.bot",
-            ResellerBot | StopBot | AllowBot => "resellers.manage",
+            MyHook | PointMine | MyBot | DisconnectBot => "resellers.bot",
+            PartnerHook | PointPartner | ResellerHook | PointReseller | OwnHook | PointOwn
+            | ResellerBot | StopBot | AllowBot => "resellers.manage",
             OldReceipts if !permissions.contains(&"payments.read") => return false,
             OldReceipts | RejectPayment | ApprovePayment => "payments.review",
             Brand | SaveBrand | UpdateCron | RunCron => "settings.write",
@@ -1776,6 +1839,8 @@ impl Request<'_> {
             ClearCache => infrastructure::clear(&mut ctx, self.app).await,
             CreateStaff | EditStaff => personnel::save(&mut ctx, self).await,
             CloneStarter => infrastructure::clone_starter(&mut ctx, self).await,
+            PartnerHook | PointPartner | ResellerHook | PointReseller | OwnHook | PointOwn
+            | MyHook | PointMine => hooks::execute(&mut ctx, self).await,
             PartnerInstall => infrastructure::progress(&ctx, self).await,
             OldReceipts => actions::old_receipts(&mut ctx, self.body).await,
             ApprovePayment => unreachable!(),
