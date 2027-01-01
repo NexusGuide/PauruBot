@@ -19,6 +19,7 @@ pub(crate) mod lotteries;
 mod masked_logs;
 mod messages;
 mod metering;
+mod own;
 mod partners;
 mod personnel;
 mod plans;
@@ -224,6 +225,10 @@ enum Op {
     AddDomain,
     RemoveDomain,
     LinkDomain,
+    OwnDetails,
+    OwnAdd,
+    OwnRemove,
+    OwnDisconnect,
     PartnerHook,
     PointPartner,
     OwnHook,
@@ -589,6 +594,22 @@ pub fn routes() -> Router<App> {
         .route(
             "/api/admin/domains/links",
             put(handle).layer(Extension(LinkDomain)),
+        )
+        .route(
+            "/api/admin/customers/{customer_id}/own-bot",
+            get(handle).layer(Extension(OwnDetails)),
+        )
+        .route(
+            "/api/admin/customers/{customer_id}/own-bot",
+            delete(handle).layer(Extension(OwnDisconnect)),
+        )
+        .route(
+            "/api/admin/customers/{customer_id}/own-bot/admins",
+            post(handle).layer(Extension(OwnAdd)),
+        )
+        .route(
+            "/api/admin/customers/{customer_id}/own-bot/admins/{telegram_id}",
+            delete(handle).layer(Extension(OwnRemove)),
         )
         .route(
             "/api/admin/partner-bots/{shop_id}/webhook",
@@ -1265,6 +1286,7 @@ async fn handle(
 ) -> Response {
     let binding = match params
         .get("binding_id")
+        .or_else(|| params.get("telegram_id"))
         .map(|v| v.parse::<i64>())
         .transpose()
     {
@@ -1273,6 +1295,7 @@ async fn handle(
     };
     let id = match params
         .get("shop_id")
+        .or_else(|| params.get("customer_id"))
         .or_else(|| params.get("lottery_id"))
         .or_else(|| params.values().next())
         .filter(|_| {
@@ -1360,6 +1383,7 @@ async fn handle(
             | ResetTexts
             | SaveTemp
             | PreviewTable
+            | OwnAdd
             | RequestUpdate
             | BulkPrice
             | SuspendReseller
@@ -1568,7 +1592,8 @@ impl Request<'_> {
     pub fn uses_telegram(self) -> bool {
         matches!(
             self.op,
-            PartnerHook
+            OwnDisconnect
+                | PartnerHook
                 | PointPartner
                 | ResellerHook
                 | PointReseller
@@ -1672,6 +1697,7 @@ impl Request<'_> {
                 | MyHook
                 | ResellerHook
                 | OwnHook
+                | OwnDetails
                 | MyBot
                 | ResellerBot
                 | Domains
@@ -1693,8 +1719,9 @@ impl Request<'_> {
             | SaveBackupTelegram => "backups.manage",
             AddDomain | LinkDomain | RemoveDomain => "panels.secrets",
             MyHook | PointMine | MyBot | DisconnectBot => "resellers.bot",
-            PartnerHook | PointPartner | ResellerHook | PointReseller | OwnHook | PointOwn
-            | ResellerBot | StopBot | AllowBot => "resellers.manage",
+            OwnDetails | OwnDisconnect | OwnAdd | OwnRemove | PartnerHook | PointPartner
+            | ResellerHook | PointReseller | OwnHook | PointOwn | ResellerBot | StopBot
+            | AllowBot => "resellers.manage",
             OldReceipts if !permissions.contains(&"payments.read") => return false,
             OldReceipts | RejectPayment | ApprovePayment => "payments.review",
             Brand | SaveBrand | UpdateCron | RunCron => "settings.write",
@@ -1841,6 +1868,7 @@ impl Request<'_> {
             CloneStarter => infrastructure::clone_starter(&mut ctx, self).await,
             PartnerHook | PointPartner | ResellerHook | PointReseller | OwnHook | PointOwn
             | MyHook | PointMine => hooks::execute(&mut ctx, self).await,
+            OwnDetails | OwnDisconnect | OwnAdd | OwnRemove => own::execute(&mut ctx, self).await,
             PartnerInstall => infrastructure::progress(&ctx, self).await,
             OldReceipts => actions::old_receipts(&mut ctx, self.body).await,
             ApprovePayment => unreachable!(),

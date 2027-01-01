@@ -1315,12 +1315,32 @@ def exercise(c, login, cache):
         assert call("POST", path + "/webhook/repoint") == status
 
     disconnected("partner-bots/3")
-    disconnected("customers/6/own-bot")
+    own = "customers/6/own-bot"
+    disconnected(own)
+    assert get("customers/1/own-bot")["bot"] is None
+    own_info = get(own)
+    assert own_info["bot"]["shop_id"] == 5 and not own_info["bot"]["connected"]
+    assert "password_enc" not in str(own_info)
+    admins = own + "/admins"
+    call("POST", admins, {"telegram_id": 0}, 422)
+    for tg in (106, 201, 202, 203):
+        added = call("POST", admins, {"telegram_id": tg})["bot"]
+    assert [a["telegram_id"] for a in added["admins"]] == [106, 201, 202, 203]
+    assert added["admins"][0]["owner"]
+    call("POST", admins, {"telegram_id": 201}, 409)
+    call("POST", admins, {"telegram_id": 204}, 422)
+    call("DELETE", admins + "/106", status=422)
+    assert len(delete(admins + "/201")["bot"]["admins"]) == 3
+    call("DELETE", admins + "/201", status=404)
+    assert len(call("POST", admins, {"telegram_id": 201})["bot"]["admins"]) == 4
+    assert not delete(own)["bot"]["connected"]
+    call("GET", own + "/webhook", status=422)
     disconnected(bot_path)
     call("GET", "partner-bots/4/webhook", status=404)
     call("GET", "customers/1/own-bot/webhook", status=404)
     login(3)
     disconnected("my-bot")
+    call("GET", own, status=403)
     call("POST", bot_path + "/webhook/repoint", status=403)
     login(1)
     bot = get(bot_path)
@@ -2367,6 +2387,12 @@ async def main():
                     )
                 )
                 == 1
+            )
+            assert (
+                await conn.scalar(
+                    text("SELECT session_version FROM staff WHERE shop_id=5 AND telegram_id=201")
+                )
+                == 3
             )
             assert delegated == [
                 (1, 3, "reseller.debt_settled"),
