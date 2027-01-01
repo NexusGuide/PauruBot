@@ -1247,7 +1247,6 @@ def exercise(c, login, cache):
     delete(f"plans/{ready}")
     for enabled in (True, False):
         assert put("manual-sales/national/1", enabled=enabled) == dict(enabled=enabled)
-    reports["manual"] = get(manual)
     assert get(manual + "?offset=100")["items"] == []
     assert get(manual + "?search=%25")["total"] == 0
     subject = dict(subject="Internal support", text="help")
@@ -1590,6 +1589,57 @@ def exercise(c, login, cache):
     assert not applied["dry_run"] and applied["count"] == restored["count"] > 0
     for a, b in zip(applied["items"], restored["items"], strict=True):
         assert a["old_price"] + 3 == b["old_price"] and a["old_price"] == b["new_price"]
+
+    def import_config(data, query="", status=200):
+        response = c.post(
+            "/api/admin/bundle" + query,
+            files={"file": ("setup.json", json.dumps(data).encode(), "application/json")},
+            timeout=30,
+        )
+        assert response.status_code == status, (response.status_code, response.text[:220])
+        return response.json()
+
+    template = {"format": "paurubot-bundle", "version": 1}
+    import_config({}, status=422)
+    import_config(dict(template, version=2), status=422)
+    sample = dict(
+        template,
+        locations=[{"title": "Imported Location"}],
+        categories=[{"title": "Child Category", "parent": "Top Category"}, {"title": "Top Category"}],
+        plans=[
+            {
+                "title": "Imported Plan",
+                "location": "Imported Location",
+                "category": "Child Category",
+                "price": 1500,
+            }
+        ],
+        discount_codes=[
+            {"code": "TARGETED", "plans": ["Imported Plan"], "value": 10},
+            {"code": "NO-TARGET", "plans": ["Absent"]},
+        ],
+        forced_channels=[{"chat_id": "@fixture", "url": "https://t.me/fixture"}],
+        log_channels=[{"topic": "sample", "chat_id": -1100}],
+        trust_channels=[{"chat_id": -10001, "kinds": ["purchase", "other"]}],
+        support_contacts=[
+            {"title": "Fixture", "url": "tg://resolve?domain=fixture"},
+            {"title": "Bad", "url": "http://bad.invalid"},
+        ],
+        settings={"rialit_api_key": "ignored", "unknown": "ignored"},
+        setting_refs={"custom_location_id": "Imported Location"},
+    )
+    planned = import_config(sample)
+    assert planned["dry_run"] and planned["created"]["categories"] == 2
+    assert planned["created"]["discount_codes"] == 1 and len(planned["warnings"]) == 4, planned
+    import_config(dict(sample, settings={"ticket_body_max": -2}), "?dry_run=false", 422)
+    applied = import_config(sample, "?dry_run=false")
+    assert applied == dict(planned, dry_run=False), applied
+    replay = import_config(sample, "?dry_run=false")
+    assert not replay["created"] and replay["updated"] == {"settings": 1}, replay
+    sample["plans"][0]["price"] = 1800
+    assert import_config(sample)["updated"]["plans"] == 1
+    passed.add(("POST", "bundle"))
+    reports["manual"] = get("manual-sales")
     download = c.get("/api/admin/bundle")
     assert download.status_code == 200, download.text[:140]
     assert "paurubot-bundle-" in download.headers["content-disposition"]
@@ -2322,7 +2372,26 @@ async def main():
                 )
                 == 2
             )
-            assert await conn.scalar(text("select count(*) from plans where shop_id=1 and is_active")) == 1
+            assert (
+                await conn.scalar(
+                    text(
+                        "select count(*) from plans where shop_id=1 and is_active and title<>'Imported Plan'"
+                    )
+                )
+                == 1
+            )
+            assert list(
+                await conn.scalars(
+                    text("select price from plans where shop_id=1 and is_active and title='Imported Plan'")
+                )
+            ) == [1500]
+            assert (
+                await conn.scalar(
+                    text("select count(*) from audit_log where action='bundle.import' and shop_id=1")
+                )
+                == 2
+            )
+            assert await conn.scalar(text("select count(*) from discount_codes where code='NO-TARGET'")) == 0
             assert await conn.scalar(text("select options->'allowed_group_ids' from panels where id=2")) == [
                 "a"
             ]

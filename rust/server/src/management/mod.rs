@@ -15,6 +15,7 @@ mod detail;
 mod foxima;
 mod growth;
 mod hooks;
+mod import_bundle;
 mod infrastructure;
 pub(crate) mod lotteries;
 mod masked_logs;
@@ -164,6 +165,7 @@ enum Op {
     SaveText,
     Settings,
     FxSettings,
+    ImportBundle,
     ExportBundle,
     ExportSettings,
     RecordSettlement,
@@ -409,6 +411,12 @@ pub fn routes() -> Router<App> {
         .route(
             "/api/admin/backups/telegram",
             put(handle).layer(Extension(SaveBackupTelegram)),
+        )
+        .route(
+            "/api/admin/bundle",
+            post(handle)
+                .layer::<_, std::convert::Infallible>(Extension(ImportBundle))
+                .layer(DefaultBodyLimit::max(5 * 1024 * 1024 + 65536)),
         )
         .route(
             "/api/admin/bundle",
@@ -1490,7 +1498,7 @@ async fn handle(
     let req = Request {
         archive: &archive,
         app: &app,
-        upload: (op == TicketFile).then_some((&headers, &bytes)),
+        upload: matches!(op, TicketFile | ImportBundle).then_some((&headers, &bytes)),
         report_profile: None,
         query: &query,
         op,
@@ -1618,8 +1626,8 @@ impl Request<'_> {
     pub fn created(self) -> bool {
         self.op == CreatePreset
     }
-    pub fn broadcasts(self) -> bool {
-        self.op == NotifyOwners
+    pub fn long_operation(self) -> bool {
+        matches!(self.op, NotifyOwners | ImportBundle)
     }
     pub fn uses_telegram(self) -> bool {
         matches!(
@@ -1748,8 +1756,8 @@ impl Request<'_> {
             CreateStaff | EditStaff => "staff.manage",
             RefundOrder | ConfirmRefund | RecordSettlement => "payments.refund",
             UpdateStatus | RequestUpdate | CancelUpdate | BackupVerify | BackupStart
-            | ExportBundle | BackupDownload | BackupDelete | BackupList | BackupTelegram
-            | BackupSchedule | SaveBackupTelegram => "backups.manage",
+            | ImportBundle | ExportBundle | BackupDownload | BackupDelete | BackupList
+            | BackupTelegram | BackupSchedule | SaveBackupTelegram => "backups.manage",
             AddDomain | LinkDomain | RemoveDomain => "panels.secrets",
             MyHook | PointMine | MyBot | DisconnectBot => "resellers.bot",
             OwnHold | OwnDetails | OwnDisconnect | OwnAdd | OwnRemove | NotifyOwners
@@ -1890,6 +1898,7 @@ impl Request<'_> {
                 metering::execute(db, shop, staff, self).await
             }
             RecordSettlement => settlement::record(db, shop, staff, self).await,
+            ImportBundle => import_bundle::apply(&mut ctx, self).await,
             ExportBundle => bundle::export(&mut ctx).await,
             ExportSettings => foxima::export(&mut ctx, self).await,
             Settings | FxSettings => foxima::settings(&mut ctx, self.op, off).await,

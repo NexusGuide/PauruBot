@@ -245,7 +245,7 @@ pub(crate) fn invalid(headers: &HeaderMap, fields: &[&str]) -> Response {
 }
 pub(crate) async fn response(app: &App, headers: &HeaderMap, action: Action<'_>) -> Response {
     // Password writes use the login budget for Argon2. Normal requests keep their short deadline.
-    let seconds = if matches!(action,Action::ManageShop(r) if r.verifies_backup() || r.broadcasts())
+    let seconds = if matches!(action,Action::ManageShop(r) if r.verifies_backup() || r.long_operation())
     {
         300
     } else if matches!(action,Action::ManageShop(r) if r.hashes_password() || r.uses_telegram()) {

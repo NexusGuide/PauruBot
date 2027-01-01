@@ -112,7 +112,7 @@ async fn links(c: &mut Context<'_>, off: &Map<String, Value>) -> Result<Value> {
     let items:Vec<_>=CATALOG.buttons.iter().map(String::as_str).filter(|item|!matches!(*item,"miniapp"|"language")).map(|item|json!({"item":item,"start":format!("go_{item}"),"on":available.contains(&item)&&shown.contains(item)})).collect();
     Ok(json!({"items":items,"bot_username":bot}))
 }
-fn validate(key: &str, raw: &str, default: &str) -> Result<()> {
+pub(super) fn validate(key: &str, raw: &str, default: &str) -> Result<()> {
     let mut errors = vec![];
     if raw.trim().is_empty() {
         return Err(Failure::TextProblems(vec!["text cannot be empty".into()]));
