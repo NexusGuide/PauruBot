@@ -1406,6 +1406,7 @@ async def main():
                 full = dashboard.json()
                 assert "host" in full and "series" not in full and full["pending_receipts"] == 3, full.keys()
                 c.headers["x-telegram-init-data"] = child_data(user + 3)
+                assert (await c.get("reseller/desk")).status_code == 403
                 reseller_id = (
                     await conn.execute(
                         m.ResellerProfile.__table__.insert().returning(m.ResellerProfile.id),
@@ -1418,6 +1419,18 @@ async def main():
                     .values(role="reseller", reseller_profile_id=reseller_id)
                 )
                 await conn.commit()
+                from paurubot.api.routes.webapp import reseller_desk_view
+
+                async with AsyncSession(conn) as session:
+                    ctx = SimpleNamespace(
+                        session=session,
+                        shop=await session.get(m.Shop, 2),
+                        customer=await session.get(m.Customer, consent.recipient),
+                    )
+                    expected_desk = await reseller_desk_view(ctx, 3)
+                actual_desk = await c.get("reseller/desk")
+                assert actual_desk.json() == expected_desk, (actual_desk.text, expected_desk)
+                assert (await c.get("reseller/desk?days=0")).status_code == 422
                 assert (await c.get(dashboard_url)).status_code == 403
                 await conn.execute(
                     m.ResellerProfile.__table__.update()

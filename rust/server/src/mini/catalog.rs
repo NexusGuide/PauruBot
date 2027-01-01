@@ -124,6 +124,7 @@ pub(super) async fn list(tx: &mut Transaction<'_, Postgres>, shop: i64, id: i64)
     let mut plans = row["plans"].take();
     for plan in plans.as_array_mut().ok_or(DOWN)? {
         price(&row, plan)?;
+        plan.as_object_mut().ok_or(DOWN)?.remove("delivery");
     }
     let mut locations = row["locations"].take();
     let cfg = &row["cfg"];
@@ -149,6 +150,34 @@ pub(super) async fn list(tx: &mut Transaction<'_, Postgres>, shop: i64, id: i64)
         }
     }
     Ok(json!({"plans":plans,"locations":locations,"categories":row["categories"],"custom":custom}))
+}
+pub(super) async fn desk_plans(
+    db: &mut sqlx::PgConnection,
+    shop: i64,
+    id: i64,
+) -> std::result::Result<Vec<Value>, sqlx::Error> {
+    let mut row = sqlx::query_scalar::<_, Value>(include_str!("catalog.sql"))
+        .bind(shop)
+        .bind(id)
+        .fetch_one(db)
+        .await?;
+    if row["profiles"][0]["rid"].is_null() {
+        return Err(sqlx::Error::RowNotFound);
+    }
+    let mut plans = row["plans"].take();
+    let plans = plans.as_array_mut().ok_or(sqlx::Error::RowNotFound)?;
+    plans.retain(|p| p["delivery"] != "stock");
+    for p in plans.iter_mut() {
+        let base = amount(&p["price"]);
+        p["base_price"] = json!(base);
+        p["price"] = json!(quote(
+            &row["profiles"],
+            0,
+            &row["prices"][p["id"].to_string()],
+            base
+        ));
+    }
+    Ok(std::mem::take(plans))
 }
 #[test]
 fn prices() {

@@ -32,7 +32,7 @@ WITH store AS (
  LEFT JOIN categories p ON p.shop_id=c.shop_id AND p.id=c.parent_id
  WHERE c.is_active AND (c.parent_id IS NULL OR p.is_active)
 ), visible AS (
- SELECT p.id,p.title,p.description,p.days,p.data_gb,p.price,p.category_id,
+ SELECT p.id,p.delivery,p.title,p.description,p.days,p.data_gb,p.price,p.category_id,
         coalesce(p.location_id,a.location_id) AS location_id,p.panel_id,p.renewable,p.on_hold,
         nullif(p.button_style->>'emoji','') AS emoji,nullif(p.button_style->>'badge','') AS badge,p.sort
  FROM scope s JOIN plans p ON p.shop_id=s.owner

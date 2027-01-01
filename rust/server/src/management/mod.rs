@@ -270,6 +270,8 @@ enum Op {
     Panels,
     ConnectionHealth,
     AccountRoles,
+    SellerDesk,
+    Expiring,
     RotatePanelSecret,
     Claims,
     Cancellations,
@@ -635,6 +637,11 @@ pub fn routes() -> Router<App> {
         .route(
             "/api/admin/account-plans/roles/{panel_id}",
             get(handle).layer(Extension(AccountRoles)),
+        )
+        .route("/api/admin/desk", get(handle).layer(Extension(SellerDesk)))
+        .route(
+            "/api/admin/desk/expiring",
+            get(handle).layer(Extension(Expiring)),
         )
         .route("/api/admin/panels", get(handle).layer(Extension(Panels)))
         .route("/api/admin/domains", get(handle).layer(Extension(Domains)))
@@ -1657,7 +1664,9 @@ impl Request<'_> {
     pub fn for_reseller(mut self, id: i64) -> Result<Self> {
         if !matches!(
             self.op,
-            MyHook
+            SellerDesk
+                | Expiring
+                | MyHook
                 | PointMine
                 | MyBot
                 | DisconnectBot
@@ -1849,6 +1858,8 @@ impl Request<'_> {
                 | Panels
                 | ConnectionHealth
                 | AccountRoles
+                | SellerDesk
+                | Expiring
                 | Claims
                 | Cancellations
                 | Stuck
@@ -1901,6 +1912,7 @@ impl Request<'_> {
             ImportStock | BulkStock | StockContent | StockMapping | NationalSwitch | ListStock
             | ShowStock | AddStock | DeleteStock | PlanPrices | SavePlan | ArchivePlan
             | ClonePlan => "catalog.write",
+            SellerDesk | Expiring => "services.create",
             AccountRoles | SaveAccountPlan | ArchiveAccountPlan => "resellers.manage",
             Sales | SalesCsv | TopCustomers | Funnel => "reports.read",
             ReferralRank => "customers.read",
@@ -2061,6 +2073,31 @@ impl Request<'_> {
             Save(Forced) if locked => Err(Failure::Forbidden),
             Save(k) | Remove(k) => records::change(&mut ctx, self, k).await,
             BulkGift | BulkDiscount | SaveGift | SaveDiscount => codes::save(&mut ctx, self).await,
+            SellerDesk | Expiring => {
+                let profile = self.report_profile.ok_or(Failure::NotFound)?;
+                let id=sqlx::query_scalar::<_,i64>("SELECT customer_id::bigint FROM reseller_profiles WHERE shop_id=$1 AND id=$2 AND is_active AND (expires_at IS NULL OR expires_at>now())").bind(shop).bind(profile).fetch_optional(&mut *ctx.db).await?.ok_or(Failure::NotFound)?;
+                let days = if self.op == SellerDesk {
+                    3
+                } else {
+                    self.number("days", 3)?
+                };
+                if !(1..=60).contains(&days) {
+                    return Err(Failure::Invalid(vec!["days"]));
+                }
+                let mut view = crate::mini::reseller::desk(
+                    ctx.db,
+                    shop,
+                    id,
+                    days as i32,
+                    self.op == SellerDesk,
+                )
+                .await?;
+                if self.op == Expiring {
+                    Ok(json!({"items":view["expiring"].take()}))
+                } else {
+                    Ok(view)
+                }
+            }
             RotatePanelSecret => {
                 panel_webhook::rotate(&mut ctx, self.id.ok_or(Failure::NotFound)?).await
             }

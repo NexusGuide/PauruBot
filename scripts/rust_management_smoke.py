@@ -284,6 +284,7 @@ async def seed(db, initial):
                 "tickets.read",
                 "tickets.reply",
                 "services.write",
+                "services.create",
                 "resellers.bot",
                 "dashboard.view",
                 "resellers.sub",
@@ -664,6 +665,15 @@ def exercise(c, login, cache):
     assert c.get("/api/admin/tickets/1/messages/3/attachment").status_code == 410
     assert c.get("/api/admin/tickets/999/messages/1/attachment").status_code == 404
     assert c.get("/api/admin/tickets/1/messages/999/attachment").status_code == 404
+    call("GET", "desk", status=404)
+    login(3)
+    seller = get("desk")
+    assert set(seller) == {"balance", "plans", "figures"}
+    assert all(plan["title"] != "Foreign" for plan in seller["plans"])
+    call("GET", "desk/expiring?days=61", status=422)
+    expiring = get("desk/expiring")["items"]
+    assert len(expiring) == seller["figures"]["expiring"]
+    assert all(row["panel_username"] != "demo" for row in expiring)
     login(3)
     assert c.get(file_url).status_code == 404
     assert c.get(internal).status_code == 404
