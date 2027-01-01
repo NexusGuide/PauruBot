@@ -25,6 +25,7 @@ mod services;
 mod sessions;
 mod sql_limits;
 mod subscription_assets;
+mod telegram;
 mod tickets;
 mod timestamps;
 
@@ -119,9 +120,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let reconcile = match env::args().nth(1).as_deref() {
         Some("reconcile") => true,
         Some(
-            "notify-worker" | "notify-once" | "migrate" | "maintenance-worker" | "maintenance-once"
-            | "maintenance" | "setup-token" | "reseller-job" | "reseller-worker" | "fulfill-topup"
-            | "topup-worker" | "topup-once",
+            "telegram-once" | "telegram-worker" | "notify-worker" | "notify-once" | "migrate"
+            | "maintenance-worker" | "maintenance-once" | "maintenance" | "setup-token"
+            | "reseller-job" | "reseller-worker" | "fulfill-topup" | "topup-worker" | "topup-once",
         ) if matches!(
             env::var("ENVIRONMENT").as_deref(),
             Ok("test" | "development")
@@ -132,7 +133,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         None | Some("api") => false,
         _ => {
             return Err(
-                "expected api, notify-worker, notify-once, migrate, maintenance, maintenance-worker, maintenance-once, setup-token, reconcile, reseller-job, reseller-worker, topup-worker, topup-once, fulfill-topup (development only) or --version".into(),
+                "expected api, telegram-worker, telegram-once, notify-worker, notify-once, migrate, maintenance, maintenance-worker, maintenance-once, setup-token, reconcile, reseller-job, reseller-worker, topup-worker, topup-once, fulfill-topup (development only) or --version".into(),
             );
         }
     };
@@ -292,6 +293,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         redis: OnceCell::new(),
         root,
     });
+    if let Some(cmd @ ("telegram-worker" | "telegram-once")) = env::args().nth(1).as_deref() {
+        return telegram::run(&app, cmd == "telegram-once").await;
+    }
     if let Some(cmd @ ("notify-worker" | "notify-once")) = env::args().nth(1).as_deref() {
         return notify::run(&app, cmd == "notify-once").await;
     }
@@ -318,6 +322,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let router = Router::new()
         .merge(mutations)
         .merge(mini::routes())
+        .merge(telegram::routes())
         .route("/s/_/{file}", get(subscription_assets::serve))
         .merge(management::routes())
         .route("/api/admin/search", get(search::get))

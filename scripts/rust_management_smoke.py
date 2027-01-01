@@ -1901,6 +1901,9 @@ def mock_telegram(received=None):
                 "/getChatMember": dict(status="administrator" if chat == -10012345 else "member"),
                 "/createForumTopic": dict(message_thread_id=next(threads)),
                 "/sendMessage": dict(message_id=555),
+                "/deleteMessage": True,
+                "/editMessageText": True,
+                "/answerCallbackQuery": True,
             }[self.path]
             body = json.dumps(dict(ok="offline" not in data.get("text", ""), result=result)).encode()
             self.send_response(200)
@@ -2137,6 +2140,91 @@ def probe(env, cache, key, token, initial, replacement):
         tg.shutdown()
         tg.server_close()
         archives.cleanup()
+
+
+async def telegram_tick(conn, env):
+    from paurubot.security import secretbox
+
+    received = []
+    tg = mock_telegram(received)
+    token = "0:local-fixture"
+    env = dict(
+        env,
+        BOT_MODE="webhook",
+        BOT_TOKEN=token,
+        PAURU_RUST_TELEGRAM="1",
+        PAURU_TEST_TELEGRAM_PORT=str(tg.server_port),
+        PATH="/nonexistent",
+    )
+    await conn.execute(
+        text("update shops set status='active',bot_token_enc=:token where id=4"),
+        {"token": secretbox.encrypt("bot-token", token)},
+    )
+    for k, v in (
+        ("help_items", [{"title": "Topic &", "text": "Body <test>"}]),
+        ("record_delete_button", True),
+        ("bot_enabled", True),
+        ("admission_enabled", False),
+    ):
+        await conn.execute(
+            text(
+                "insert into shop_settings(shop_id,key,value) values (1,:key,cast(:v as json)) on conflict(shop_id,key) do update set value=excluded.value"
+            ),
+            {"key": k, "v": json.dumps(v)},
+        )
+    await conn.commit()
+    proc = await asyncio.create_subprocess_exec(sys.argv[1], env=env, stderr=asyncio.subprocess.PIPE)
+    try:
+        line = (await proc.stderr.readline()).decode()
+        assert "listening on 127.0.0.1:" in line, line
+        path = "/api/telegram/webhook"
+        headers = {"x-telegram-bot-api-secret-token": sha256(("webhook:" + token).encode()).hexdigest()[:48]}
+        user = {"id": 101, "first_name": "Sample", "is_bot": False}
+        chat = {"type": "private", "id": 101}
+        update = {
+            "update_id": 100,
+            "message": {"message_id": 50, "chat": chat, "from": user, "text": "/help"},
+        }
+        async with httpx.AsyncClient(base_url="http://" + line.split()[-1], trust_env=False) as c:
+            assert (await c.post(path, json=update)).status_code == 403
+            assert (await c.post(path + "/1", json=update, headers=headers)).status_code == 404
+            assert (await c.post(path + "/4", json=update)).status_code == 403
+            assert (await c.post(path, json=[], headers=headers)).status_code == 400
+            assert (await c.post(path, content=b"0" * 1048577, headers=headers)).status_code == 413
+            for suffix in ("", "", "/4"):
+                res = await c.post(path + suffix, json=update, headers=headers)
+                assert res.json() == {"ok": True}, res.text
+            for i, data in enumerate(("n:help:0", "n:dismiss_notice:0"), 101):
+                callback = {
+                    "id": str(i),
+                    "data": data,
+                    "from": user,
+                    "message": {"chat": chat, "from": {"id": 0}, "message_id": 55},
+                }
+                assert (
+                    await c.post(path, json={"update_id": i, "callback_query": callback}, headers=headers)
+                ).json() == {"ok": True}
+        for _ in range(4):
+            task = await asyncio.create_subprocess_exec(
+                sys.argv[1], "telegram-once", env=env, stderr=asyncio.subprocess.PIPE
+            )
+            _, err = await asyncio.wait_for(task.communicate(), 25)
+            assert task.returncode == 0, err
+        rows = (
+            await conn.execute(text("select status,payload from jobs where queue='telegram' order by id"))
+        ).all()
+        assert len(rows) == 4 and all(
+            status == "done" and "Sample" not in str(payload) for status, payload in rows
+        ), [r.status for r in rows]
+        assert received[0]["reply_markup"]["inline_keyboard"][0][0]["callback_data"] == "n:help:0", received
+        assert any(v.get("text") == "<b>Topic &amp;</b>\n\nBody &lt;test&gt;" for v in received), received
+        assert {"chat_id": 101, "message_id": 55} in received, received
+    finally:
+        proc.terminate()
+        await proc.wait()
+        tg.shutdown()
+        tg.server_close()
+    print("Telegram root and reseller webhooks, duplicate updates and native help callbacks passed")
 
 
 async def notify_tick(conn, env):
@@ -2954,6 +3042,7 @@ async def main():
             assert await conn.scalar(text("select status from services where id=1")) == "active"
             await notify_tick(conn, env)
             await recovery(conn, env, cache)
+            await telegram_tick(conn, env)
             await first_run(conn, env, cache)
         finally:
             cache.delete(key)

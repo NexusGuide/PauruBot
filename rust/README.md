@@ -397,3 +397,17 @@ The worker selects only supported customer notifications, with a 90-second lease
 result with the claim token. Unknown jobs remain available to other workers. Telegram delivery
 is at least once if a process crashes after sending and before recording completion.
 The smoke test clears the bot token and runs the binary without Python on PATH.
+
+## Development Telegram ingress
+
+In an isolated test or development deployment, set `BOT_MODE=webhook` and
+`PAURU_RUST_TELEGRAM=1` on the API. Run `pauru-server telegram-worker` with
+the same database, master key and bot credentials. For one queue tick use
+`pauru-server telegram-once`. The two webhook paths authenticate with the
+token-derived secret. Accepted updates are encrypted and deduplicated by
+shop, bot and update ID before the API acknowledges them.
+
+Coverage currently includes private help messages, help topic navigation
+and dismissal of bot notices. Unsupported updates receive HTTP 503. Keep
+production delivery on the existing dispatcher until all handlers and
+middleware have passed parity tests.

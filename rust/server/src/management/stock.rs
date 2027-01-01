@@ -14,7 +14,7 @@ const STORAGE_LIMIT: i64 = 10 * 1024 * 1024 * 1024;
 fn cipher() -> Result<Fernet> {
     secret_cipher(b"stock")
 }
-pub(super) fn secret_cipher(purpose: &[u8]) -> Result<Fernet> {
+pub(crate) fn secret_cipher(purpose: &[u8]) -> Result<Fernet> {
     let master = Zeroizing::new(std::env::var("MASTER_KEY").map_err(|_| Failure::Unavailable)?);
     if master.chars().count() < 32 {
         return Err(Failure::Unavailable);
