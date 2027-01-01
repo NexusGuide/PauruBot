@@ -639,6 +639,61 @@ async def main():
                 assert (
                     await conn.execute(text("SELECT alerts_sent FROM services WHERE id=2"))
                 ).scalar_one() == {"previous": True}
+                for route in ("move", "cancel"):
+                    assert (await c.get(f"services/1/{route}")).status_code == 404
+                assert (await c.get("services/2/cancel")).status_code == 409
+                async with AsyncSession(conn) as session:
+                    for key, value in {
+                        "self_delete_enabled": True,
+                        "self_delete_require_approval": True,
+                        "move_price": 300,
+                    }.items():
+                        session.add(m.ShopSetting(shop_id=1, key=key, value=value))
+                    session.add(
+                        m.Order(
+                            id=90001,
+                            shop_id=1,
+                            customer_id=customer_two,
+                            service_id=2,
+                            kind="renew",
+                            status="completed",
+                            amount=10000,
+                        )
+                    )
+                    session.add(m.CancellationRequest(shop_id=1, customer_id=customer_two, service_id=2))
+                    session.add_all([m.Location(id=i, shop_id=1, title=f"site{i}") for i in range(901, 905)])
+                    await session.flush()
+                    await session.execute(
+                        text("UPDATE services SET data_limit=1000,used_bytes=250 WHERE id=2")
+                    )
+                    await session.execute(
+                        text("UPDATE panels SET location_id=899+id WHERE id BETWEEN 2 AND 5")
+                    )
+                    await session.execute(text("UPDATE panels SET capacity=1 WHERE id=4"))
+                    await session.execute(
+                        m.Panel.__table__.update()
+                        .where(m.Panel.id == 5)
+                        .values(stats={"admin": {"max_users": 1, "users": 1}})
+                    )
+                    await session.commit()
+                await conn.commit()
+                quote = await c.get("services/2/cancel")
+                assert quote.json() == {"refund": 6000, "requires_approval": True, "pending": True}, (
+                    quote.text
+                )
+                move = await c.get("services/2/move")
+                assert move.json() == {
+                    "price": 300,
+                    "targets": [{"location_id": 902, "title": "site902", "flag": None}],
+                }, move.text
+                await conn.execute(text("DELETE FROM orders WHERE id=90001"))
+                await conn.execute(text("DELETE FROM cancellation_requests WHERE service_id=2"))
+                await conn.commit()
+                assert (await c.get("services/2/cancel")).json() == {
+                    "refund": 0,
+                    "requires_approval": True,
+                    "pending": False,
+                }
                 opening = {"subject": "پیگیری", "text": "سلام", "request_key": "test-key-1234567"}
                 assert (await c.post("tickets", json=dict(opening, service_id=999))).status_code == 404
                 assert (await c.post("tickets", json=dict(opening, department_id=999))).status_code == 400

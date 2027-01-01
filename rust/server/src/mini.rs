@@ -92,6 +92,8 @@ enum Op {
     PayOrder,
     PreviewRenewal,
     Services,
+    MoveOptions,
+    CancelQuote,
     Rename,
     Volume,
     Cards,
@@ -226,6 +228,14 @@ pub fn routes() -> Router<App> {
         .route(
             "/api/webapp/services",
             get(handle).layer(Extension(Op::Services)),
+        )
+        .route(
+            "/api/webapp/services/{service_id}/move",
+            get(handle).layer(Extension(Op::MoveOptions)),
+        )
+        .route(
+            "/api/webapp/services/{service_id}/cancel",
+            get(handle).layer(Extension(Op::CancelQuote)),
         )
         .route(
             "/api/webapp/services/{service_id}/rename",
@@ -659,6 +669,8 @@ async fn run(
             | Op::PayOrder
             | Op::PreviewRenewal
             | Op::Services
+            | Op::MoveOptions
+            | Op::CancelQuote
             | Op::Rename
             | Op::Volume
             | Op::Cards
@@ -823,6 +835,16 @@ async fn run(
                 .await?
             }
             Op::Services => services::list(&mut tx, who.shop, account.id, query).await?,
+            Op::MoveOptions | Op::CancelQuote => {
+                services::options(
+                    &mut tx,
+                    who.shop,
+                    account.id,
+                    *path.get("service_id").ok_or(BAD)?,
+                    op,
+                )
+                .await?
+            }
             Op::Rename | Op::Volume => {
                 services::change(
                     &mut tx,

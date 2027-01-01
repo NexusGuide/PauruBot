@@ -22,7 +22,7 @@ struct Settings {
 impl Settings {
     async fn load(tx: &mut Transaction<'_, Postgres>, shop: i64) -> Result<Self> {
         let (cfg,parent,root,domain):(Value,Option<Value>,bool,Option<String>)=sqlx::query_as("SELECT
- (SELECT coalesce(jsonb_object_agg(key,value),'{}'::jsonb) FROM shop_settings WHERE shop_id=$1 AND key IN ('extras_enabled','extra_gb_price','extra_day_price','extra_gb_min','extra_gb_max','extra_day_min','extra_day_max','move_enabled','self_delete_enabled','branded_sub_links','location_show_prefix','location_prefixes','child_bot_features')),
+ (SELECT coalesce(jsonb_object_agg(key,value),'{}'::jsonb) FROM shop_settings WHERE shop_id=$1 AND key IN ('extras_enabled','extra_gb_price','extra_day_price','extra_gb_min','extra_gb_max','extra_day_min','extra_day_max','move_price','move_enabled','self_delete_refund_percent','self_delete_require_approval','self_delete_enabled','branded_sub_links','location_show_prefix','location_prefixes','child_bot_features')),
  (SELECT value FROM shop_settings WHERE shop_id=s.parent_id AND key='child_bot_default_features'),parent_id IS NULL,
  (SELECT host FROM shop_domains WHERE shop_id=$1 AND for_links AND status='ok' ORDER BY id LIMIT 1)
  FROM shops s WHERE s.id=$1").bind(shop).fetch_one(&mut **tx).await?;
@@ -242,4 +242,96 @@ pub(super) async fn change(
         .ok_or(MISSING)?;
     let settings = Settings::load(tx, shop).await?;
     Ok(json!({"service":settings.view(row)}))
+}
+
+pub(super) async fn options(
+    tx: &mut Transaction<'_, Postgres>,
+    shop: i64,
+    customer: i64,
+    id: i64,
+    op: Op,
+) -> Result<Value> {
+    let row: Value = sqlx::query_scalar(&format!("{SELECT} AND s.id=$3"))
+        .bind(shop)
+        .bind(customer)
+        .bind(id)
+        .fetch_optional(&mut **tx)
+        .await?
+        .ok_or(MISSING)?;
+    let settings = Settings::load(tx, shop).await?;
+    let service = settings.view(row);
+    let action = if op == Op::MoveOptions {
+        "move"
+    } else {
+        "cancel"
+    };
+    if !service["actions"]
+        .as_array()
+        .is_some_and(|v| v.iter().any(|a| a == action))
+    {
+        return Err(Fail(
+            409,
+            if op == Op::MoveOptions {
+                "move_unavailable"
+            } else {
+                "self_delete_off"
+            },
+        ));
+    }
+    if op == Op::MoveOptions {
+        // Only location availability matters here. Select the actual panel again at checkout.
+        let targets=sqlx::query_as::<_,(i64,String,Option<String>)>("SELECT l.id::bigint,l.title,l.flag FROM locations l
+ WHERE l.shop_id=$1 AND l.is_active AND l.id IS DISTINCT FROM $2 AND EXISTS (
+ SELECT FROM panels p WHERE p.location_id=l.id AND p.shop_id=l.shop_id AND p.is_active AND p.is_healthy IS NOT FALSE AND NOT p.national_mode
+ AND coalesce(p.stats#>>'{admin,disabled}','false') NOT IN ('true','1')
+ AND (coalesce((p.stats#>>'{admin,max_users}')::numeric,0)=0 OR coalesce((p.stats#>>'{admin,users}')::numeric,0)<(p.stats#>>'{admin,max_users}')::numeric)
+ AND (coalesce((p.stats#>>'{admin,data_limit}')::numeric,0)=0 OR coalesce((p.stats#>>'{admin,used_traffic}')::numeric,0)<(p.stats#>>'{admin,data_limit}')::numeric)
+ AND (coalesce(p.capacity,0)=0 OR (SELECT count(*) FROM services s WHERE s.panel_id=p.id AND s.status<>'deleted')<p.capacity))
+ ORDER BY l.sort,l.id").bind(shop).bind(service["location_id"].as_i64()).fetch_all(&mut **tx).await?;
+        let targets=targets.into_iter().map(|(id,title,flag)|json!({"location_id":id,"title":preferences::display(&title,&settings.cfg),"flag":flag})).collect::<Vec<_>>();
+        return Ok(
+            json!({"price":settings.cfg["move_price"].as_i64().unwrap_or_default(),"targets":targets}),
+        );
+    }
+    let approval = settings.cfg["self_delete_require_approval"] == true;
+    let pending=approval&&sqlx::query_scalar::<_,bool>("SELECT EXISTS(SELECT FROM cancellation_requests WHERE service_id=$1 AND shop_id=$2 AND customer_id=$3 AND status='pending')").bind(id).bind(shop).bind(customer).fetch_one(&mut **tx).await?;
+    let percent = settings.cfg["self_delete_refund_percent"]
+        .as_i64()
+        .unwrap_or(80)
+        .clamp(0, 100);
+    let mut refund = 0;
+    if percent > 0
+        && service["is_trial"] != true
+        && let Some(paid) = sqlx::query_scalar::<_, Value>(include_str!("refund_quote.sql"))
+            .bind(shop)
+            .bind(customer)
+            .bind(id)
+            .fetch_optional(&mut **tx)
+            .await?
+    {
+        let amount = paid["amount"].as_i64().ok_or(BAD)?;
+        let net = amount
+            .saturating_sub(paid["credited"].as_i64().unwrap_or_default())
+            .max(0);
+        let seconds = paid["remaining"].as_f64();
+        let days = if seconds.is_some() {
+            paid["days"].as_i64().unwrap_or_default()
+        } else {
+            0
+        };
+        let share = pauru_core::fulfillment::unused(
+            seconds.unwrap_or_default(),
+            days,
+            service["data_limit"].as_i64().unwrap_or_default(),
+            service["used_bytes"].as_i64().unwrap_or_default(),
+        );
+        let value = net as f64 * share * percent as f64 / 100.;
+        if value >= 100. {
+            refund = ((value / 100.).round_ties_even() as i64).saturating_mul(100);
+            if net < amount {
+                refund = refund.min(net)
+            }
+        }
+    }
+    Ok(json!({"refund":refund,"requires_approval":approval,"pending":pending}))
 }
