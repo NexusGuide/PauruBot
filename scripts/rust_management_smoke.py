@@ -2113,6 +2113,17 @@ def probe(env, cache, key, token, initial, replacement):
 
 async def notify_tick(conn, env):
     # No external bot credentials or Python interpreter on the worker's PATH.
+    await conn.execute(text("update service_claims set status='approved' where id=1 and shop_id=1"))
+    await conn.execute(
+        text(
+            "update cancellation_requests set status='rejected',staff_note='example' where id=1 and shop_id=1"
+        )
+    )
+    await conn.execute(
+        text(
+            """insert into shop_settings(shop_id,key,value) values (1,'loyalty_tiers','[{"min_spent": 0,"title":"Starter","percent": 5}]') on conflict(shop_id,key) do update set value=excluded.value"""
+        )
+    )
     jobs = [
         ("unsupported", {}),
         ("payment_voided", {"payment_id": 9501}),
@@ -2124,6 +2135,9 @@ async def notify_tick(conn, env):
         ("reseller_decision", {"approved": True, "web_username": "user"}),
         ("referral_joined", {"name": "test"}),
         ("referral_config_ready", {}),
+        ("tier_up", {}),
+        ("service_claim_decided", {"claim_id": 1, "customer_id": 99999}),
+        ("cancellation_decided", {"request_id": 1, "customer_id": 99999}),
         ("wallet_adjusted", {}),
     ]
     first = await conn.scalar(text("select max(id) from jobs"))
@@ -2153,8 +2167,8 @@ async def notify_tick(conn, env):
             text("select status,attempts from jobs where id>:first order by id"), {"first": first}
         )
     ).all()
-    assert rows == [("queued", 0)] + [("done", 1)] * 9 + [("dead", 1)], rows
-    print("Rust notification worker handled nine kinds, isolated unknown jobs and rejected malformed data")
+    assert rows == [("queued", 0)] + [("done", 1)] * 12 + [("dead", 1)], rows
+    print("Rust notification worker handled twelve kinds, isolated unknown jobs and rejected malformed data")
 
 
 async def maintenance_tick(conn, env, cache):

@@ -6,6 +6,9 @@ use serde_json::{Value, json};
 use std::error::Error;
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
 const KINDS: &[&str] = &[
+    "tier_up",
+    "service_claim_decided",
+    "cancellation_decided",
     "payment_voided",
     "wallet_adjusted",
     "transfer_received",
@@ -49,6 +52,35 @@ impl Texts<'_> {
         let ctx = self.0;
         let val = |k: &str| esc(p[k].as_str().unwrap_or_default());
         let text = match kind {
+            "tier_up" => self.text(
+                kind,
+                &[
+                    ("title", esc(ctx["detail"]["title"].as_str()?)),
+                    ("percent", ctx["detail"]["percent"].as_i64()?.to_string()),
+                ],
+            ),
+            "service_claim_decided" | "cancellation_decided" => {
+                let d = &ctx["detail"];
+                let amount = d["refund"].as_i64().unwrap_or_default();
+                let note = d["note"].as_str().unwrap_or_default();
+                let key = match (kind, d["status"].as_str()?) {
+                    ("service_claim_decided", "approved") => "import_approved_note",
+                    ("service_claim_decided", "rejected") => "import_rejected_note",
+                    (_, "approved") if amount > 0 => "cancel_request_approved_refund",
+                    (_, "approved") => "cancel_request_approved",
+                    (_, "rejected") if !note.is_empty() => "cancel_request_rejected_note",
+                    (_, "rejected") => "cancel_request_rejected",
+                    _ => return None,
+                };
+                self.text(
+                    key,
+                    &[
+                        ("name", esc(d["name"].as_str()?)),
+                        ("amount", money(amount)),
+                        ("note", esc(note)),
+                    ],
+                )
+            }
             "payment_voided" => {
                 let reason = self.text(
                     &format!("void_reason_{}", ctx["reason"].as_str().unwrap_or("other")),
@@ -169,7 +201,57 @@ async fn deliver(app: &App, client: &reqwest::Client, job: &Claim) -> Result<Del
     };
     let p = &job.payload;
     let payment = job.kind == "payment_voided";
-    let Some(id) = p[if payment { "payment_id" } else { "customer_id" }].as_i64() else {
+    let mut detail = Value::Null;
+    let id = match job.kind.as_str() {
+        "service_claim_decided" | "cancellation_decided" => {
+            let (field, sql) = if job.kind == "service_claim_decided" {
+                (
+                    "claim_id",
+                    "SELECT customer_id::bigint,jsonb_build_object('status',status,'name',panel_username) FROM service_claims WHERE shop_id=$1 AND id=$2 AND status IN ('approved','rejected')",
+                )
+            } else {
+                ("request_id","SELECT r.customer_id::bigint,jsonb_build_object('status',r.status,'name',coalesce(nullif(s.label,''),s.panel_username,'#'||r.service_id::text),'refund',r.refund_amount,'note',r.staff_note)
+                FROM cancellation_requests r LEFT JOIN services s ON s.id=r.service_id AND s.shop_id=r.shop_id AND s.customer_id=r.customer_id
+                WHERE r.shop_id=$1 AND r.id=$2 AND r.status IN ('approved','rejected')")
+            };
+            let Some(row_id) = p[field].as_i64() else {
+                return Ok(Delivery::Invalid);
+            };
+            let Some((owner, data)) = sqlx::query_as::<_, (i64, Value)>(sql)
+                .bind(shop)
+                .bind(row_id)
+                .fetch_optional(&app.db)
+                .await?
+            else {
+                return Ok(Delivery::Done);
+            };
+            detail = data;
+            Some(owner)
+        }
+        "tier_up" => {
+            let Some(owner) = p["customer_id"].as_i64() else {
+                return Ok(Delivery::Invalid);
+            };
+            let Some((score,tiers))=sqlx::query_as::<_,(i64,Value)>("SELECT (CASE WHEN flags.value::jsonb='true'::jsonb THEN c.club_points ELSE c.total_spent END)::bigint,tiers.value
+            FROM customers c JOIN shop_settings tiers ON tiers.shop_id=c.shop_id AND tiers.key='loyalty_tiers'
+            LEFT JOIN shop_settings flags ON flags.shop_id=c.shop_id AND flags.key='club_tiers'
+            WHERE c.shop_id=$1 AND c.id=$2").bind(shop).bind(owner).fetch_optional(&app.db).await? else{return Ok(Delivery::Done)};
+            let tiers = tiers.as_array().map(Vec::as_slice).unwrap_or_default();
+            let Some(index) = pauru_core::operations::current_tier(
+                tiers
+                    .iter()
+                    .map(|t| t["min_spent"].as_i64().unwrap_or_default())
+                    .collect(),
+                score,
+            ) else {
+                return Ok(Delivery::Done);
+            };
+            detail = tiers[index].clone();
+            Some(owner)
+        }
+        _ => p[if payment { "payment_id" } else { "customer_id" }].as_i64(),
+    };
+    let Some(id) = id else {
         return Ok(Delivery::Invalid);
     };
     let ctx: Option<Value> = sqlx::query_scalar(include_str!("notify.sql"))
@@ -181,9 +263,10 @@ async fn deliver(app: &App, client: &reqwest::Client, job: &Claim) -> Result<Del
         .bind(p["decision_message_id"].as_i64())
         .fetch_optional(&app.db)
         .await?;
-    let Some(ctx) = ctx else {
+    let Some(mut ctx) = ctx else {
         return Ok(Delivery::Done);
     };
+    ctx["detail"] = detail;
     let Some(body) = Texts(&ctx).render(
         &job.kind,
         p,
@@ -320,4 +403,17 @@ fn customer_text() {
             .unwrap()["text"],
         "3 / 2,500 / Other\n\nStopped\n\nSupport"
     );
+}
+
+#[test]
+fn decision_notices() {
+    let mut ctx = json!({"chat":1,"locale":"en","overrides":{"cancel_request_approved_refund":"{name} / {amount}","cancel_request_rejected_note":"{note}","import_rejected_note":"{name}","tier_up":"{title} {percent}"},"detail":{"name":"A&B","refund":12000,"status":"approved","note":"<closed>"}});
+    let render =
+        |ctx: &Value, k: &str| Texts(ctx).render(k, &json!({}), "").unwrap()["text"].clone();
+    assert_eq!(render(&ctx, "cancellation_decided"), "A&amp;B / 12,000");
+    ctx["detail"]["status"] = json!("rejected");
+    assert_eq!(render(&ctx, "cancellation_decided"), "&lt;closed&gt;");
+    assert_eq!(render(&ctx, "service_claim_decided"), "A&amp;B");
+    ctx["detail"] = json!({"title":"<gold>","percent":15});
+    assert_eq!(render(&ctx, "tier_up"), "&lt;gold&gt; 15");
 }
