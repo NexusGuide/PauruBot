@@ -178,7 +178,7 @@ pub async fn apply(
 
 pub async fn balance(db: &mut PgConnection, shop: i64, customer: i64) -> Result<i64, Error> {
     Ok(sqlx::query_scalar(
-        "SELECT balance FROM ledger_accounts WHERE shop_id=$1 AND customer_id=$2",
+        "SELECT balance FROM ledger_accounts WHERE shop_id=$1 AND customer_id=$2 AND kind='wallet'",
     )
     .bind(shop)
     .bind(customer)

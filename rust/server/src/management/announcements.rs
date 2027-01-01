@@ -35,7 +35,7 @@ fn uuid(raw: &str) -> Result<String> {
         &hex[20..]
     ))
 }
-async fn date(c: &mut Context<'_>, k: &'static str, raw: Option<&str>) -> Result<Value> {
+pub(super) async fn date(c: &mut Context<'_>, k: &'static str, raw: Option<&str>) -> Result<Value> {
     let Some(raw) = raw else {
         return Ok(Value::Null);
     };

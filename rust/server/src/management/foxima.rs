@@ -413,3 +413,49 @@ pub(super) async fn write(ctx: &mut Context<'_>, r: Request<'_>) -> Result<Value
     }
     Ok(result)
 }
+
+pub(super) async fn resolve(c: &mut Context<'_>, r: Request<'_>) -> Result<Value> {
+    let status = string(r.body, "status", "resolved", 16)?;
+    if !matches!(status, "resolved" | "rejected" | "open") {
+        return Err(invalid("status"));
+    }
+    let reply = string(r.body, "reply", "", 2000)?.trim();
+    sqlx::query_scalar("UPDATE service_disputes SET status=$3,staff_reply=$4,resolved_by_staff_id=$5,resolved_at=now(),updated_at=now() WHERE id=$1 AND shop_id=$2 RETURNING jsonb_build_object('id',id,'status',status)")
+        .bind(r.id).bind(c.shop).bind(status).bind(reply).bind(c.staff).fetch_optional(&mut *c.db).await?.ok_or(Failure::NotFound)
+}
+
+pub(super) async fn prices(c: &mut Context<'_>, b: &Value) -> Result<Value> {
+    let mode = string(b, "mode", "percent", 16)?;
+    if !matches!(mode, "percent" | "fixed") {
+        return Err(invalid("mode"));
+    }
+    let dry = flag(b, "dry_run", true)?;
+    let delta = b["delta"]
+        .as_f64()
+        .filter(|n| n.is_finite())
+        .ok_or_else(|| invalid("delta"))?;
+    let selector = |k: &'static str| {
+        b.get(k)
+            .filter(|v| !v.is_null())
+            .map(|v| v.as_i64().ok_or_else(|| invalid(k)))
+            .transpose()
+    };
+    let step = b
+        .get("round_step")
+        .map_or(Some(1000), Value::as_i64)
+        .filter(|n| (1..=1_000_000).contains(n))
+        .ok_or_else(|| invalid("round_step"))?;
+    // The preview and write share one snapshot and identical half-up rounding.
+    let rows:Vec<Value>=sqlx::query_scalar("WITH selected AS MATERIALIZED (
+        SELECT id,title,price,CASE WHEN $4 THEN price::numeric*(100+$5::text::numeric)/100 ELSE price::numeric+$5::text::numeric END raw
+        FROM plans WHERE shop_id=$1 AND ($2::bigint IS NULL OR panel_id=$2) AND ($3::bigint IS NULL OR category_id=$3)
+        ORDER BY id FOR UPDATE
+    ), priced AS MATERIALIZED (
+        SELECT *,greatest(0,round(raw/$6::bigint)*$6)::bigint AS adjusted FROM selected
+    ), changed AS (
+        UPDATE plans p SET price=v.adjusted,updated_at=now() FROM priced v WHERE NOT $7 AND p.id=v.id AND p.shop_id=$1 AND p.price<>v.adjusted
+    ) SELECT jsonb_build_object('plan_id',id,'title',title,'old_price',price,'new_price',adjusted,'delta',adjusted-price) FROM priced ORDER BY id")
+    .bind(c.shop).bind(selector("panel_id")?).bind(selector("category_id")?).bind(mode=="percent").bind(delta.to_string()).bind(step).bind(dry)
+    .fetch_all(&mut *c.db).await.map_err(|e|if e.as_database_error().and_then(|e|e.code()).as_deref()==Some("22003"){invalid("delta")}else{e.into()})?;
+    Ok(json!({"dry_run":dry,"count":rows.len(),"items":rows}))
+}

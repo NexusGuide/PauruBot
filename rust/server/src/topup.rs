@@ -167,75 +167,20 @@ pub async fn apply(
         {
             return Err(Error::ReplayConflict);
         }
-        sqlx::query(
-            "WITH period AS (SELECT date_trunc('month',now(),'UTC') AS cutoff),
-          statement_amount AS (
-            SELECT r.id,c.cutoff,greatest(0,r.billing_debt-coalesce((SELECT sum(m.remaining)
-              FROM credit_months m WHERE m.profile_id=r.id AND m.cutoff<c.cutoff),0)) AS amount
-            FROM reseller_profiles r CROSS JOIN period c WHERE r.id=$1 AND r.created_at<c.cutoff
-              AND (r.last_billed_at IS NULL OR r.last_billed_at<c.cutoff))
-          INSERT INTO credit_months(profile_id,cutoff,due,amount,remaining,noticed)
-          SELECT id,cutoff,cutoff+make_interval(days=>$2),amount,amount,-1 FROM statement_amount
-          ON CONFLICT(profile_id,cutoff) DO NOTHING",
+        close_month(tx, profile, days as i32).await?;
+        let over = allocate(
+            tx,
+            Collection {
+                shop,
+                profile,
+                charged,
+                after,
+                limit,
+                monthly: true,
+                cid,
+            },
         )
-        .bind(profile)
-        .bind(days as i32)
-        .execute(&mut **tx)
         .await?;
-        let rows = sqlx::query_as::<_, (i64, i64, i32, i32)>(
-            "SELECT id,remaining,noticed,CASE WHEN now()<due THEN 0
-            WHEN now()-due>=interval '14 days' THEN 4 WHEN now()-due>=interval '7 days' THEN 3
-            WHEN now()-due>=interval '3 days' THEN 2 ELSE 1 END
-            FROM credit_months WHERE profile_id=$1 AND remaining>0 ORDER BY cutoff FOR UPDATE",
-        )
-        .bind(profile)
-        .fetch_all(&mut **tx)
-        .await?;
-        let mut left = charged;
-        let mut outstanding = 0;
-        let mut level = 0;
-        for (id, remaining, noticed, step) in rows {
-            let paid = remaining.min(left);
-            left -= paid;
-            let rest = remaining - paid;
-            if rest > after - outstanding {
-                return Err(Error::ReplayConflict);
-            }
-            outstanding += rest;
-            let mut next = noticed;
-            if rest > 0 {
-                level = level.max(step);
-                if step > noticed {
-                    let notice =
-                        json!({"profile_id":profile,"notice":"credit","statement":id,"level":step});
-                    let key = format!("credit:{id}:{step}");
-                    queue::enqueue(
-                        tx,
-                        queue::Job {
-                            shop: Some(shop),
-                            queue: "notify",
-                            kind: "reseller_notice",
-                            payload: &notice,
-                            dedupe: Some(&key),
-                            maximum: 8,
-                            delay_seconds: 0.,
-                        },
-                        cid,
-                    )
-                    .await?;
-                    next = step;
-                }
-            }
-            if paid > 0 || next != noticed {
-                sqlx::query("UPDATE credit_months SET remaining=$2,noticed=$3 WHERE id=$1")
-                    .bind(id)
-                    .bind(rest)
-                    .bind(next)
-                    .execute(&mut **tx)
-                    .await?;
-            }
-        }
-        let over = after > limit || level == 4 || (level > 0 && after > outstanding);
         sqlx::query("INSERT INTO reseller_billing_snapshots(shop_id,profile_id,period_start,period_end,used_bytes,service_hours,active_services,amount,charged,debt_after,created_at)
           SELECT shop_id,id,coalesce(last_billed_at,created_at),now(),0,0,0,0,$2,$3,now() FROM reseller_profiles WHERE id=$1").bind(profile).bind(charged).bind(after).execute(&mut **tx).await?;
         sqlx::query("UPDATE reseller_profiles SET billing_debt=$2 WHERE id=$1")
@@ -334,4 +279,105 @@ pub async fn drain(pool: &PgPool, after: i64) -> Result<Batch, Error> {
         }
     }
     Ok(batch)
+}
+
+pub async fn close_month(
+    tx: &mut sqlx::PgConnection,
+    profile: i64,
+    days: i32,
+) -> Result<(), Error> {
+    sqlx::query(
+        "WITH period AS (SELECT date_trunc('month',now(),'UTC') AS cutoff),
+          statement_amount AS (
+            SELECT r.id,c.cutoff,greatest(0,r.billing_debt-coalesce((SELECT sum(m.remaining)
+              FROM credit_months m WHERE m.profile_id=r.id AND m.cutoff<c.cutoff),0)) AS amount
+            FROM reseller_profiles r CROSS JOIN period c WHERE r.id=$1 AND r.created_at<c.cutoff
+              AND (r.last_billed_at IS NULL OR r.last_billed_at<c.cutoff))
+          INSERT INTO credit_months(profile_id,cutoff,due,amount,remaining,noticed)
+          SELECT id,cutoff,cutoff+make_interval(days=>$2),amount,amount,-1 FROM statement_amount
+          ON CONFLICT(profile_id,cutoff) DO NOTHING",
+    )
+    .bind(profile)
+    .bind(days)
+    .execute(&mut *tx)
+    .await?;
+    Ok(())
+}
+
+pub struct Collection<'a> {
+    pub shop: i64,
+    pub profile: i64,
+    pub charged: i64,
+    pub after: i64,
+    pub limit: i64,
+    pub monthly: bool,
+    pub cid: Option<&'a str>,
+}
+pub async fn allocate(
+    tx: &mut sqlx::PgConnection,
+    collection: Collection<'_>,
+) -> Result<bool, Error> {
+    let Collection {
+        shop,
+        profile,
+        charged,
+        after,
+        limit,
+        monthly,
+        cid,
+    } = collection;
+    let rows = sqlx::query_as::<_, (i64, i64, i32, i32)>(
+        "SELECT id,remaining,noticed,CASE WHEN now()<due THEN 0
+            WHEN now()-due>=interval '14 days' THEN 4 WHEN now()-due>=interval '7 days' THEN 3
+            WHEN now()-due>=interval '3 days' THEN 2 ELSE 1 END
+            FROM credit_months WHERE profile_id=$1 AND remaining>0 ORDER BY cutoff FOR UPDATE",
+    )
+    .bind(profile)
+    .fetch_all(&mut *tx)
+    .await?;
+    let mut left = charged;
+    let mut outstanding = 0;
+    let mut level = 0;
+    for (id, remaining, noticed, step) in rows {
+        let paid = remaining.min(left);
+        left -= paid;
+        let rest = remaining - paid;
+        if rest > after - outstanding {
+            return Err(Error::ReplayConflict);
+        }
+        outstanding += rest;
+        let mut next = noticed;
+        if monthly && rest > 0 {
+            level = level.max(step);
+            if step > noticed {
+                let notice =
+                    json!({"profile_id":profile,"notice":"credit","statement":id,"level":step});
+                let key = format!("credit:{id}:{step}");
+                queue::enqueue(
+                    tx,
+                    queue::Job {
+                        shop: Some(shop),
+                        queue: "notify",
+                        kind: "reseller_notice",
+                        payload: &notice,
+                        dedupe: Some(&key),
+                        maximum: 8,
+                        delay_seconds: 0.,
+                    },
+                    cid,
+                )
+                .await?;
+                next = step;
+            }
+        }
+        if paid > 0 || next != noticed {
+            sqlx::query("UPDATE credit_months SET remaining=$2,noticed=$3 WHERE id=$1")
+                .bind(id)
+                .bind(rest)
+                .bind(next)
+                .execute(&mut *tx)
+                .await?;
+        }
+    }
+    Ok(after > limit.max(0) || level == 4 || (level > 0 && after > outstanding))
 }

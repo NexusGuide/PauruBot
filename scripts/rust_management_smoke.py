@@ -263,6 +263,10 @@ async def seed(db, initial):
         m.ResellerProfile(
             shop_id=1,
             customer_id=3,
+            billing_mode="usage",
+            gb_price=121,
+            billing_debt=75,
+            credit_limit=500,
             permissions=[
                 "reports.read",
                 "tickets.read",
@@ -304,6 +308,17 @@ async def seed(db, initial):
             )
             for payload, hidden in [(b"visible", False), (b"secret", True)]
         ]
+    )
+    db.add(
+        m.Service(
+            shop_id=1,
+            customer_id=3,
+            panel_id=1,
+            panel_username="usagefixture",
+            status="expired",
+            used_bytes=536870912,
+            billed_bytes=900000000,
+        )
     )
     db.add(m.ResellerProfile(shop_id=1, customer_id=4, parent_id=1))
     db.add(m.Staff(shop_id=1, role="reseller", reseller_profile_id=1))
@@ -381,6 +396,13 @@ async def seed(db, initial):
             "INSERT INTO club_entries(shop_id,customer_id,delta,balance,event,reason,created_at) VALUES(1,1,12,12,'order:2','test',now())"
         )
     )
+    candidates = [
+        m.Customer(shop_id=1, telegram_id=telegram, blocked_bot_at=datetime.now(UTC))
+        for telegram in (105, 106)
+    ]
+    db.add_all(candidates)
+    await db.flush()
+    db.add_all([m.ResellerApplication(shop_id=1, customer_id=v.id) for v in candidates])
     await db.execute(text("update orders set completed_at=now() where id=1"))
     await db.commit()
 
@@ -944,7 +966,7 @@ def exercise(c, login, cache):
         "inactive": 1,
         "resellers": 0,
     }.items():
-        extra = 2 if kind in {"all", "resellers", "never_bought"} else 0
+        extra = {"all": 2, "resellers": 2, "buyers": 1, "never_bought": 1, "inactive": 1}.get(kind, 0)
         assert get(f"tools/gift?audience={kind}") == {"count": n + extra}, kind
         assert get(f"broadcasts/audience?kind={kind}") == {"reachable": n}
     assert get("broadcasts/targeted/audience?kind=panel&panel_id=1") == {"reachable": 1}
@@ -1031,6 +1053,52 @@ def exercise(c, login, cache):
     assert result["status"] == "refunded" and result["amount"] == 150
     call("POST", refund, dict(confirm_token=token, confirm_text="150"), 409)
     call("POST", challenge, status=409)
+    manual = "resellers/1/billing/bill-now"
+    settle = "resellers/1/billing/settle"
+    suspend = "resellers/1/suspend"
+    call("POST", "my/billing/settle", status=404)
+    call("POST", "resellers/2/billing/bill-now", status=422)
+    call("POST", "resellers/999/billing/settle", status=404)
+    assert call("POST", suspend, dict(suspended=True)) == {"ok": True, "services": 0}
+    assert call("POST", suspend, dict(suspended=True))["services"] == 0
+    login(3)
+    call("POST", manual, status=403)
+    call("POST", settle, status=403)
+    call("POST", suspend, dict(suspended=False), 403)
+    cleared = call("POST", "my/billing/settle?profile_id=2")
+    assert cleared["charged"] == 75 and cleared["debt"] == 0 and not cleared["resumed"]
+    assert cleared["suspended_at"] is not None
+    login(1)
+    assert call("POST", settle)["charged"] == 0
+    assert call("POST", suspend, dict(suspended=False))["ok"]
+    billed = call("POST", manual)
+    assert billed["billed"] and billed["amount"] == billed["charged"] == 61 and billed["debt"] == 0
+    assert billed["items"][0]["used_bytes"] == 536870912
+    repeated = call("POST", manual)
+    assert not repeated["billed"] and repeated["charged"] == 0
+    profile = dict(customer_id=4, parent_id=1, discount_override=0)
+    call("PUT", "resellers", dict(profile, permissions=["staff.manage"]), 422)
+    call("PUT", "resellers", dict(profile, parent_id=2), 422)
+    call("PUT", "resellers", dict(profile, billing_mode="hourly"), 422)
+    call("PUT", "resellers", dict(profile, discount_override=10), 422)
+    call("PUT", "resellers", dict(profile, customer_id=2), 404)
+    assert put("resellers", **profile, billing_mode="hourly", hourly_price=1)["last_billed_at"]
+    assert put("resellers", **profile)["id"] == 2
+    decision = "reseller-applications/2"
+    call("POST", decision, dict(approve=True), 422)
+    assert call("POST", decision, dict(approve=True, group_id=group))["ok"]
+    call("POST", decision, dict(approve=False), 409)
+    assert call("POST", "reseller-applications/1", dict(approve=False))["ok"]
+    login(3)
+    sub = "sub-resellers"
+    call("POST", sub, dict(telegram_id=999999, discount_percent=0), 404)
+    call("POST", sub, dict(telegram_id=103, discount_percent=0), 422)
+    call("POST", sub, dict(telegram_id=105, discount_percent=10), 422)
+    call("PUT", sub + "/1", dict(discount_percent=0), 404)
+    child = call("POST", sub, dict(telegram_id=105, discount_percent=0))
+    call("POST", sub, dict(telegram_id=105, discount_percent=0), 422)
+    assert not put(sub + "/" + str(child["id"]), discount_percent=0, is_active=False)["is_active"]
+    login(1)
     reports = {key: get("reports/" + key) for key in ("sales", "top-customers", "funnel")}
     assert reports["sales"]["totals"] == dict(orders=3, amount=9600)
     assert reports["top-customers"]["items"][0]["spent"] == 9000
@@ -1323,7 +1391,7 @@ def exercise(c, login, cache):
     current = c.get("/api/admin/settlements").json()["items"][0]
     assert current["id"] == payment and current["amount"] == 123 and current["staff_id"] == 1
     reports["customers"] = {cid: get(f"customers/{cid}") for cid in (1, 3, 4)}
-    assert reports["customers"][3]["balance"] == 11900
+    assert reports["customers"][3]["balance"] == 11900 - 75 - 61
     call("GET", "customers/2", status=404)
     reports["bots"] = get("customer-bots")
     reports["logs"] = get("customer-bots/3/logs")
@@ -1344,7 +1412,7 @@ def exercise(c, login, cache):
     call("GET", "resellers/1/hub", status=403)
     reports["own_hub"] = get("my/hub")
     reports["subs"] = get("sub-resellers")
-    assert len(reports["subs"]["items"]) == 1
+    assert len(reports["subs"]["items"]) == 2
     login(1)
     reports["billing"] = get("resellers/1/billing")
     assert len(reports["billing"]["items"]) == 100
@@ -1371,6 +1439,54 @@ def exercise(c, login, cache):
         reports[endpoint] = export.content
         passed.add(("GET", endpoint.replace("/3/", "/{}/")))
     login(1)
+    from paurubot.foxima.pricing import preview_bulk_price
+
+    logs = "foxima/logs"
+    read = logs + "/read?filename="
+    bulk = "foxima/bulk-price"
+    dispute = "foxima/disputes/1/resolve"
+    login(3)
+    call("GET", logs, status=403)
+    call("POST", bulk, dict(delta=1), 403)
+    call("POST", dispute, {}, 403)
+    login(1)
+    assert [f["name"] for f in get(logs)["files"]] == ["app.log"]
+    for bad in ["../app.log", "linked.log", "absent.log", "invalid.env"]:
+        call("GET", read + bad.replace("/", "%2F"), status=404)
+    call("GET", read + "app.log&tail=0", status=422)
+    assert get(read + "app.log&errors_only=true&tail=1")["lines"] == ["critical [REDACTED_CARD]"]
+    assert get(read + "app.log&q=fixtureSecret")["lines"] == []
+    masked = get(read + "app.log")["lines"]
+    assert masked == [
+        "first",
+        "ERROR api_key=[REDACTED]",
+        "critical [REDACTED_CARD]",
+        '{"token":"[REDACTED]"}',
+        "Authorization: Bearer [REDACTED]",
+    ], masked
+    exported = c.get("/api/admin/" + logs + "/download?filename=app.log")
+    assert exported.status_code == 200 and exported.text == "\n".join(masked)
+    assert "masked-app.log" in exported.headers["content-disposition"]
+    passed.add(("GET", logs + "/download"))
+    call("POST", dispute, dict(status="bad"), 422)
+    call("POST", "foxima/disputes/99999/resolve", {}, 404)
+    assert call("POST", dispute, dict(reply="  پاسخ  ")) == dict(id=1, status="resolved")
+    assert get("foxima/disputes?status=resolved")["items"][0]["staff_reply"] == "پاسخ"
+    assert call("POST", dispute, dict(status="open"))["status"] == "open"
+    call("POST", bulk, dict(delta=1, round_step=0), 422)
+    assert call("POST", bulk, dict(delta=10, panel_id=2))["count"] == 0
+    assert call("POST", bulk, dict(delta=10, category_id=999999))["count"] == 0
+    for mode, delta in [("percent", 12.5), ("fixed", 500), ("percent", -150)]:
+        preview = call("POST", bulk, dict(mode=mode, delta=delta, panel_id=1))
+        assert preview["dry_run"] and preview["count"] > 0
+        for item in preview["items"]:
+            assert item["new_price"] == preview_bulk_price(item["old_price"], mode=mode, delta=delta)
+    change = dict(mode="fixed", round_step=1, dry_run=False, panel_id=1)
+    applied = call("POST", bulk, dict(change, delta=3))
+    restored = call("POST", bulk, dict(change, delta=-3))
+    assert not applied["dry_run"] and applied["count"] == restored["count"] > 0
+    for a, b in zip(applied["items"], restored["items"], strict=True):
+        assert a["old_price"] + 3 == b["old_price"] and a["old_price"] == b["new_price"]
     assert expected <= passed, expected - passed
     print(f"{len(expected)} native admin operations exercised successfully")
     return (
@@ -1417,10 +1533,18 @@ def probe(env, cache, key, token, initial, replacement):
     with (root / files[0]).open("wb") as target:
         encrypt_stream(raw, target, "fixture-only", n_log2=10)
     (root / files[1]).write_bytes((root / files[0]).read_bytes()[:-1])
+    (root / "app.log").write_text(
+        "first\nERROR api_key=fixtureSecret\ncritical 1234-5678-9012-3456\n"
+        + '{"token":"privateFixture"}'
+        + "\nAuthorization: Bearer abc.xyz\n",
+        encoding="utf-8",
+    )
+    (root / "linked.log").symlink_to(root / files[0])
     (root / files[3]).symlink_to(root / files[0])
     env = dict(
         env,
         BACKUP_DIR=str(root),
+        PAURUBOT_LOG_DIR=str(root),
         BACKUP_PASSPHRASE="fixture-only",
         PAURUBOT_PREVIOUS_BACKUP=str(root / files[0]),
         PAURUBOT_PRE_DEV_BACKUP=files[1],
@@ -2146,7 +2270,7 @@ async def main():
             assert (
                 await conn.scalar(text("select count(*) from jobs where dedupe_key='broadcast:1:run:1'")) == 1
             )
-            # The reseller disconnects their own bot. Everything else belongs to the owner.
+            # Only these scoped actions belong to the reseller.
             delegated = (
                 await conn.execute(
                     text(
@@ -2154,7 +2278,28 @@ async def main():
                     )
                 )
             ).all()
-            assert delegated == [(1, 3, "reseller_bot.stopped")], delegated
+            assert (
+                await conn.scalar(
+                    text(
+                        "SELECT count(*) FROM jobs WHERE kind='reseller_decision' AND payload->>'web_username'='r106'"
+                    )
+                )
+                == 1
+            )
+            assert (
+                await conn.scalar(
+                    text(
+                        "SELECT count(*) FROM staff WHERE role='reseller' AND telegram_id=106 AND username='r106' AND password_hash IS NULL"
+                    )
+                )
+                == 1
+            )
+            assert delegated == [
+                (1, 3, "reseller.debt_settled"),
+                (1, 3, "reseller_bot.stopped"),
+                (1, 3, "subreseller.create"),
+                (1, 3, "subreseller.update"),
+            ], delegated
             assert await conn.scalar(text("select count(*) from audit_log where shop_id=1")) >= 30
             from base64 import b64decode
             from io import BytesIO

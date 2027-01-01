@@ -15,10 +15,13 @@ mod foxima;
 mod growth;
 mod infrastructure;
 pub(crate) mod lotteries;
+mod masked_logs;
 mod messages;
+mod metering;
 mod partners;
 mod personnel;
 mod plans;
+mod profiles;
 mod records;
 mod refunds;
 mod reports;
@@ -96,6 +99,14 @@ enum Op {
     MyCsv,
     Billing,
     BillingCsv,
+    BillNow,
+    SettleDebt,
+    OwnSettle,
+    SuspendReseller,
+    SaveProfile,
+    DecideReseller,
+    AddSub,
+    EditSub,
     OwnBilling,
     OwnBillingCsv,
     ResellerDirectory,
@@ -177,6 +188,11 @@ enum Op {
     Telemetry,
     Deposits,
     Disputes,
+    ResolveDispute,
+    BulkPrice,
+    LogFiles,
+    LogRead,
+    LogDownload,
     Tronado,
     TrustQueue,
     AddFile,
@@ -262,6 +278,58 @@ pub struct Request<'a> {
 }
 pub fn routes() -> Router<App> {
     let router = Router::new()
+        .route(
+            "/api/admin/resellers",
+            put(handle).layer(Extension(SaveProfile)),
+        )
+        .route(
+            "/api/admin/reseller-applications/{application_id}",
+            post(handle).layer(Extension(DecideReseller)),
+        )
+        .route(
+            "/api/admin/sub-resellers",
+            post(handle).layer(Extension(AddSub)),
+        )
+        .route(
+            "/api/admin/sub-resellers/{profile_id}",
+            put(handle).layer(Extension(EditSub)),
+        )
+        .route(
+            "/api/admin/resellers/{profile_id}/billing/bill-now",
+            post(handle).layer(Extension(BillNow)),
+        )
+        .route(
+            "/api/admin/resellers/{profile_id}/billing/settle",
+            post(handle).layer(Extension(SettleDebt)),
+        )
+        .route(
+            "/api/admin/my/billing/settle",
+            post(handle).layer(Extension(OwnSettle)),
+        )
+        .route(
+            "/api/admin/resellers/{profile_id}/suspend",
+            post(handle).layer(Extension(SuspendReseller)),
+        )
+        .route(
+            "/api/admin/foxima/bulk-price",
+            post(handle).layer(Extension(BulkPrice)),
+        )
+        .route(
+            "/api/admin/foxima/disputes/{dispute_id}/resolve",
+            post(handle).layer(Extension(ResolveDispute)),
+        )
+        .route(
+            "/api/admin/foxima/logs",
+            get(handle).layer(Extension(LogFiles)),
+        )
+        .route(
+            "/api/admin/foxima/logs/read",
+            get(handle).layer(Extension(LogRead)),
+        )
+        .route(
+            "/api/admin/foxima/logs/download",
+            get(handle).layer(Extension(LogDownload)),
+        )
         .route(
             "/api/admin/orders/{order_id}/refund",
             post(handle).layer(Extension(RefundOrder)),
@@ -1235,6 +1303,13 @@ async fn handle(
             | ResetTexts
             | SaveTemp
             | PreviewTable
+            | BulkPrice
+            | SuspendReseller
+            | SaveProfile
+            | DecideReseller
+            | AddSub
+            | EditSub
+            | ResolveDispute
             | Publish
             | AddFile
             | AddMap
@@ -1383,6 +1458,9 @@ impl Request<'_> {
                 | Funnel
                 | MyLogs
                 | MyCsv
+                | OwnSettle
+                | AddSub
+                | EditSub
                 | OwnBilling
                 | OwnBillingCsv
                 | OwnHub
@@ -1394,7 +1472,7 @@ impl Request<'_> {
         Ok(self)
     }
     pub fn is_download(self) -> bool {
-        self.op == BackupDownload || self.csv()
+        matches!(self.op, BackupDownload | LogDownload) || self.csv()
     }
     fn csv(self) -> bool {
         matches!(
@@ -1408,6 +1486,9 @@ impl Request<'_> {
         })
     }
     pub fn download(self, body: Value) -> Response {
+        if self.op == LogDownload {
+            return masked_logs::download(body);
+        }
         if self.op == BackupDownload {
             return backups::download(self, body);
         }
@@ -1498,6 +1579,9 @@ impl Request<'_> {
                 | Telemetry
                 | Deposits
                 | Disputes
+                | LogFiles
+                | LogRead
+                | LogDownload
                 | Tronado
                 | TrustQueue
                 | Discounts
@@ -1543,11 +1627,11 @@ impl Request<'_> {
             RemoveCustomer | BulkCustomers | BanCustomer => "customers.ban",
             AdjustWallet => "wallet.adjust",
             Delivered | RetryOrder => "services.write",
-            CustomerBots | BotLogs | BotCsv | Billing | BillingCsv | Hub | ResellerDirectory => {
-                "resellers.manage"
-            }
-            OwnBilling | OwnBillingCsv | OwnHub => "dashboard.view",
-            SubResellers => "resellers.sub",
+            BillNow | SettleDebt | SuspendReseller | CustomerBots | BotLogs | BotCsv | Billing
+            | BillingCsv | Hub | ResellerDirectory => "resellers.manage",
+            SaveProfile | DecideReseller => "resellers.manage",
+            OwnSettle | OwnBilling | OwnBillingCsv | OwnHub => "dashboard.view",
+            AddSub | EditSub | SubResellers => "resellers.sub",
             MyLogs | MyCsv => "resellers.bot",
             CustomerDetail => "customers.read",
             Inventory => "catalog.read",
@@ -1568,6 +1652,9 @@ impl Request<'_> {
             Save(_) | Remove(_) => "settings.write",
             Channels | Domains | Settings | FxSettings | Files | Shelves | Overrides | Media
             | Cards | Telemetry | Deposits | Tronado | TrustQueue => "settings.read",
+            LogFiles | LogRead | LogDownload => "audit.read",
+            BulkPrice => "catalog.write",
+            ResolveDispute => "services.write",
             Disputes | SetOverride | DeleteOverride => "services.write",
             AddShelf | AddItems | AddMap => "catalog.write",
             AddFile | DeleteFile | AddCard | DeleteCard | SetMedia | DeleteMedia
@@ -1654,6 +1741,12 @@ impl Request<'_> {
                 backups::handle(&mut ctx, self).await
             }
             RefundOrder | ConfirmRefund => refunds::process(db, shop, staff, self).await,
+            SaveProfile | DecideReseller | AddSub | EditSub => {
+                profiles::execute(&mut ctx, self).await
+            }
+            BillNow | SettleDebt | OwnSettle | SuspendReseller => {
+                metering::execute(db, shop, staff, self).await
+            }
             RecordSettlement => settlement::record(db, shop, staff, self).await,
             ExportSettings => foxima::export(&mut ctx, self).await,
             Settings | FxSettings => foxima::settings(&mut ctx, self.op, off).await,
@@ -1674,6 +1767,9 @@ impl Request<'_> {
             Brand | SaveBrand => brand::execute(&mut ctx, self).await,
             UpdateCron | RunCron => system::change(&mut ctx, self).await,
             MigrationLast | Crons => system::read(&mut ctx, self.op).await,
+            LogFiles | LogRead | LogDownload => masked_logs::read(self).await,
+            BulkPrice => foxima::prices(&mut ctx, self.body).await,
+            ResolveDispute => foxima::resolve(&mut ctx, self).await,
             Files | Shelves | Overrides | Media | Cards | Telemetry | Deposits | Disputes
             | Tronado | TrustQueue => foxima::read(&mut ctx, self).await,
             AddFile | AddShelf | AddItems | AddMap | SetOverride | AddCard | IgnoreDeposit
