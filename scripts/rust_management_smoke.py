@@ -369,6 +369,18 @@ async def seed(db, initial):
             last_error="timeout",
         )
     )
+    db.add_all(
+        [
+            m.ShopSetting(shop_id=1, key="typed_confirm_enabled", value=True),
+            m.ShopSetting(shop_id=1, key="typed_confirm_refund_min", value=150),
+        ]
+    )
+    await db.execute(text("UPDATE customers SET club_points=12 WHERE id=1"))
+    await db.execute(
+        text(
+            "INSERT INTO club_entries(shop_id,customer_id,delta,balance,event,reason,created_at) VALUES(1,1,12,12,'order:2','test',now())"
+        )
+    )
     await db.execute(text("update orders set completed_at=now() where id=1"))
     await db.commit()
 
@@ -1003,6 +1015,22 @@ def exercise(c, login, cache):
     done = call("POST", "orders/999/mark-delivered", dict(note="ok"))["order"]
     assert done["completed_at"] and done["status"] == "completed"
     call("POST", "orders/999/mark-delivered", dict(note="ok"), 409)
+    refund = "orders/2/refund"
+    challenge = "orders/2/confirm-refund"
+    login(3)
+    call("POST", challenge, status=403)
+    login(1)
+    call("POST", "orders/3/confirm-refund", status=404)
+    call("POST", refund, status=428)
+    first = call("POST", challenge)
+    assert first["phrase"] == "150" and first["required"] and first["expires_in"] == 300
+    call("POST", refund, dict(confirm_token=first["token"], confirm_text="151"), 428)
+    call("POST", refund, dict(confirm_token=first["token"], confirm_text="150"), 428)
+    token = call("POST", challenge)["token"]
+    result = call("POST", refund, dict(confirm_token=token, confirm_text="۱۵۰"))["order"]
+    assert result["status"] == "refunded" and result["amount"] == 150
+    call("POST", refund, dict(confirm_token=token, confirm_text="150"), 409)
+    call("POST", challenge, status=409)
     reports = {key: get("reports/" + key) for key in ("sales", "top-customers", "funnel")}
     assert reports["sales"]["totals"] == dict(orders=3, amount=9600)
     assert reports["top-customers"]["items"][0]["spent"] == 9000
@@ -1991,7 +2019,7 @@ async def main():
                 await conn.scalar(
                     text("select balance from ledger_accounts where shop_id=1 and code='wallet:1'")
                 )
-                == 407
+                == 407 + 150
             )
             assert await conn.scalar(text("select count(*) from ledger_journals where kind='reward'")) == 1
             assert await conn.scalar(text("select count(*) from jobs where kind='lottery_result'")) == 2
@@ -2012,7 +2040,21 @@ async def main():
                 )
             ).all()
             assert lines == [("bank", -123), ("gateway:card", 123)]
-            assert await conn.scalar(text("select count(*) from jobs where kind='wallet_adjusted'")) == 1
+            assert await conn.scalar(text("select count(*) from jobs where kind='wallet_adjusted'")) == 2
+            assert (
+                await conn.scalar(
+                    text(
+                        "select count(*) from ledger_journals where kind='refund' and idempotency_key='order:2:refund'"
+                    )
+                )
+                == 1
+            )
+            assert (
+                await conn.scalar(
+                    text("select delta from club_entries where customer_id=1 and event='refund:2'")
+                )
+                == -12
+            )
             assert await conn.scalar(text("select count(*) from jobs where dedupe_key like 'ban:1:%'")) == 1
             assert (
                 await conn.scalar(text("select count(*) from ledger_journals where kind='adjustment'")) == 2

@@ -20,6 +20,7 @@ mod partners;
 mod personnel;
 mod plans;
 mod records;
+mod refunds;
 mod reports;
 pub(crate) mod settlement;
 pub(crate) mod stock;
@@ -149,6 +150,8 @@ enum Op {
     FxSettings,
     ExportSettings,
     RecordSettlement,
+    RefundOrder,
+    ConfirmRefund,
     BackupList,
     BackupDownload,
     BackupStart,
@@ -259,6 +262,14 @@ pub struct Request<'a> {
 }
 pub fn routes() -> Router<App> {
     let router = Router::new()
+        .route(
+            "/api/admin/orders/{order_id}/refund",
+            post(handle).layer(Extension(RefundOrder)),
+        )
+        .route(
+            "/api/admin/orders/{order_id}/confirm-refund",
+            post(handle).layer(Extension(ConfirmRefund)),
+        )
         .route(
             "/api/admin/backups/{name}/verify",
             post(handle).layer(Extension(BackupVerify)),
@@ -1202,7 +1213,9 @@ async fn handle(
                 ));
             }
         };
-    } else if op == ResetTrial && (bytes.is_empty() || bytes.as_ref() == b"null") {
+    } else if matches!(op, ResetTrial | RefundOrder)
+        && (bytes.is_empty() || bytes.as_ref() == b"null")
+    {
         body = json!({});
     } else if matches!(
         op,
@@ -1260,6 +1273,7 @@ async fn handle(
             | CloneStarter
             | CreateStaff
             | RecordSettlement
+            | RefundOrder
             | SaveBackupTelegram
             | BackupSchedule
             | EditStaff
@@ -1509,7 +1523,7 @@ impl Request<'_> {
         let key = match self.op {
             ClearCache | ExportSettings => "settings.write",
             CreateStaff | EditStaff => "staff.manage",
-            RecordSettlement => "payments.refund",
+            RefundOrder | ConfirmRefund | RecordSettlement => "payments.refund",
             BackupVerify | BackupStart | BackupDownload | BackupDelete | BackupList
             | BackupTelegram | BackupSchedule | SaveBackupTelegram => "backups.manage",
             AddDomain | LinkDomain | RemoveDomain => "panels.secrets",
@@ -1639,6 +1653,7 @@ impl Request<'_> {
             | BackupTelegram | BackupSchedule | SaveBackupTelegram => {
                 backups::handle(&mut ctx, self).await
             }
+            RefundOrder | ConfirmRefund => refunds::process(db, shop, staff, self).await,
             RecordSettlement => settlement::record(db, shop, staff, self).await,
             ExportSettings => foxima::export(&mut ctx, self).await,
             Settings | FxSettings => foxima::settings(&mut ctx, self.op, off).await,
