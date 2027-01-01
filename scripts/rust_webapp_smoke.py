@@ -22,6 +22,33 @@ from paurubot.security import secretbox
 from paurubot.security.tokens import sign_init_data
 
 
+def atlas_fixture(events):
+    import threading
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+    class Atlas(BaseHTTPRequestHandler):
+        def log_message(self, *args):
+            pass
+
+        def do_POST(self):
+            assert self.headers["Authorization"] == "Bearer test-only-atlas"
+            events.append((self.path, json.loads(self.rfile.read(int(self.headers["Content-Length"])))))
+            out = (
+                {"data": {"external_id": "local-501"}}
+                if self.path.endswith("/orders")
+                else {"Data": {"accepted": True}}
+            )
+            body = json.dumps(out).encode()
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Atlas)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    return server
+
+
 async def main():
     url = os.environ["DATABASE_URL"]
     db = urlsplit(url)
@@ -51,6 +78,8 @@ async def main():
     async with engine.connect() as conn:
         await conn.execute(text(f"CREATE SCHEMA {schema}"))
         await conn.commit()
+        events = []
+        atlas = atlas_fixture(events)
         proc = None
         try:
             await conn.execute(text(f"SET search_path TO {schema}"))
@@ -76,6 +105,7 @@ async def main():
                 DATABASE_URL=url + "?options=-csearch_path%3D" + schema,
                 ENVIRONMENT="test",
                 PAURU_RUST_WEBAPP="1",
+                PAURU_TEST_ATLAS_PORT=str(atlas.server_port),
                 PAURU_RUST_PORT="0",
                 BOT_TOKEN=token,
                 OWNER_TELEGRAM_IDS="",
@@ -1942,6 +1972,51 @@ async def main():
                 plan_reward = (await c.post(claim_path)).json()
                 assert not plan_reward["cash"] and plan_reward["config"]["available"] == 1, plan_reward
                 assert plan_reward["config"]["reward"]["plan_title"] == "Test"
+                atlas_path = "foxima/atlaspay-custom/"
+                pid = await insert_fixture(
+                    m.Payment,
+                    shop_id=1,
+                    customer_id=cid,
+                    provider="atlaspay",
+                    status="pending",
+                    purpose="topup",
+                    amount=5342,
+                    idempotency_key=uuid4().hex,
+                )
+                await conn.commit()
+                assert (await c.post(atlas_path + "init", json={"payment_id": pid})).status_code == 403
+                encrypted = (
+                    secretbox._fernet(env["MASTER_KEY"].encode(), "payment")
+                    .encrypt(b"test-only-atlas")
+                    .decode()
+                )
+                await configure_shop(atlaspay_payment_mode="custom", atlaspay_api_key={"enc": encrypted})
+                assert (await c.post(atlas_path + "init", json={"payment_id": 999999999})).status_code == 404
+                for _ in range(2):
+                    order = await c.post(atlas_path + "init", json={"payment_id": pid})
+                    assert order.is_success, order.text
+                    assert order.json()["order"]["external_id"] == "local-501"
+                assert len(events) == 1 and events[0][1]["amount"] == 53420, events
+                assert (
+                    await c.post(atlas_path + "receipt", json={"external_id": "other-501"})
+                ).status_code == 404
+                assert (
+                    await c.post(atlas_path + "receipt", json={"external_id": "../path"})
+                ).status_code == 422
+                receipt = await c.post(
+                    atlas_path + "receipt", json={"external_id": "local-501", "tracking_code": "123"}
+                )
+                assert receipt.is_success and receipt.json()["accepted"], receipt.text
+                assert events[-1] == (
+                    "/v1/custom/orders/local-501/receipt",
+                    {"tracking_code": "123", "receipt_url": ""},
+                ), events
+                await conn.execute(
+                    text(
+                        "DELETE FROM shop_settings WHERE shop_id=1 AND key IN ('atlaspay_api_key','atlaspay_payment_mode')"
+                    )
+                )
+                await conn.commit()
                 claim_path = "foxima/crypto/submit-hash"
                 payment_id = await conn.scalar(
                     text(
@@ -2034,6 +2109,8 @@ async def main():
                 assert (await c.get("gate")).status_code == 403
             print("Mini App customer, merchant, inventory, reporting, usage and isolation checks passed")
         finally:
+            atlas.shutdown()
+            atlas.server_close()
             if proc and proc.returncode is None:
                 proc.terminate()
                 await proc.wait()
