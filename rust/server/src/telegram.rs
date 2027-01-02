@@ -1,5 +1,6 @@
 //! Development Telegram ingress. Acknowledge only updates durably accepted by a native handler.
 mod home;
+mod review;
 use super::*;
 use crate::mini::channel::telegram;
 use axum::{
@@ -50,21 +51,26 @@ fn supported(v: &Value) -> bool {
     if let Some(text) = v["message"]["text"].as_str() {
         return matches!(text.trim(), "/start" | "/language" | "/help");
     }
-    matches!(
-        v["callback_query"]["data"].as_str(),
-        Some(
-            "n:dismiss_notice:0"
-                | "n:help_home:0"
-                | "mn:guide"
-                | "mn:language"
-                | "l:fa"
-                | "l:en"
-                | "n:home:0"
-        )
-    ) || v["callback_query"]["data"]
+    v["callback_query"]["data"]
         .as_str()
-        .and_then(|s| s.strip_prefix("n:help:"))
-        .is_some_and(|s| s.parse::<usize>().is_ok())
+        .and_then(review::parse)
+        .is_some()
+        || matches!(
+            v["callback_query"]["data"].as_str(),
+            Some(
+                "n:dismiss_notice:0"
+                    | "n:help_home:0"
+                    | "mn:guide"
+                    | "mn:language"
+                    | "l:fa"
+                    | "l:en"
+                    | "n:home:0"
+            )
+        )
+        || v["callback_query"]["data"]
+            .as_str()
+            .and_then(|s| s.strip_prefix("n:help:"))
+            .is_some_and(|s| s.parse::<usize>().is_ok())
 }
 async fn receive(app: &App, child: Option<i64>, headers: HeaderMap, body: Bytes) -> Response {
     let err = |status, reason: &str| (status, Json(json!({"error":reason}))).into_response();
@@ -215,6 +221,11 @@ async fn handle(app: &App, client: &reqwest::Client, job: &queue::Claim) -> Resu
             .execute(&mut *tx)
             .await?;
     }
+    let review = if let Some(decision) = callback.and_then(|_| review::parse(action)) {
+        Some(review::decide(&mut tx, shop, chat, owners.contains(&chat), decision).await?)
+    } else {
+        None
+    };
     let labels=sqlx::query_scalar::<_,Value>("SELECT coalesce((SELECT jsonb_object_agg(key,value) FROM bot_texts WHERE shop_id=$1 AND locale=$2),'{}')||coalesce((SELECT jsonb_object_agg(text_key,temporary_value) FROM temporary_bot_texts WHERE shop_id=$1 AND lang=$2 AND expires_at>now()),'{}')").bind(shop).bind(&account.locale).fetch_one(&mut *tx).await?;
     tx.commit().await?;
     let t = |k: &str| {
@@ -237,6 +248,10 @@ async fn handle(app: &App, client: &reqwest::Client, job: &queue::Claim) -> Resu
         })
         .unwrap_or_else(|| raw.to_string())
     };
+    if let Some(decision) = review {
+        decision.answer(client, &who, event, &t).await;
+        return Ok(());
+    }
     let home = home::Home {
         app,
         client,

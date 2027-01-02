@@ -1976,6 +1976,7 @@ def mock_telegram(received=None):
                 "/deleteMessage": True,
                 "/setMessageReaction": True,
                 "/editMessageText": True,
+                "/editMessageReplyMarkup": True,
                 "/answerCallbackQuery": True,
             }[self.path]
             body = json.dumps(dict(ok="offline" not in data.get("text", ""), result=result)).encode()
@@ -2293,7 +2294,24 @@ async def telegram_tick(conn, env):
             assert (
                 await c.post(path, json={"update_id": 105, "callback_query": callback}, headers=headers)
             ).json() == {"ok": True}
-        for _ in range(7):
+            pending = await conn.scalar(
+                text("select id from verified_cards where photo_file_id='test-card' and shop_id=1")
+            )
+            assert pending
+            reviewer = await conn.scalar(
+                text("select telegram_id from staff where shop_id=1 and id=1 and role='owner' and is_active")
+            )
+            assert reviewer and reviewer != 101
+            for i, (actor, action) in enumerate(((101, "no"), (reviewer, "ok"), (reviewer, "no")), 106):
+                callback["id"] = str(i)
+                callback["from"] = dict(user, id=actor)
+                callback["message"]["chat"] = dict(chat, id=actor)
+                callback["data"] = f"a:cardv:{action}:{pending}:0"
+                response = await c.post(
+                    path, json={"update_id": i, "callback_query": callback}, headers=headers
+                )
+                assert response.json() == {"ok": True}, response.text
+        for _ in range(10):
             task = await asyncio.create_subprocess_exec(
                 sys.argv[1], "telegram-once", env=env, stderr=asyncio.subprocess.PIPE
             )
@@ -2302,7 +2320,7 @@ async def telegram_tick(conn, env):
         rows = (
             await conn.execute(text("select status,payload from jobs where queue='telegram' order by id"))
         ).all()
-        assert len(rows) == 7 and all(
+        assert len(rows) == 10 and all(
             status == "done" and "Sample" not in str(payload) for status, payload in rows
         ), [r.status for r in rows]
         assert received[0]["reply_markup"]["inline_keyboard"][0][0]["callback_data"] == "n:help:0", received
@@ -2315,7 +2333,29 @@ async def telegram_tick(conn, env):
             await conn.scalar(text("select locale from customers where shop_id=1 and telegram_id=101"))
             == "en"
         )
-        assert received[-1]["reply_markup"]["keyboard"] and "Sample" in received[-1]["text"], received[-1]
+        assert any(v.get("reply_markup", {}).get("keyboard") and "Sample" in v["text"] for v in received), (
+            received
+        )
+        assert (
+            await conn.scalar(text("select status from verified_cards where id=:id"), {"id": pending})
+            == "approved"
+        )
+        assert (
+            await conn.scalar(
+                text("select count(*) from jobs where dedupe_key=:key"), {"key": f"card:{pending}:result"}
+            )
+            == 1
+        )
+        assert (
+            await conn.scalar(
+                text("select count(*) from audit_log where action='card.approve' and shop_id=1")
+            )
+            == 1
+        )
+        answers = {v["callback_query_id"]: v for v in received if "callback_query_id" in v}
+        assert (
+            answers["106"]["show_alert"] and not answers["107"]["show_alert"] and answers["108"]["show_alert"]
+        )
     finally:
         proc.terminate()
         await proc.wait()
