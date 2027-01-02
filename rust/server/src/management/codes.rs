@@ -319,7 +319,7 @@ async fn bulk(
     let mut seen = std::collections::HashSet::new();
     let mut random = vec![0u8; count * 8];
     getrandom::getrandom(&mut random).map_err(|_| Failure::Unavailable)?;
-    for bytes in random.chunks_exact(8) {
+    for bytes in random.as_chunks::<8>().0 {
         let mut code = prefix.clone();
         code.extend(bytes.iter().map(|b| ALPHABET[usize::from(b & 31)] as char));
         if !seen.insert(code.clone()) {

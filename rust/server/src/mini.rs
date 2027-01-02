@@ -15,7 +15,9 @@ mod logo;
 mod lottery;
 pub(crate) mod media;
 mod merchant;
+mod merchant_plans;
 mod orders;
+mod overview;
 mod payments;
 mod payout;
 mod preferences;
@@ -68,6 +70,10 @@ enum Op {
     RequestPayout,
     SaveFeatures,
     SavePayment,
+    Overview,
+    OwnPlans,
+    CreatePlan,
+    EditPlan,
     RemovePlan,
     OwnChannels,
     PartnerList,
@@ -251,8 +257,20 @@ pub fn routes() -> Router<App> {
                 .merge(put(handle).layer(Extension(Op::SavePayment))),
         )
         .route(
+            "/api/webapp/own",
+            get(handle).layer(Extension(Op::Overview)),
+        )
+        .route(
+            "/api/webapp/own/plans",
+            get(handle)
+                .layer(Extension(Op::OwnPlans))
+                .merge(post(handle).layer(Extension(Op::CreatePlan))),
+        )
+        .route(
             "/api/webapp/own/plans/{plan_id}",
-            delete(handle).layer(Extension(Op::RemovePlan)),
+            delete(handle)
+                .layer(Extension(Op::RemovePlan))
+                .merge(put(handle).layer(Extension(Op::EditPlan))),
         )
         .route(
             "/api/webapp/services",
@@ -670,6 +688,10 @@ async fn run(
             | Op::RequestPayout
             | Op::SaveFeatures
             | Op::SavePayment
+            | Op::Overview
+            | Op::OwnPlans
+            | Op::CreatePlan
+            | Op::EditPlan
             | Op::RemovePlan
             | Op::OwnChannels
             | Op::PartnerList
@@ -762,6 +784,10 @@ async fn run(
             | Op::RequestPayout
             | Op::SaveFeatures
             | Op::SavePayment
+            | Op::Overview
+            | Op::OwnPlans
+            | Op::CreatePlan
+            | Op::EditPlan
             | Op::RemovePlan
             | Op::OwnChannels
             | Op::PartnerList
@@ -1065,7 +1091,11 @@ async fn run(
             }
             _ => return Err(BAD),
         };
-        if matches!(op, Op::SaveFeatures | Op::RequestPayout) && data.get("detail").is_some() {
+        if matches!(
+            op,
+            Op::SaveFeatures | Op::RequestPayout | Op::CreatePlan | Op::EditPlan
+        ) && data.get("detail").is_some()
+        {
             return Ok((StatusCode::UNPROCESSABLE_ENTITY, Json(data)).into_response());
         }
         tx.commit().await?;

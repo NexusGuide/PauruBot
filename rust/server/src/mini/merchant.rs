@@ -65,6 +65,35 @@ pub(super) async fn execute(
         Op::OwnPayment | Op::SavePayment => {
             shop::payment(tx, shop, staff, (op == Op::SavePayment).then_some(body)).await
         }
+        Op::Overview => overview::overview(tx, shop, parent).await,
+        Op::OwnPlans => {
+            if !sqlx::query_scalar::<_, bool>("SELECT EXISTS(SELECT FROM panels WHERE shop_id=$1)")
+                .bind(shop)
+                .fetch_one(&mut **tx)
+                .await?
+            {
+                return Err(Fail(409, "own_panel_unreachable"));
+            }
+            let items:Vec<Value>=sqlx::query_scalar("SELECT jsonb_build_object('id',p.id,'panel_id',p.panel_id,'title',p.title,'data_gb',p.data_gb,'days',p.days,'price',p.price,
+            'group_ids',ARRAY(SELECT jsonb_array_elements_text(nullif(p.panel_options::jsonb->'group_ids','null'::jsonb))),
+            'is_active',p.is_active,'renewable',p.renewable,'sold',coalesce(s.sold,0))
+            FROM plans p LEFT JOIN (SELECT plan_id,count(*) sold FROM services WHERE shop_id=$1 GROUP BY plan_id)s ON s.plan_id=p.id
+            WHERE p.shop_id=$1 ORDER BY p.sort,p.id").bind(shop).fetch_all(&mut **tx).await?;
+            let groups = crate::management::panel_access::first_groups(tx, shop).await?;
+            Ok(
+                json!({"items":items,"groups_ok":groups.is_some(),"groups":groups.unwrap_or_default()}),
+            )
+        }
+        Op::CreatePlan | Op::EditPlan => {
+            merchant_plans::save(
+                tx,
+                shop,
+                staff,
+                (op == Op::EditPlan).then_some(ticket),
+                body,
+            )
+            .await
+        }
         Op::RemovePlan => shop::remove_plan(tx, shop, staff, ticket).await,
         Op::OwnChannels => {
             let rows: Vec<Value> = sqlx::query_scalar(

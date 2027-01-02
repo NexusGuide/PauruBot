@@ -51,3 +51,25 @@ pub(super) async fn roles(ctx: &mut Context<'_>, id: i64) -> Result<Value> {
         _ => json!({"ok":false,"roles":[],"error":"panel_unavailable"}),
     })
 }
+
+pub(crate) async fn first_groups(
+    db: &mut PgConnection,
+    shop: i64,
+) -> std::result::Result<Option<Vec<Value>>, sqlx::Error> {
+    groups_for(db, shop, None).await
+}
+
+pub(crate) async fn groups_for(
+    db: &mut PgConnection,
+    shop: i64,
+    id: Option<i64>,
+) -> std::result::Result<Option<Vec<Value>>, sqlx::Error> {
+    let Some(row)=sqlx::query("SELECT kind,base_url,username,password_enc,options,tls_cert_pem,allow_private_address FROM panels WHERE shop_id=$1 AND ($2::bigint IS NULL OR id=$2) ORDER BY id LIMIT 1").bind(shop).bind(id).fetch_optional(db).await? else{return Ok(None)};
+    if row.try_get::<&str, _>("kind")? != "pasarguard" {
+        return Ok(None);
+    }
+    let Some(panel) = connect(&row).await else {
+        return Ok(None);
+    };
+    Ok(panel.groups().await.ok())
+}

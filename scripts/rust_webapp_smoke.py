@@ -1042,6 +1042,7 @@ async def main():
                     {"shop_id": 2, "customer_id": merchant_id, "plan_id": 3, "kind": "purchase"},
                 )
                 await conn.commit()
+                assert (await c.get("own/plans")).status_code == 409
                 assert (await c.delete("own/plans/1")).status_code == 404
                 assert (await c.delete("own/plans/2")).json() == {"deleted": True}
                 archived = (await c.delete("own/plans/3")).json()
@@ -1070,6 +1071,23 @@ async def main():
                     },
                 )
                 await conn.commit()
+                overview = (await c.get("own")).json()
+                assert overview["plans"] == {"total": 1, "active": 0} and overview["partner"] is None
+                assert "password_enc" not in str(overview)
+                merchant_plans = (await c.get("own/plans")).json()
+                assert [p["id"] for p in merchant_plans["items"]] == [3]
+                assert merchant_plans["items"][0]["sold"] == 0
+                assert not merchant_plans["groups_ok"] and merchant_plans["groups"] == []
+                listing = {"title": " Test plan ", "price": 8000, "data_gb": 2, "days": 7}
+                assert (await c.put("own/plans/1", json=listing)).status_code == 404
+                assert (await c.post("own/plans", json=dict(listing, days=-1))).status_code == 422
+                made = await c.post("own/plans", json=listing)
+                assert made.is_success, made.text
+                created_plan = made.json()["plan"]
+                assert created_plan["title"] == "Test plan" and created_plan["group_ids"] == []
+                own_path = f"own/plans/{created_plan['id']}"
+                changed = await c.put(own_path, json=dict(listing, renewable=False))
+                assert changed.json()["plan"]["renewable"] is False
                 invalid = dict(rules, extra_gb=dict(rules["extra_gb"], min=40))
                 assert (await c.put(features, json=invalid)).json()["detail"] == "own_extra_range"
                 updated = (await c.put(features, json=rules)).json()
@@ -1093,6 +1111,30 @@ async def main():
                     },
                 )
                 await conn.commit()
+                from paurubot.db.models.partner import PartnerPanelBinding
+
+                assert (await c.post("own/plans", json=listing)).status_code == 409
+                await conn.execute(
+                    PartnerPanelBinding.__table__.insert(),
+                    {
+                        "shop_id": 2,
+                        "parent_panel_id": 1,
+                        "child_panel_id": created_plan["panel_id"],
+                        "allowed_group_ids": ["12"],
+                    },
+                )
+                await conn.commit()
+                partner_view = (await c.get("own")).json()["partner"]
+                assert partner_view["summary"]["earned_share"] == 0
+                assert partner_view["panels"][0]["min_price_per_gb"] == 4000
+                assert "panel_admin_username" not in str(partner_view)
+                low = await c.put(own_path, json=dict(listing, price=7999))
+                assert low.status_code == 422 and low.json()["detail"]["floor"] == 8000
+                denied = await c.put(own_path, json=dict(listing, group_ids=["13"]))
+                assert denied.status_code == 422 and denied.json()["detail"]["disallowed"] == ["13"]
+                saved = await c.put(own_path, json=dict(listing, panel_id=1))
+                assert saved.json()["plan"]["group_ids"] == ["12"], saved.text
+                assert (await c.delete(own_path)).json() == {"deleted": True}
                 refused = await c.put(features, json=rules)
                 assert refused.status_code == 422 and refused.json()["detail"]["floor"] == 4000
                 rules["extra_gb"]["price"] = 4500

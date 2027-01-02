@@ -152,6 +152,51 @@ impl Panel {
         }
         Err(Error::Http(401))
     }
+    pub async fn groups(&self) -> Result<Vec<Value>> {
+        if !matches!(self.driver, Driver::Pasarguard { .. }) {
+            return Err(Error::Config);
+        }
+        for path in [&["api", "groups"][..], &["api", "groups", "simple"][..]] {
+            let raw = match self.get(path).await {
+                Err(Error::Http(403..=405)) => continue,
+                other => other?,
+            };
+            let rows = raw
+                .get("groups")
+                .unwrap_or(&raw)
+                .as_array()
+                .ok_or(Error::InvalidResponse)?;
+            return Ok(rows
+                .iter()
+                .filter_map(|row| {
+                    let id = match &row["id"] {
+                        Value::Number(n) => n.to_string(),
+                        Value::String(s) => s.clone(),
+                        _ => return None,
+                    };
+                    let title = row["name"]
+                        .as_str()
+                        .filter(|s| !s.is_empty())
+                        .unwrap_or(&id);
+                    Some(json!({"id":id,"title":title}))
+                })
+                .collect());
+        }
+        let admin = self.get(&["api", "admin"]).await?;
+        let ids = admin["role"]["access"]["allowed_group_ids"]
+            .as_array()
+            .filter(|v| !v.is_empty())
+            .ok_or(Error::Http(403))?;
+        ids.iter()
+            .map(|v| {
+                let id = v
+                    .as_u64()
+                    .or_else(|| v.as_str()?.parse().ok())
+                    .ok_or(Error::InvalidResponse)?;
+                Ok(json!({"id":id.to_string(),"title":format!("#{id}")}))
+            })
+            .collect()
+    }
     pub async fn admin_roles(&self) -> Result<Vec<Value>> {
         if !matches!(self.driver, Driver::Pasarguard { .. }) {
             return Err(Error::Config);

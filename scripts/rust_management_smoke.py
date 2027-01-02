@@ -1573,6 +1573,17 @@ def exercise(c, login, cache):
     assert len(call("POST", admins, {"telegram_id": 201})["bot"]["admins"]) == 4
     for hold in (True, False):
         assert call("POST", own + "/hold", {"hold": hold})["bot"]["hold"] is hold
+    from datetime import datetime as expiry_datetime
+
+    expiry = own + "/expiry"
+    for invalid in [0, -1, 3651, True]:
+        call("POST", expiry, {"days": invalid}, 422)
+    call("POST", "customers/1/own-bot/expiry", {"days": 1}, 404)
+    start = call("POST", expiry, {"days": 3})["bot"]["expires_at"]
+    end = call("POST", expiry, {"days": 2})["bot"]["expires_at"]
+    assert (expiry_datetime.fromisoformat(end) - expiry_datetime.fromisoformat(start)).days == 2
+    assert call("POST", expiry, {"days": None})["bot"]["expires_at"] is None
+    assert get(own)["bot"]["paused"] == "expired"
     call("POST", own + "/hold", {}, 422)
     call("POST", "customers/2/message", {"text": "foreign"}, 404)
     call("POST", "customers/1/message", {"text": ""}, 422)
@@ -3010,7 +3021,7 @@ async def main():
                         "SELECT payload->>'alert' FROM jobs WHERE shop_id=5 AND queue='notify' AND kind='own_panel_alert' ORDER BY id"
                     )
                 )
-            ) == ["own_paused_hold", "own_resumed"]
+            ) == ["own_paused_hold", "own_resumed", "own_paused_expired"]
             assert delegated == [
                 (1, 3, "reseller.debt_settled"),
                 (1, 3, "reseller_bot.stopped"),

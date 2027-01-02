@@ -71,6 +71,13 @@ pub(super) async fn execute(c: &mut Context<'_>, r: Request<'_>) -> Result<Value
         .await?;
     let mut after = json!({"shop_id":child});
     let action = match r.op {
+        OwnExpiry => {
+            if !r.body.is_object() {
+                return Err(Failure::Invalid(vec!["days"]));
+            }
+            after["expires_at"] = json!(expiry(c, child, &r.body["days"]).await?);
+            "own_bot.expiry"
+        }
         OwnHold => {
             let hold = r.body["hold"]
                 .as_bool()
@@ -148,4 +155,50 @@ pub(super) async fn execute(c: &mut Context<'_>, r: Request<'_>) -> Result<Value
     c.audit(action, "customer", Some(customer), None, Some(after))
         .await?;
     Ok(json!({"bot":describe(c,child,owner).await?}))
+}
+async fn expiry(c: &mut Context<'_>, child: i64, days: &Value) -> Result<Option<String>> {
+    let days = if days.is_null() {
+        None
+    } else {
+        Some(
+            days.as_i64()
+                .filter(|d| (1..=3650).contains(d))
+                .ok_or(Failure::Invalid(vec!["days"]))?,
+        )
+    };
+    let (old,paused):(String,String)=sqlx::query_as("SELECT coalesce(max(value#>>'{}') FILTER(WHERE key='own_bot_expires_at'),''),coalesce(max(value#>>'{}') FILTER(WHERE key='own_sales_paused'),'') FROM shop_settings WHERE shop_id=$1 AND key IN ('own_bot_expires_at','own_sales_paused')").bind(child).fetch_one(&mut *c.db).await?;
+    let end: Option<String> = if let Some(days) = days {
+        Some(sqlx::query_scalar("SELECT to_char((greatest(clock_timestamp(),nullif($1,'')::timestamptz) AT TIME ZONE 'UTC') + $2::bigint * interval '1 day','YYYY-MM-DD\"T\"HH24:MI:SS')||'+00:00'").bind(old).bind(days).fetch_one(&mut *c.db).await?)
+    } else {
+        None
+    };
+    sqlx::query("INSERT INTO shop_settings(shop_id,key,value) VALUES($1,'own_bot_expires_at',$2),($1,'own_bot_expiry_warned','\"\"') ON CONFLICT(shop_id,key) DO UPDATE SET value=excluded.value").bind(child).bind(json!(end.as_deref().unwrap_or(""))).execute(&mut *c.db).await?;
+    let (status,expired,data,used,users,count):(String,bool,i64,i64,i64,i64)=sqlx::query_as("SELECT a.status::text,coalesce(a.expire_at<=now(),false),coalesce(a.data_limit,0)::bigint,a.used_bytes::bigint,coalesce(a.max_users,0)::bigint,a.users_count::bigint FROM shops s JOIN panel_accounts a ON a.id=s.own_account_id AND a.shop_id=s.parent_id WHERE s.id=$1 FOR SHARE OF a").bind(child).fetch_one(&mut *c.db).await?;
+    let reason = pauru_core::fulfillment::blocking(&status, expired, data, used, users, count);
+    if reason != paused
+        && (!reason.is_empty() || panel_access::first_groups(c.db, child).await?.is_some())
+    {
+        sqlx::query("INSERT INTO shop_settings(shop_id,key,value) VALUES($1,'own_sales_paused',$2) ON CONFLICT(shop_id,key) DO UPDATE SET value=excluded.value").bind(child).bind(json!(reason)).execute(&mut *c.db).await?;
+        let alert = if reason.is_empty() {
+            "own_resumed".to_owned()
+        } else {
+            format!("own_paused_{reason}")
+        };
+        use pauru_server::queue;
+        queue::enqueue(
+            c.db,
+            queue::Job {
+                shop: Some(child),
+                queue: "notify",
+                kind: "own_panel_alert",
+                payload: &json!({"shop_id":child,"alert":alert}),
+                dedupe: None,
+                maximum: 8,
+                delay_seconds: 0.,
+            },
+            c.cid,
+        )
+        .await?;
+    }
+    Ok(end)
 }

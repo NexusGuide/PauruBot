@@ -269,7 +269,9 @@ fn fingerprint(raw: &[u8]) -> Option<String> {
     let small = imageops::resize(&gray, 9, 8, imageops::FilterType::Lanczos3);
     let bits = small
         .as_raw()
-        .chunks_exact(9)
+        .as_chunks::<9>()
+        .0
+        .iter()
         .flat_map(|r| r.windows(2))
         .fold(0u64, |acc, p| acc << 1 | u64::from(p[0] > p[1]));
     Some(format!("{bits:016x}"))

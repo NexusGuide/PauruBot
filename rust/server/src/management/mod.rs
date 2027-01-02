@@ -25,7 +25,7 @@ mod messages;
 mod metering;
 mod outreach;
 mod own;
-mod panel_access;
+pub(crate) mod panel_access;
 mod panel_webhook;
 mod partners;
 mod personnel;
@@ -248,6 +248,7 @@ enum Op {
     RemoveDomain,
     LinkDomain,
     OwnHold,
+    OwnExpiry,
     NotifyOwners,
     CustomerMessage,
     OwnDetails,
@@ -657,6 +658,10 @@ pub fn routes() -> Router<App> {
         .route(
             "/api/admin/domains/links",
             put(handle).layer(Extension(LinkDomain)),
+        )
+        .route(
+            "/api/admin/customers/{customer_id}/own-bot/expiry",
+            post(handle).layer(Extension(OwnExpiry)),
         )
         .route(
             "/api/admin/customers/{customer_id}/own-bot/hold",
@@ -1517,6 +1522,7 @@ async fn handle(
             | SaveTemp
             | PreviewTable
             | OwnHold
+            | OwnExpiry
             | NotifyOwners
             | CustomerMessage
             | OwnAdd
@@ -1886,9 +1892,9 @@ impl Request<'_> {
             | BackupTelegram | BackupSchedule | SaveBackupTelegram => "backups.manage",
             RotatePanelSecret | AddDomain | LinkDomain | RemoveDomain => "panels.secrets",
             MyHook | PointMine | MyBot | DisconnectBot => "resellers.bot",
-            OwnHold | OwnDetails | OwnDisconnect | OwnAdd | OwnRemove | NotifyOwners
-            | PartnerHook | PointPartner | ResellerHook | PointReseller | OwnHook | PointOwn
-            | ResellerBot | StopBot | AllowBot => "resellers.manage",
+            OwnHold | OwnExpiry | OwnDetails | OwnDisconnect | OwnAdd | OwnRemove
+            | NotifyOwners | PartnerHook | PointPartner | ResellerHook | PointReseller
+            | OwnHook | PointOwn | ResellerBot | StopBot | AllowBot => "resellers.manage",
             OldReceipts if !permissions.contains(&"payments.read") => return false,
             OldReceipts | RejectPayment | ApprovePayment => "payments.review",
             Brand | SaveBrand | UpdateCron | RunCron => "settings.write",
@@ -2041,7 +2047,7 @@ impl Request<'_> {
             CloneStarter => infrastructure::clone_starter(&mut ctx, self).await,
             PartnerHook | PointPartner | ResellerHook | PointReseller | OwnHook | PointOwn
             | MyHook | PointMine => hooks::execute(&mut ctx, self).await,
-            OwnHold | OwnDetails | OwnDisconnect | OwnAdd | OwnRemove => {
+            OwnHold | OwnExpiry | OwnDetails | OwnDisconnect | OwnAdd | OwnRemove => {
                 own::execute(&mut ctx, self).await
             }
             CustomerMessage | NotifyOwners => outreach::execute(&mut ctx, self).await,

@@ -13,6 +13,8 @@ async fn shared_login_refresh_and_legacy_fallback() {
     let count = Arc::new(AtomicUsize::new(0));
     let calls = count.clone();
     let router = Router::new()
+    .route("/prefix/api/groups",get(||async{StatusCode::FORBIDDEN}))
+    .route("/prefix/api/groups/simple",get(||async{Json(json!({"groups":[{"id":7,"name":"East","secret":"omit"},{"id":8},{}]}))}))
     .route("/prefix/api/admin-roles/simple", get(||async{StatusCode::NOT_FOUND}))
     .route("/prefix/api/admin-roles", get(|h:HeaderMap|async move{
         assert_eq!(h["authorization"],"Bearer 1");
@@ -78,6 +80,13 @@ async fn shared_login_refresh_and_legacy_fallback() {
     assert_eq!(panel.user("bob", None).await, Err(Error::InvalidResponse));
     assert_eq!(panel.user("denied", None).await, Err(Error::Http(403)));
     assert_eq!(panel.user("..", None).await, Err(Error::Config));
+    assert_eq!(
+        panel.groups().await.unwrap(),
+        vec![
+            json!({"id":"7","title":"East"}),
+            json!({"id":"8","title":"8"})
+        ]
+    );
     assert_eq!(
         panel.admin_roles().await.unwrap(),
         vec![
