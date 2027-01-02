@@ -70,6 +70,15 @@ def local_panel():
                 "/api/admins": {"admins": [{"username": "alice"}, {"username": "unused"}]},
                 "/api/groups": {"groups": [{"id": 7, "name": "East", "secret": "omit"}]},
                 "/api/inbounds": {"vless": [{"tag": "east", "secret": "omit"}]},
+                "/api/user/by-username/sample": {
+                    "username": "sample",
+                    "used_traffic": 187,
+                    "data_limit": 2048,
+                    "expire": 2000000000,
+                    "online_at": "2025-01-02T03:04:05Z",
+                    "id": 9,
+                    "subscription_url": "/sub/test",
+                },
                 "/api/user/by-username/alice": {
                     "username": "alice",
                     "used_traffic": "128",

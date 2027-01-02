@@ -8,7 +8,7 @@ struct Lookup {
 
 const MISSING: Fail = Fail(404, "external_user_not_found");
 
-fn counter(value: &Value) -> Result<i64> {
+pub(super) fn counter(value: &Value) -> Result<i64> {
     match value {
         Value::Null => Ok(0),
         Value::String(s) if s.is_empty() => Ok(0),
@@ -40,6 +40,15 @@ pub(super) async fn lookup(
     .flatten()
     .ok_or(MISSING)?;
     let raw = &user["expire"];
+    let expiry = instant(tx, raw).await?;
+    let mut public = json!({"panel_id":req.panel_id,"username":name,
+    "status":user["status"].as_str().filter(|s|!s.is_empty()).unwrap_or("active"),
+    "used_bytes":counter(&user["used_traffic"])?,"data_limit":counter(&user["data_limit"])?,"expire_at":expiry});
+    crate::timestamps::row(&mut public);
+    Ok(public)
+}
+
+pub(super) async fn instant(tx: &mut Transaction<'_, Postgres>, raw: &Value) -> Result<Value> {
     let seconds = raw
         .as_f64()
         .or_else(|| raw.as_str()?.trim().parse::<f64>().ok());
@@ -60,9 +69,5 @@ pub(super) async fn lookup(
     } else {
         Value::Null
     };
-    let mut public = json!({"panel_id":req.panel_id,"username":name,
-    "status":user["status"].as_str().filter(|s|!s.is_empty()).unwrap_or("active"),
-    "used_bytes":counter(&user["used_traffic"])?,"data_limit":counter(&user["data_limit"])?,"expire_at":expiry});
-    crate::timestamps::row(&mut public);
-    Ok(public)
+    Ok(expiry)
 }

@@ -3,7 +3,7 @@ use sha2::{Digest, Sha256};
 use std::fmt::Write;
 
 // Receipt revisions must remain identical across a rolling Python/Rust upgrade.
-fn dump(v: &Value, out: &mut String) {
+pub(super) fn dump(v: &Value, out: &mut String) {
     match v {
         Value::Array(values) => {
             out.push('[');

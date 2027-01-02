@@ -607,6 +607,7 @@ async def main():
                 from paurubot.api.routes.webapp import service_view
                 from paurubot.core.settings import defaults
 
+                assert (await c.get("services/1?refresh=true")).status_code == 404
                 assert (await c.post("services/1/rename", json={"label": "foreign"})).status_code == 404
                 assert (
                     await c.post("services/1/volume-alert", json={"alerts_muted": True})
@@ -2069,6 +2070,27 @@ async def main():
                         .values(**endpoint, password_enc=password_enc, is_active=True)
                     )
                     await conn.commit()
+                    assert (await c.get("services/1?refresh=bad")).status_code == 422
+                    assert (await c.get("services/1")).json()["service"]["data_limit"] == 1024
+                    for _ in range(2):
+                        refreshed = await c.get("services/1?refresh=true")
+                        assert refreshed.is_success, refreshed.text
+                        service_view = refreshed.json()["service"]
+                        assert service_view["used_bytes"] == 187 and service_view["data_limit"] == 2048, (
+                            service_view
+                        )
+                    from paurubot.core.usage_history import period_key
+
+                    async with AsyncSession(conn) as session:
+                        expected_key = period_key(await session.get(m.Service, 1))
+                    observed = (
+                        await conn.execute(
+                            text(
+                                "select period_key,used_bytes,break_before from service_usage where service_id=1 and source='poll' order by observed_at desc"
+                            )
+                        )
+                    ).first()
+                    assert observed == (expected_key, 187, True), observed
                     lookup = "foxima/external-renewal/lookup"
                     payload = {"panel_id": 1, "username": " alice "}
                     found = await c.post(lookup, json=payload)

@@ -1,4 +1,6 @@
 use super::*;
+mod detail;
+pub(super) use detail::detail;
 const MISSING: Fail = Fail(404, "service_not_found");
 const SELECT:&str="SELECT jsonb_build_object('item',(
  SELECT to_jsonb(x) FROM (SELECT s.id,coalesce(s.alerts_sent::jsonb->'_volume_muted_by'=to_jsonb(s.customer_id),false) AS volume_muted,
@@ -11,7 +13,7 @@ const SELECT:&str="SELECT jsonb_build_object('item',(
  'password',CASE WHEN h.kind IN ('mikrotik','ibsng') AND NOT h.national_mode THEN s.panel_data->>'password' END)
  FROM services s JOIN panels h ON h.id=s.panel_id LEFT JOIN plans p ON p.id=s.plan_id
  LEFT JOIN locations l ON l.id=h.location_id AND l.shop_id=h.shop_id
- WHERE s.shop_id=$1 AND s.customer_id=$2 AND s.status<>'deleted'";
+ WHERE s.shop_id=$1 AND s.customer_id=$2";
 struct Settings {
     cfg: Value,
     parent: Value,
@@ -192,7 +194,7 @@ pub(super) async fn list(
         .iter()
         .any(|k| q.contains_key(*k));
     let limit = int("limit", 1, 50)?.unwrap_or(20);
-    let mut rows:Vec<Value>=sqlx::query_scalar(&format!("{SELECT}
+    let mut rows:Vec<Value>=sqlx::query_scalar(&format!("{SELECT} AND s.status<>'deleted'
  AND ($3::bigint IS NULL OR s.id<$3) AND ($4::bigint IS NULL OR coalesce(h.location_id,0)=$4)
  AND ($5::text IS NULL OR s.status=$5) AND ($6='' OR strpos(lower(s.label),lower($6))>0 OR strpos(lower(s.panel_username),lower($6))>0)
  ORDER BY s.id DESC LIMIT $7")).bind(shop).bind(id).bind(before).bind(group).bind(status).bind(search.unwrap_or("").trim()).bind(paged.then_some(limit+1)).fetch_all(&mut **tx).await?;
@@ -233,7 +235,7 @@ pub(super) async fn change(
     if update.rows_affected() != 1 {
         return Err(MISSING);
     }
-    let row: Value = sqlx::query_scalar(&format!("{SELECT} AND s.id=$3"))
+    let row: Value = sqlx::query_scalar(&format!("{SELECT} AND s.status<>'deleted' AND s.id=$3"))
         .bind(shop)
         .bind(id)
         .bind(service)
@@ -251,7 +253,7 @@ pub(super) async fn options(
     id: i64,
     op: Op,
 ) -> Result<Value> {
-    let row: Value = sqlx::query_scalar(&format!("{SELECT} AND s.id=$3"))
+    let row: Value = sqlx::query_scalar(&format!("{SELECT} AND s.status<>'deleted' AND s.id=$3"))
         .bind(shop)
         .bind(customer)
         .bind(id)
