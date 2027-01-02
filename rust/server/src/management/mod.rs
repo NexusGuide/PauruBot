@@ -273,6 +273,8 @@ enum Op {
     PanelOptions,
     PlanOptions,
     PanelAdmins,
+    PanelTest,
+    PanelCheck,
     ConnectionHealth,
     AccountRoles,
     SellerDesk,
@@ -647,6 +649,14 @@ pub fn routes() -> Router<App> {
         .route(
             "/api/admin/desk/expiring",
             get(handle).layer(Extension(Expiring)),
+        )
+        .route(
+            "/api/admin/panels/{panel_id}/test",
+            post(handle).layer(Extension(PanelTest)),
+        )
+        .route(
+            "/api/admin/panels/{panel_id}/check",
+            post(handle).layer(Extension(PanelCheck)),
         )
         .route(
             "/api/admin/panels/{panel_id}/options",
@@ -1769,6 +1779,8 @@ impl Request<'_> {
                 | PanelOptions
                 | PlanOptions
                 | PanelAdmins
+                | PanelCheck
+                | PanelTest
                 | AddTrust
                 | AddForced
                 | PreviewText
@@ -1955,9 +1967,9 @@ impl Request<'_> {
             Save(Location | Category) | Remove(Location | Category) => "catalog.write",
             Save(Group) | Price => "resellers.manage",
             Save(_) | Remove(_) => "settings.write",
-            PanelOptions | PanelAdmins => "panels.write",
+            PanelOptions | PanelAdmins | PanelTest => "panels.write",
             PlanOptions => "catalog.write",
-            ConnectionHealth | Panels => "panels.read",
+            ConnectionHealth | Panels | PanelCheck => "panels.read",
             Channels | Domains | Settings | FxSettings | Files | Shelves | Overrides | Media
             | Cards | Telemetry | Deposits | Tronado | TrustQueue => "settings.read",
             LogFiles | LogRead | LogDownload => "audit.read",
@@ -1989,6 +2001,16 @@ impl Request<'_> {
         grants: &[&str],
         off: &serde_json::Map<String, Value>,
     ) -> Result<Value> {
+        if matches!(self.op, PanelTest | PanelCheck) {
+            return panel_access::probe(
+                db,
+                shop,
+                self.id.ok_or(Failure::NotFound)?,
+                self.op,
+                &self.app.cache,
+            )
+            .await;
+        }
         if matches!(self.op, ApprovePayment) {
             return approve(db, shop, staff, self.id.ok_or(Failure::NotFound)?).await;
         }

@@ -52,6 +52,21 @@ def local_panel():
                     return self.send_error(400)
                 return self.reply({"total": 4, "users": users})
             replies = {
+                "/api/system": {
+                    "version": "local",
+                    "total_user": "4",
+                    "cpu_usage": 105,
+                    "ram_used": 555,
+                    "secret": "omit",
+                },
+                "/api/nodes": {"nodes": [{"id": 7, "name": "East", "status": "online", "secret": "omit"}]},
+                "/api/nodes/realtime_stats": {"7": {"cpu_percent": 12.5, "memory_total": "2048"}},
+                "/api/admin": {
+                    "username": "operator",
+                    "total_users": 4,
+                    "role": {"name": "limited", "limits": {"max_users": 20}},
+                    "password": "omit",
+                },
                 "/api/admins": {"admins": [{"username": "alice"}, {"username": "unused"}]},
                 "/api/groups": {"groups": [{"id": 7, "name": "East", "secret": "omit"}]},
                 "/api/inbounds": {"vless": [{"tag": "east", "secret": "omit"}]},

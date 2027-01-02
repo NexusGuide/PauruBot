@@ -1,5 +1,6 @@
 //! Shared authenticated Marzban and PasarGuard HTTP operations.
 //! The caller supplies the approved socket address from panel egress policy.
+mod stats;
 use reqwest::{Client, Response, Url};
 use serde_json::{Value, json};
 use std::{net::SocketAddr, time::Duration};

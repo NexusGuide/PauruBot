@@ -99,3 +99,66 @@ pub(super) async fn inspect(ctx: &mut Context<'_>, id: i64, op: Op) -> Result<Va
     }
     Ok(data)
 }
+pub(super) async fn probe(
+    db: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    shop: i64,
+    id: i64,
+    op: Op,
+    cache: &redis::Client,
+) -> Result<Value> {
+    use pauru_server::panel::monitor::{self, Probe};
+    let row=sqlx::query("SELECT kind,base_url,username,password_enc,options,tls_cert_pem,allow_private_address,national_mode FROM panels WHERE id=$1 AND shop_id=$2").bind(id).bind(shop).fetch_optional(&mut **db).await?.ok_or(Failure::NotFound)?;
+    if !matches!(row.try_get::<&str, _>("kind")?, "pasarguard" | "marzban") {
+        return Err(Failure::HttpError(503, "unsupported_panel"));
+    }
+    let start = std::time::Instant::now();
+    if op == PanelTest {
+        let result: std::result::Result<Value, Option<u16>> = tokio::time::timeout(std::time::Duration::from_secs(17),async{
+            let panel=connect(&row).await.ok_or(None::<u16>)?;
+            let info=panel.system().await.map_err(|e|if let pauru_server::token_api::Error::Http(n)=e{Some(n)}else{None})?;
+            let options=tokio::time::timeout(std::time::Duration::from_secs(5),panel.options()).await.ok().and_then(std::result::Result::ok);
+            Ok(json!({"ok":true,"detail":"ok","users":info["users_total"],"version":info["version"],"options_error":options.is_none().then_some("panel_unavailable"),"options":options.unwrap_or_default()}))
+        }).await.unwrap_or(Err(None));
+        let error = result.is_err().then_some("panel_unavailable");
+        sqlx::query("UPDATE panels SET is_healthy=$3,health_error=$4,health_checked_at=clock_timestamp(),updated_at=clock_timestamp() WHERE id=$1 AND shop_id=$2").bind(id).bind(shop).bind(result.is_ok()).bind(error).execute(&mut **db).await?;
+        return Ok(
+            result.unwrap_or_else(|status| json!({"ok":false,"error":error,"status":status}))
+        );
+    }
+    let check = if row.try_get::<bool, _>("national_mode")? {
+        json!({"ok":false,"latency_ms":null,"error":"national_network_mode"})
+    } else {
+        let stats = tokio::time::timeout(std::time::Duration::from_secs(17), async {
+            connect(&row).await?.stats().await.ok()
+        })
+        .await
+        .ok()
+        .flatten();
+        let elapsed = start.elapsed().as_millis() as i32;
+        let probe = match &stats {
+            Some(stats) => Probe::Success {
+                stats,
+                latency_ms: elapsed,
+            },
+            None => Probe::Failure("panel_unavailable"),
+        };
+        monitor::record(db, cache, shop, id, probe)
+            .await
+            .map_err(|_| Failure::Unavailable)?;
+        json!({"ok":stats.is_some(),"latency_ms":stats.is_some().then_some(elapsed),"error":stats.is_none().then_some("panel_unavailable")})
+    };
+    let mut out: Value = sqlx::query_scalar(concat!(
+        "SELECT data FROM (",
+        include_str!("panels.sql"),
+        ") AS rows(data) WHERE (data->>'id')::bigint=$2"
+    ))
+    .bind(shop)
+    .bind(id)
+    .fetch_one(&mut **db)
+    .await?;
+    if let Some(fields) = out.as_object_mut() {
+        fields.remove("load");
+    }
+    out["check"] = check;
+    Ok(out)
+}

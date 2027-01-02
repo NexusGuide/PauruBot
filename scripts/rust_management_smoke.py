@@ -1430,6 +1430,18 @@ def exercise(c, login, cache):
             {"username": "unused", "users": 0},
         ],
     }
+    for action in ("check", "test"):
+        call("POST", f"panels/2/{action}", {}, 404)
+    tested = call("POST", "panels/1/test", {})
+    assert tested["ok"] and tested["version"] == "local" and tested["users"] == 4, tested
+    assert tested["options"] == [{"id": "vless:east", "title": "vless · east"}]
+    checked = call("POST", "panels/3/check", {})
+    assert checked["check"]["ok"] and checked["check"]["latency_ms"] >= 0, checked
+    assert checked["uptime"] == {"day": 100, "week": 100}
+    assert checked["stats"]["cpu_percent"] == 100 and checked["stats"]["mem_used"] == 555
+    assert checked["stats"]["admin"]["max_users"] == 20
+    assert checked["stats"]["nodes"][0]["cpu_percent"] == 12.5
+    assert "omit" not in str(checked) and "password_enc" not in str(checked)
     roles = get("account-plans/roles/3")
     assert roles == {"ok": False, "roles": [], "error": "panel_unavailable"}
     call("POST", "account-plans", dict(account, panel_id=1), 422)
