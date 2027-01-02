@@ -30,6 +30,18 @@ def local_panel():
             self.wfile.write(json.dumps(body).encode())
 
         def do_POST(self):
+            if self.path == "/api/user/by-username/sample/revoke_sub":
+                if self.headers.get("Authorization") != "Bearer sample":
+                    return self.send_error(403)
+                return self.reply(
+                    {
+                        "username": "sample",
+                        "data_limit": 2048,
+                        "used_traffic": 187,
+                        "subscription_url": "/sub/rotated",
+                        "expire": 2000000000,
+                    }
+                )
             data = parse_qs(self.rfile.read(int(self.headers["Content-Length"])).decode())
             if self.path != "/api/admin/token" or data.get("password") != ["local-only"]:
                 return self.send_error(403)

@@ -104,6 +104,7 @@ enum Op {
     PreviewRenewal,
     Services,
     ServiceDetail,
+    ServiceRevoke,
     MoveOptions,
     CancelQuote,
     Rename,
@@ -287,6 +288,10 @@ pub fn routes() -> Router<App> {
         .route(
             "/api/webapp/services/{service_id}",
             get(handle).layer(Extension(Op::ServiceDetail)),
+        )
+        .route(
+            "/api/webapp/services/{service_id}/revoke",
+            post(handle).layer(Extension(Op::ServiceRevoke)),
         )
         .route(
             "/api/webapp/services/{service_id}/move",
@@ -739,6 +744,7 @@ async fn run(
             | Op::PreviewRenewal
             | Op::Services
             | Op::ServiceDetail
+            | Op::ServiceRevoke
             | Op::MoveOptions
             | Op::CancelQuote
             | Op::Rename
@@ -790,6 +796,17 @@ async fn run(
     ) {
         if let Some(reason) = account.requirement(false) {
             return Err(Fail(403, reason));
+        }
+        if op == Op::ServiceRevoke {
+            let result = services::revoke(
+                tx,
+                &mut redis,
+                who.shop,
+                account.id,
+                *path.get("service_id").ok_or(BAD)?,
+            )
+            .await?;
+            return Ok(Json(result).into_response());
         }
         let id = path.get("ticket_id").copied().unwrap_or_default();
         let data = match op {

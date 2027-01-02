@@ -607,6 +607,7 @@ async def main():
                 from paurubot.api.routes.webapp import service_view
                 from paurubot.core.settings import defaults
 
+                assert (await c.post("services/1/revoke")).status_code == 404
                 assert (await c.get("services/1?refresh=true")).status_code == 404
                 assert (await c.post("services/1/rename", json={"label": "foreign"})).status_code == 404
                 assert (
@@ -2091,6 +2092,19 @@ async def main():
                         )
                     ).first()
                     assert observed == (expected_key, 187, True), observed
+                    old = await conn.scalar(text("select sub_token from services where id=1"))
+                    rotated = await c.post("services/1/revoke")
+                    assert rotated.is_success, rotated.text
+                    token_after, subscription = (
+                        await conn.execute(text("select sub_token,subscription_url from services where id=1"))
+                    ).one()
+                    assert (
+                        token_after != old
+                        and len(token_after) == 32
+                        and subscription.endswith("/sub/rotated")
+                    )
+                    async with Redis.from_url(os.environ["REDIS_URL"]) as kv:
+                        assert not await kv.exists("lock:service:modify:1")
                     lookup = "foxima/external-renewal/lookup"
                     payload = {"panel_id": 1, "username": " alice "}
                     found = await c.post(lookup, json=payload)

@@ -32,33 +32,46 @@ async fn refresh(
     shop: i64,
     customer: i64,
     id: i64,
+    revoke: bool,
 ) -> Result<()> {
     let row=sqlx::query("SELECT p.kind,p.base_url,p.username,p.password_enc,p.options,p.tls_cert_pem,p.allow_private_address,p.national_mode,s.panel_username
         FROM services s JOIN panels p ON p.id=s.panel_id WHERE s.shop_id=$1 AND s.customer_id=$2 AND s.id=$3 AND s.status<>'deleted' FOR UPDATE OF s")
         .bind(shop).bind(customer).bind(id).fetch_optional(&mut **tx).await?.ok_or(MISSING)?;
+    let unavailable = || {
+        if revoke {
+            Err(Fail(502, "panel_error"))
+        } else {
+            Ok(())
+        }
+    };
     if row.try_get::<bool, _>("national_mode")? {
-        return Ok(());
+        return unavailable();
     }
     let name: &str = row.try_get("panel_username")?;
     let Some(driver) = crate::management::panel_access::connect(&row).await else {
-        return Ok(());
+        return unavailable();
     };
-    let raw = match driver.user(name, None).await {
+    let response = if revoke {
+        driver.revoke(name).await
+    } else {
+        driver.user(name, None).await
+    };
+    let raw = match response {
         Ok(user) => user,
-        Err(Error::Http(404)) => {
+        Err(Error::Http(404)) if !revoke => {
             sqlx::query("UPDATE services SET status='deleted',deleted_at=now(),delete_reason='missing on panel',updated_at=now() WHERE id=$1 AND shop_id=$2 AND customer_id=$3").bind(id).bind(shop).bind(customer).execute(&mut **tx).await?;
-            return Ok(());
+            return unavailable();
         }
-        Err(_) => return Ok(()),
+        Err(_) => return unavailable(),
     };
     let (Ok(used), Ok(limit)) = (
         external::counter(&raw["used_traffic"]),
         external::counter(&raw["data_limit"]),
     ) else {
-        return Ok(());
+        return unavailable();
     };
     if used < 0 || limit < 0 {
-        return Ok(());
+        return unavailable();
     }
     let expiry = external::instant(tx, &raw["expire"]).await?;
     let online = external::instant(tx, &raw["online_at"]).await?;
@@ -102,7 +115,8 @@ async fn refresh(
         Change::Sync,
     )
     .await?;
-    if used < 1_i64 << 53
+    if !revoke
+        && used < 1_i64 << 53
         && (raw["used_traffic"].is_i64()
             || raw["used_traffic"].as_str().is_some_and(|s| {
                 s.len() <= 16 && !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit())
@@ -130,7 +144,7 @@ pub(in crate::mini) async fn detail(
         _ => return Err(BAD),
     };
     if refresh_requested {
-        refresh(tx, shop, customer, id).await?
+        refresh(tx, shop, customer, id, false).await?
     }
     let row = sqlx::query_scalar(&format!(
         "{SELECT} AND s.id=$3 AND ($4 OR s.status<>'deleted')"
@@ -143,4 +157,62 @@ pub(in crate::mini) async fn detail(
     .await?
     .ok_or(MISSING)?;
     Ok(json!({"service":Settings::load(tx,shop).await?.view(row)}))
+}
+
+pub(in crate::mini) async fn revoke(
+    mut tx: Transaction<'_, Postgres>,
+    redis: &mut MultiplexedConnection,
+    shop: i64,
+    customer: i64,
+    id: i64,
+) -> Result<Value> {
+    use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
+    use std::time::Duration;
+    const BUSY: Fail = Fail(409, "service_busy");
+    sqlx::query("SELECT id FROM services WHERE id=$1 AND customer_id=$2 AND shop_id=$3 AND status<>'deleted'").bind(id).bind(customer).bind(shop).fetch_optional(&mut *tx).await?.ok_or(MISSING)?;
+    let mut random = [0u8; 48];
+    getrandom::getrandom(&mut random).map_err(|_| DOWN)?;
+    let owner = URL_SAFE_NO_PAD.encode(&random[..24]);
+    let replacement = URL_SAFE_NO_PAD.encode(&random[24..]);
+    let key = format!("lock:service:modify:{id}");
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    loop {
+        let acquired: Option<String> = redis::cmd("SET")
+            .arg(&key)
+            .arg(&owner)
+            .arg("NX")
+            .arg("EX")
+            .arg(60)
+            .query_async(redis)
+            .await?;
+        if acquired.is_some() {
+            break;
+        }
+        if tokio::time::Instant::now() >= deadline {
+            return Err(BUSY);
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    let result = tokio::time::timeout(Duration::from_secs(45), async {
+        refresh(&mut tx, shop, customer, id, true).await?;
+        sqlx::query(
+            "UPDATE services SET sub_token=$1 WHERE id=$2 AND shop_id=$3 AND customer_id=$4",
+        )
+        .bind(replacement)
+        .bind(id)
+        .bind(shop)
+        .bind(customer)
+        .execute(&mut *tx)
+        .await?;
+        let data = detail(&mut tx, shop, customer, id, &HashMap::new()).await?;
+        let still_owned: Option<String> = redis::cmd("GET").arg(&key).query_async(redis).await?;
+        if still_owned.as_deref() != Some(&owner) {
+            return Err(BUSY);
+        }
+        tx.commit().await?;
+        Ok(data)
+    })
+    .await;
+    let _:redis::RedisResult<i64>=redis::cmd("EVAL").arg("if redis.call('get',KEYS[1])==ARGV[1] then return redis.call('del',KEYS[1]) end return 0").arg(1).arg(key).arg(owner).query_async(redis).await;
+    result.unwrap_or(Err(Fail(502, "panel_error")))
 }

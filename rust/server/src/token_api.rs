@@ -321,6 +321,12 @@ impl Panel {
             .collect())
     }
     pub async fn user(&self, name: &str, enabled: Option<bool>) -> Result<Value> {
+        self.user_call(name, enabled, false).await
+    }
+    pub async fn revoke(&self, name: &str) -> Result<Value> {
+        self.user_call(name, None, true).await
+    }
+    async fn user_call(&self, name: &str, enabled: Option<bool>, revoke: bool) -> Result<Value> {
         if name.is_empty()
             || matches!(name, "." | "..")
             || name.contains(['/', '\\'])
@@ -332,12 +338,18 @@ impl Panel {
         let mut token = self.fresh(None).await?;
         let mut refreshed = false;
         loop {
-            let url = if modern {
+            let mut url = if modern {
                 self.path(&["api", "user", "by-username", name])
             } else {
                 self.path(&["api", "user", name])
             };
+            if revoke {
+                url.path_segments_mut()
+                    .map_err(|_| Error::Config)?
+                    .push("revoke_sub");
+            }
             let request = match enabled {
+                None if revoke => self.client.post(url),
                 None => self.client.get(url),
                 Some(on) => self
                     .client

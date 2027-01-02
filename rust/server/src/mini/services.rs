@@ -1,6 +1,6 @@
 use super::*;
 mod detail;
-pub(super) use detail::detail;
+pub(super) use detail::{detail, revoke};
 const MISSING: Fail = Fail(404, "service_not_found");
 const SELECT:&str="SELECT jsonb_build_object('item',(
  SELECT to_jsonb(x) FROM (SELECT s.id,coalesce(s.alerts_sent::jsonb->'_volume_muted_by'=to_jsonb(s.customer_id),false) AS volume_muted,
