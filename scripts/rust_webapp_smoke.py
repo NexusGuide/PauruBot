@@ -31,6 +31,16 @@ def atlas_fixture(events):
             pass
 
         def do_POST(self):
+            if self.path == "/sendPhoto":
+                data = self.rfile.read(int(self.headers["Content-Length"]))
+                assert bytes.fromhex("ffd8ff") in data and b"test-private-metadata" not in data
+                self.server.photos += 1
+                body = json.dumps({"ok": True, "result": {"photo": [{"file_id": "fixture-photo"}]}}).encode()
+                self.send_response(200)
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+                return
             assert self.headers["Authorization"] == "Bearer test-only-atlas"
             events.append((self.path, json.loads(self.rfile.read(int(self.headers["Content-Length"])))))
             out = (
@@ -80,6 +90,7 @@ async def main():
         await conn.commit()
         events = []
         atlas = atlas_fixture(events)
+        atlas.photos = 0
         proc = None
         try:
             await conn.execute(text(f"SET search_path TO {schema}"))
@@ -106,6 +117,7 @@ async def main():
                 ENVIRONMENT="test",
                 PAURU_RUST_WEBAPP="1",
                 PAURU_TEST_ATLAS_PORT=str(atlas.server_port),
+                PAURU_TEST_TELEGRAM_PORT=str(atlas.server_port),
                 PAURU_RUST_PORT="0",
                 BOT_TOKEN=token,
                 OWNER_TELEGRAM_IDS="",
@@ -837,7 +849,7 @@ async def main():
                 assert (await c.get(image_path)).status_code == 404
                 assert (await c.post(upload, headers=meta, content=data)).status_code == 404
                 assert (await c.get("own/admins")).status_code == 403
-                child_token = secrets.token_urlsafe(32)
+                child_token = "0:local-fixture"
                 child_cipher = secretbox._fernet(env["MASTER_KEY"].encode(), "bot-token")
                 async with AsyncSession(conn) as session:
                     child = m.Shop(
@@ -1193,6 +1205,39 @@ async def main():
                 )
                 await conn.commit()
                 assert (await c.get(cards_path)).json()["can_submit"]
+                import base64 as card64
+                import io as card_io
+
+                from PIL import Image as CardImage
+                from PIL import PngImagePlugin
+
+                source = card_io.BytesIO()
+                metadata = PngImagePlugin.PngInfo()
+                metadata.add_text("secret", "test-private-metadata")
+                CardImage.new("RGBA", (36, 20), (0, 128, 255, 90)).save(source, "PNG", pnginfo=metadata)
+                proof = dict(
+                    number="۴۱۱۱-۱۱۱۱-۱۱۱۱-۱۱۱۱",
+                    intent_key=uuid4().hex,
+                    image=card64.b64encode(source.getvalue()).decode(),
+                )
+                assert (await c.post(cards_path, json=dict(proof, number="1234"))).status_code == 422
+                assert (await c.post(cards_path, json=dict(proof, image="Zm9v"))).status_code == 422
+                attempts = await asyncio.gather(*(c.post(cards_path, json=proof) for _ in range(2)))
+                assert all(a.is_success for a in attempts), [a.text for a in attempts]
+                assert atlas.photos == 1 and attempts[0].json() == attempts[1].json()
+                card = attempts[0].json()["card"]
+                assert card["masked"] == "4111-11**-****-1111" and card["status"] == "pending"
+                assert (await c.post(cards_path, json=dict(proof, image="Zm9v"))).status_code == 409
+                assert (await c.post(cards_path, json=dict(proof, intent_key=uuid4().hex))).status_code == 409
+                assert (
+                    await conn.scalar(
+                        text(
+                            "select count(*) from jobs where shop_id=2 and kind='card_verify' and payload->>'card_id'=:id"
+                        ),
+                        {"id": str(card["id"])},
+                    )
+                    == 1
+                )
                 await conn.execute(
                     m.VerifiedCard.__table__.insert(),
                     [

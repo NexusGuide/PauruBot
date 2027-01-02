@@ -108,6 +108,7 @@ enum Op {
     Rename,
     Volume,
     Cards,
+    SubmitCard,
     Logo,
     Catalog,
     CryptoClaim,
@@ -529,6 +530,12 @@ pub fn routes() -> Router<App> {
         )
         .layer(DefaultBodyLimit::max(16384))
         .route(
+            "/api/webapp/cards/verification",
+            post(handle)
+                .layer::<_, std::convert::Infallible>(Extension(Op::SubmitCard))
+                .layer(DefaultBodyLimit::max(4 * 1024 * 1024 + 1024)),
+        )
+        .route(
             "/api/webapp/payments/{payment_id}/receipt-upload",
             post(handle)
                 .layer::<_, std::convert::Infallible>(Extension(Op::ReceiptUpload))
@@ -731,6 +738,7 @@ async fn run(
             | Op::Rename
             | Op::Volume
             | Op::Cards
+            | Op::SubmitCard
             | Op::Logo
             | Op::ResellerDesk
             | Op::CryptoClaim
@@ -922,6 +930,9 @@ async fn run(
                     body,
                 )
                 .await?
+            }
+            Op::SubmitCard => {
+                cards::submit(&mut tx, &mut redis, &who, account.id, headers, body).await?
             }
             Op::Cards => cards::status(&mut tx, who.shop, account.id).await?,
             Op::Logo => {

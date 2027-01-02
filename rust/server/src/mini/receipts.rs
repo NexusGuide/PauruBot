@@ -276,7 +276,7 @@ fn fingerprint(raw: &[u8]) -> Option<String> {
         .fold(0u64, |acc, p| acc << 1 | u64::from(p[0] > p[1]));
     Some(format!("{bits:016x}"))
 }
-async fn store(who: &Identity, data: &[u8]) -> Result<String> {
+pub(super) async fn store(who: &Identity, data: &[u8]) -> Result<String> {
     let mut random = [0u8; 16];
     getrandom::getrandom(&mut random).map_err(|_| DOWN)?;
     let boundary = format!("pauru{:032x}", u128::from_le_bytes(random));
@@ -290,10 +290,7 @@ async fn store(who: &Identity, data: &[u8]) -> Result<String> {
         .build()
         .map_err(|_| STORAGE)?;
     let result: Value = client
-        .post(format!(
-            "https://api.telegram.org/bot{}/sendPhoto",
-            who.token.as_str()
-        ))
+        .post(channel::telegram_url(who.token.as_str(), "sendPhoto").ok_or(STORAGE)?)
         .header(
             "content-type",
             format!("multipart/form-data; boundary={boundary}"),

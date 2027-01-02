@@ -1972,6 +1972,7 @@ def mock_telegram(received=None):
                 "/getChatMember": dict(status="administrator" if chat == -10012345 else "member"),
                 "/createForumTopic": dict(message_thread_id=next(threads)),
                 "/sendMessage": dict(message_id=555),
+                "/sendPhoto": dict(message_id=556),
                 "/deleteMessage": True,
                 "/setMessageReaction": True,
                 "/editMessageText": True,
@@ -2336,8 +2337,22 @@ async def notify_tick(conn, env):
             """insert into shop_settings(shop_id,key,value) values (1,'loyalty_tiers','[{"min_spent": 0,"title":"Starter","percent": 5}]') on conflict(shop_id,key) do update set value=excluded.value"""
         )
     )
+    review_id = await conn.scalar(
+        m.VerifiedCard.__table__.insert()
+        .values(
+            shop_id=1,
+            customer_id=1,
+            masked="****1234",
+            last4="1234",
+            digest="synthetic",
+            photo_file_id="test-card",
+            status="pending",
+        )
+        .returning(m.VerifiedCard.id)
+    )
     jobs = [
         ("unsupported", {}),
+        ("card_verify", {"card_id": review_id}),
         ("payment_voided", {"payment_id": 9501}),
         ("wallet_adjusted", {"delta": -200}),
         ("transfer_received", {"amount": 400, "name": "<test>"}),
@@ -2398,7 +2413,7 @@ async def notify_tick(conn, env):
                 env={
                     **env,
                     "BOT_TOKEN": "0:local-fixture",
-                    "OWNER_TELEGRAM_IDS": "",
+                    "OWNER_TELEGRAM_IDS": "886677",
                     "PAURU_TEST_TELEGRAM_PORT": str(tg.server_port),
                     "PATH": "/nonexistent",
                 },
@@ -2409,6 +2424,14 @@ async def notify_tick(conn, env):
     finally:
         tg.shutdown()
         tg.server_close()
+    photos = [v for v in received if v.get("photo") == "test-card"]
+    assert any(
+        v["chat_id"] == 886677
+        and "****1234" in v["caption"]
+        and f"a:cardv:ok:{review_id}:0" in str(v["reply_markup"])
+        for v in photos
+    ), photos
+    assert all(v["chat_id"] != 89123 for v in photos)
     assert len([v for v in received if v.get("text") == "Hello"]) == 2
     assert any(v.get("chat_id") == -100501 and v.get("message_thread_id") == 71 for v in received)
     assert any("rc:resend:9603" in str(v.get("reply_markup")) for v in received)
@@ -2417,7 +2440,7 @@ async def notify_tick(conn, env):
             text("select status,attempts from jobs where id>:first order by id"), {"first": first}
         )
     ).all()
-    assert rows == [("queued", 0)] + [("done", 1)] * 18 + [("dead", 1)], rows
+    assert rows == [("queued", 0)] + [("done", 1)] * 19 + [("dead", 1)], rows
     assert (
         await conn.scalar(
             text("select payload->>'done' from jobs where id>:first and kind='staff_message'"),
@@ -2426,7 +2449,7 @@ async def notify_tick(conn, env):
         == "21"
     )
     print(
-        "Rust notification worker handled eighteen kinds, isolated unknown jobs and rejected malformed data"
+        "Rust notification worker handled nineteen kinds, isolated unknown jobs and rejected malformed data"
     )
 
 

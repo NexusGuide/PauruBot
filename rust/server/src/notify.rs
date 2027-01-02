@@ -1,4 +1,5 @@
 //! Dedicated customer notifications. Never claim jobs that require another handler.
+mod card;
 mod reports;
 use super::{App, Duration, sessions};
 use pauru_core::{display::money, messages};
@@ -21,6 +22,7 @@ const KINDS: &[&str] = &[
     "transfer_received",
     "private_code",
     "ticket_closed",
+    "card_verify",
     "card_verify_result",
     "reseller_decision",
     "referral_joined",
@@ -248,6 +250,7 @@ async fn deliver(app: &App, client: &reqwest::Client, job: &Claim) -> Result<Del
             detail = json!(amount);
             Some(owner)
         }
+        "card_verify" => return card::deliver(app, client, job, shop).await,
         "staff_message" => return staff_message(app, client, job, shop).await,
         "reserve_notice" => {
             let (Some(owner), Some(order), Some(time)) = (
@@ -459,8 +462,15 @@ async fn send(
     else {
         return Ok(Delivery::Done);
     };
-    let url =
-        crate::mini::channel::telegram_url(&token, "sendMessage").ok_or("missing test endpoint")?;
+    let url = crate::mini::channel::telegram_url(
+        &token,
+        if body.get("photo").is_some() {
+            "sendPhoto"
+        } else {
+            "sendMessage"
+        },
+    )
+    .ok_or("missing test endpoint")?;
     let Ok(response) = client.post(url).json(&body).send().await else {
         return Ok(Delivery::Retry(0.));
     };
