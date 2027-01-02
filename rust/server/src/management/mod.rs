@@ -270,6 +270,9 @@ enum Op {
     AllowBot,
     Domains,
     Panels,
+    PanelOptions,
+    PlanOptions,
+    PanelAdmins,
     ConnectionHealth,
     AccountRoles,
     SellerDesk,
@@ -644,6 +647,18 @@ pub fn routes() -> Router<App> {
         .route(
             "/api/admin/desk/expiring",
             get(handle).layer(Extension(Expiring)),
+        )
+        .route(
+            "/api/admin/panels/{panel_id}/options",
+            get(handle).layer(Extension(PanelOptions)),
+        )
+        .route(
+            "/api/admin/plans/panel-options/{panel_id}",
+            get(handle).layer(Extension(PlanOptions)),
+        )
+        .route(
+            "/api/admin/panels/{panel_id}/admins",
+            get(handle).layer(Extension(PanelAdmins)),
         )
         .route("/api/admin/panels", get(handle).layer(Extension(Panels)))
         .route("/api/admin/domains", get(handle).layer(Extension(Domains)))
@@ -1751,6 +1766,9 @@ impl Request<'_> {
             self.op,
             CustomerMessage
                 | AccountRoles
+                | PanelOptions
+                | PlanOptions
+                | PanelAdmins
                 | AddTrust
                 | AddForced
                 | PreviewText
@@ -1758,6 +1776,7 @@ impl Request<'_> {
                 | TestBroadcast
                 | CheckChannel
                 | OwnDisconnect
+                | OwnExpiry
                 | PartnerHook
                 | PointPartner
                 | ResellerHook
@@ -1869,6 +1888,9 @@ impl Request<'_> {
                 | Panels
                 | ConnectionHealth
                 | AccountRoles
+                | PanelOptions
+                | PlanOptions
+                | PanelAdmins
                 | SellerDesk
                 | Expiring
                 | Claims
@@ -1933,6 +1955,8 @@ impl Request<'_> {
             Save(Location | Category) | Remove(Location | Category) => "catalog.write",
             Save(Group) | Price => "resellers.manage",
             Save(_) | Remove(_) => "settings.write",
+            PanelOptions | PanelAdmins => "panels.write",
+            PlanOptions => "catalog.write",
             ConnectionHealth | Panels => "panels.read",
             Channels | Domains | Settings | FxSettings | Files | Shelves | Overrides | Media
             | Cards | Telemetry | Deposits | Tronado | TrustQueue => "settings.read",
@@ -2111,6 +2135,9 @@ impl Request<'_> {
             }
             RotatePanelSecret => {
                 panel_webhook::rotate(&mut ctx, self.id.ok_or(Failure::NotFound)?).await
+            }
+            PanelOptions | PlanOptions | PanelAdmins => {
+                panel_access::inspect(&mut ctx, self.id.ok_or(Failure::NotFound)?, self.op).await
             }
             AccountRoles => panel_access::roles(&mut ctx, self.id.ok_or(Failure::NotFound)?).await,
             ConnectionHealth | Panels | Channels | Domains | Claims | Cancellations | Stuck => {

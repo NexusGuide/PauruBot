@@ -1414,6 +1414,22 @@ def exercise(c, login, cache):
     )
     call("GET", "account-plans/roles/1", status=422)
     call("GET", "account-plans/roles/2", status=404)
+    for path in ("panels/2/options", "plans/panel-options/2", "panels/2/admins"):
+        call("GET", path, status=404)
+    assert get("panels/3/options") == {"ok": True, "options": [{"id": "7", "title": "East"}]}
+    assert get("plans/panel-options/1") == {
+        "kind": "marzban",
+        "ok": True,
+        "options": [{"id": "vless:east", "title": "vless · east"}],
+    }
+    assert get("panels/3/admins") == {
+        "total": 3,
+        "admins": [
+            {"username": "alice", "users": 2},
+            {"username": "bob", "users": 1},
+            {"username": "unused", "users": 0},
+        ],
+    }
     roles = get("account-plans/roles/3")
     assert roles == {"ok": False, "roles": [], "error": "panel_unavailable"}
     call("POST", "account-plans", dict(account, panel_id=1), 422)
@@ -2703,11 +2719,20 @@ async def main():
                 PAURU_RUST_PORT="0",
                 PUBLIC_URL="http://127.0.0.1",
             )
-            (
-                (board, detail, directory, lotteries, ranking, lid, reports),
-                prefix,
-                digest,
-            ) = await asyncio.to_thread(probe, env, cache, key, token, initial, replacement)
+            from rust_panel_fixture import local_panel
+
+            with local_panel() as endpoint:
+                await conn.execute(
+                    m.Panel.__table__.update()
+                    .where(m.Panel.id.in_([1, 3]))
+                    .values(**endpoint, password_enc=secretbox.encrypt("panel", "local-only"))
+                )
+                await conn.commit()
+                (
+                    (board, detail, directory, lotteries, ranking, lid, reports),
+                    prefix,
+                    digest,
+                ) = await asyncio.to_thread(probe, env, cache, key, token, initial, replacement)
             hashed, version = (
                 await conn.execute(text("SELECT password_hash,session_version FROM staff WHERE id=1"))
             ).one()

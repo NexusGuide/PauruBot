@@ -135,11 +135,15 @@ impl Panel {
         Ok(t)
     }
     async fn get(&self, parts: &[&str]) -> Result<Value> {
+        self.get_page(parts, &[]).await
+    }
+    async fn get_page(&self, parts: &[&str], query: &[(&str, usize)]) -> Result<Value> {
         let mut token = self.fresh(None).await?;
         for retry in [false, true] {
             let response = self
                 .client
                 .get(self.path(parts))
+                .query(query)
                 .bearer_auth(token.as_str())
                 .header("Accept", "application/json")
                 .send()
@@ -151,6 +155,86 @@ impl Panel {
             token = self.fresh(Some(token.as_str())).await?;
         }
         Err(Error::Http(401))
+    }
+    pub async fn options(&self) -> Result<Vec<Value>> {
+        if !matches!(self.driver, Driver::Marzban) {
+            return self.groups().await;
+        }
+        let raw = self.get(&["api", "inbounds"]).await?;
+        let mut options = Vec::new();
+        for (protocol, rows) in raw.as_object().ok_or(Error::InvalidResponse)? {
+            if rows.is_null() {
+                continue;
+            }
+            for row in rows.as_array().ok_or(Error::InvalidResponse)? {
+                if let Some(tag) = row["tag"].as_str().filter(|s| !s.is_empty()) {
+                    options.push(json!({"id":format!("{protocol}:{tag}"),"title":format!("{protocol} · {tag}")}));
+                }
+            }
+        }
+        Ok(options)
+    }
+    pub async fn admins(&self) -> Result<Value> {
+        use std::collections::{BTreeMap, HashSet};
+        let raw = self.get_page(&["api", "admins"], &[("limit", 500)]).await?;
+        let names = raw
+            .get("admins")
+            .or_else(|| raw.get("items"))
+            .unwrap_or(&raw)
+            .as_array()
+            .ok_or(Error::InvalidResponse)?;
+        let mut counts = BTreeMap::new();
+        for name in names
+            .iter()
+            .filter_map(|n| n["username"].as_str())
+            .filter(|s| !s.is_empty())
+        {
+            counts.insert(name.to_owned(), 0usize);
+        }
+        let mut seen = HashSet::new();
+        let mut offset = 0;
+        while offset < 50_000 {
+            let raw = self
+                .get_page(&["api", "users"], &[("offset", offset), ("limit", 200)])
+                .await?;
+            let rows = raw
+                .get("users")
+                .unwrap_or(&raw)
+                .as_array()
+                .ok_or(Error::InvalidResponse)?;
+            let previous = seen.len();
+            for user in rows {
+                let Some(name) = user["username"].as_str().filter(|s| !s.is_empty()) else {
+                    continue;
+                };
+                if !seen.insert(name.to_owned()) {
+                    continue;
+                }
+                let admin = &user["admin"];
+                if let Some(owner) = admin
+                    .get("username")
+                    .unwrap_or(admin)
+                    .as_str()
+                    .filter(|s| !s.is_empty())
+                {
+                    *counts.entry(owner.to_owned()).or_default() += 1;
+                }
+            }
+            offset += rows.len();
+            if seen.len() == previous
+                || raw
+                    .get("total")
+                    .and_then(Value::as_u64)
+                    .map_or(rows.len() < 200, |total| offset as u64 >= total)
+            {
+                break;
+            }
+        }
+        let admins: Vec<_> = counts
+            .into_iter()
+            .map(|(username, users)| json!({"username":username,"users":users}))
+            .collect();
+        Ok(json!({"admins":admins,"total":seen.len()}))
     }
     pub async fn groups(&self) -> Result<Vec<Value>> {
         if !matches!(self.driver, Driver::Pasarguard { .. }) {

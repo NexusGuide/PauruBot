@@ -2014,6 +2014,33 @@ async def main():
                 plan_reward = (await c.post(claim_path)).json()
                 assert not plan_reward["cash"] and plan_reward["config"]["available"] == 1, plan_reward
                 assert plan_reward["config"]["reward"]["plan_title"] == "Test"
+                from rust_panel_fixture import local_panel
+
+                with local_panel() as endpoint:
+                    password_enc = panel_key.encrypt(b"local-only").decode()
+                    await conn.execute(
+                        m.Panel.__table__.update()
+                        .where(m.Panel.id == 1)
+                        .values(**endpoint, password_enc=password_enc, is_active=True)
+                    )
+                    await conn.commit()
+                    lookup = "foxima/external-renewal/lookup"
+                    payload = {"panel_id": 1, "username": " alice "}
+                    found = await c.post(lookup, json=payload)
+                    assert found.json() == {
+                        "panel_id": 1,
+                        "username": "alice",
+                        "status": "active",
+                        "data_limit": 512,
+                        "used_bytes": 128,
+                        "expire_at": "2023-11-14T22:13:20+00:00",
+                    }, found.text
+                    bob = await c.post(lookup, json=dict(payload, username="bob"))
+                    assert bob.json()["expire_at"] == "2025-01-02T03:04:05+00:00", bob.text
+                    assert (
+                        await c.post(lookup, json=dict(payload, panel_id=created_plan["panel_id"]))
+                    ).status_code == 404
+                    assert (await c.post(lookup, json=dict(payload, username="../"))).status_code == 404
                 atlas_path = "foxima/atlaspay-custom/"
                 pid = await insert_fixture(
                     m.Payment,

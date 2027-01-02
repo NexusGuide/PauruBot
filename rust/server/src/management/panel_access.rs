@@ -5,7 +5,7 @@ use pauru_server::{
 };
 use sqlx::Row;
 
-async fn connect(row: &sqlx::postgres::PgRow) -> Option<Panel> {
+pub(crate) async fn connect(row: &sqlx::postgres::PgRow) -> Option<Panel> {
     let base = reqwest::Url::parse(row.try_get("base_url").ok()?).ok()?;
     if base.scheme() != "https" {
         return None;
@@ -22,8 +22,12 @@ async fn connect(row: &sqlx::postgres::PgRow) -> Option<Panel> {
     if !addresses.iter().all(|addr| allowed(addr.ip(), private)) {
         return None;
     }
-    let driver = Driver::Pasarguard {
-        legacy: row.try_get::<Value, _>("options").ok()?["legacy_paths"] == true,
+    let driver = match row.try_get::<&str, _>("kind").ok()? {
+        "marzban" => Driver::Marzban,
+        "pasarguard" => Driver::Pasarguard {
+            legacy: row.try_get::<Value, _>("options").ok()?["legacy_paths"] == true,
+        },
+        _ => return None,
     };
     Panel::with_certificate(
         base,
@@ -65,11 +69,33 @@ pub(crate) async fn groups_for(
     id: Option<i64>,
 ) -> std::result::Result<Option<Vec<Value>>, sqlx::Error> {
     let Some(row)=sqlx::query("SELECT kind,base_url,username,password_enc,options,tls_cert_pem,allow_private_address FROM panels WHERE shop_id=$1 AND ($2::bigint IS NULL OR id=$2) ORDER BY id LIMIT 1").bind(shop).bind(id).fetch_optional(db).await? else{return Ok(None)};
-    if row.try_get::<&str, _>("kind")? != "pasarguard" {
-        return Ok(None);
-    }
+
     let Some(panel) = connect(&row).await else {
         return Ok(None);
     };
-    Ok(panel.groups().await.ok())
+    Ok(panel.options().await.ok())
+}
+
+pub(super) async fn inspect(ctx: &mut Context<'_>, id: i64, op: Op) -> Result<Value> {
+    let row=sqlx::query("SELECT kind,base_url,username,password_enc,options,tls_cert_pem,allow_private_address FROM panels WHERE id=$1 AND shop_id=$2").bind(id).bind(ctx.shop).fetch_optional(&mut *ctx.db).await?.ok_or(Failure::NotFound)?;
+    let result = tokio::time::timeout(std::time::Duration::from_secs(17), async {
+        let panel = connect(&row).await?;
+        if op == PanelAdmins {
+            panel.admins().await.ok()
+        } else {
+            Some(json!({"ok":true,"options":panel.options().await.ok()?}))
+        }
+    })
+    .await
+    .ok()
+    .flatten();
+    if op == PanelAdmins {
+        return result.ok_or(Failure::HttpError(502, "admins_unsupported"));
+    }
+    let mut data =
+        result.unwrap_or_else(|| json!({"ok":false,"error":"panel_unavailable","options":[]}));
+    if op == PlanOptions {
+        data["kind"] = json!(row.try_get::<&str, _>("kind")?)
+    }
+    Ok(data)
 }

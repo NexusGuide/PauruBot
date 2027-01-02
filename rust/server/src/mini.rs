@@ -7,6 +7,7 @@ mod catalog;
 pub(crate) mod channel;
 mod crypto;
 mod discounts;
+mod external;
 mod gifts;
 mod help;
 mod history;
@@ -110,6 +111,7 @@ enum Op {
     Logo,
     Catalog,
     CryptoClaim,
+    ExternalLookup,
     AtlasInit,
     AtlasReceipt,
     ResellerDesk,
@@ -207,6 +209,10 @@ pub fn routes() -> Router<App> {
         .route(
             "/api/webapp/reseller/desk",
             get(handle).layer(Extension(Op::ResellerDesk)),
+        )
+        .route(
+            "/api/webapp/foxima/external-renewal/lookup",
+            post(handle).layer(Extension(Op::ExternalLookup)),
         )
         .route(
             "/api/webapp/foxima/atlaspay-custom/init",
@@ -728,6 +734,7 @@ async fn run(
             | Op::Logo
             | Op::ResellerDesk
             | Op::CryptoClaim
+            | Op::ExternalLookup
             | Op::AtlasInit
             | Op::AtlasReceipt
             | Op::Catalog
@@ -926,6 +933,7 @@ async fn run(
                 return logo::serve(&mut redis, &who).await;
             }
             Op::ResellerDesk => reseller::view(&mut tx, who.shop, account.id, query).await?,
+            Op::ExternalLookup => external::lookup(&mut tx, who.shop, body).await?,
             Op::AtlasInit | Op::AtlasReceipt => {
                 atlas::execute(&mut tx, &who, account.id, op, body).await?
             }
