@@ -12,6 +12,7 @@ mod gifts;
 mod help;
 mod history;
 mod inbox;
+mod links;
 mod logo;
 mod lottery;
 pub(crate) mod media;
@@ -105,6 +106,7 @@ enum Op {
     Services,
     ServiceDetail,
     Devices,
+    ServiceLinks,
     ServiceRevoke,
     MoveOptions,
     CancelQuote,
@@ -289,6 +291,10 @@ pub fn routes() -> Router<App> {
         .route(
             "/api/webapp/services/{service_id}",
             get(handle).layer(Extension(Op::ServiceDetail)),
+        )
+        .route(
+            "/api/webapp/services/{service_id}/links",
+            get(handle).layer(Extension(Op::ServiceLinks)),
         )
         .route(
             "/api/webapp/services/{service_id}/devices",
@@ -748,6 +754,7 @@ async fn run(
             | Op::PayOrder
             | Op::PreviewRenewal
             | Op::Services
+            | Op::ServiceLinks
             | Op::Devices
             | Op::ServiceDetail
             | Op::ServiceRevoke
@@ -935,6 +942,15 @@ async fn run(
                     account.id,
                     *path.get("order_id").ok_or(BAD)?,
                     op == Op::CancelOrder,
+                )
+                .await?
+            }
+            Op::ServiceLinks => {
+                links::list(
+                    &mut tx,
+                    who.shop,
+                    account.id,
+                    *path.get("service_id").ok_or(BAD)?,
                 )
                 .await?
             }

@@ -607,6 +607,7 @@ async def main():
                 from paurubot.api.routes.webapp import service_view
                 from paurubot.core.settings import defaults
 
+                assert (await c.get("services/1/links")).status_code == 404
                 assert (await c.get("services/1/devices")).status_code == 404
                 assert (await c.post("services/1/revoke")).status_code == 404
                 assert (await c.get("services/1?refresh=true")).status_code == 404
@@ -2122,6 +2123,14 @@ async def main():
                         m.Panel.__table__.update().where(m.Panel.id == 1).values(kind="pasarguard")
                     )
                     await conn.commit()
+                    links = await c.get("services/1/links")
+                    assert links.json() == {
+                        "links": [
+                            "vless://test@example.invalid:443",
+                            "tg://socks?server=example.invalid&port=1080",
+                        ],
+                        "telegram_proxies": {"1": "https://t.me/socks?server=example.invalid&port=1080"},
+                    }, links.text
                     lookup = "foxima/external-renewal/lookup"
                     payload = {"panel_id": 1, "username": " alice "}
                     found = await c.post(lookup, json=payload)

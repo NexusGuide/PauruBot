@@ -61,6 +61,18 @@ def local_panel():
             self.reply({"access_token": "sample"})
 
         def do_GET(self):
+            if self.path == "/sub/rotated":
+                import base64
+
+                assert self.headers.get("Authorization") is None
+                data = base64.b64encode(
+                    b"vless://test@localhost:443\nvless://test@example.invalid:443\ntg://socks?server=example.invalid&port=1080"
+                )
+                self.send_response(200)
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+                return
             if self.headers.get("Authorization") != "Bearer sample":
                 return self.send_error(401)
             url = urlsplit(self.path)
