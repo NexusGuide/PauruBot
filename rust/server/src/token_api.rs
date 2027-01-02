@@ -1,5 +1,6 @@
 //! Shared authenticated Marzban and PasarGuard HTTP operations.
 //! The caller supplies the approved socket address from panel egress policy.
+mod devices;
 mod stats;
 use reqwest::{Client, Response, Url};
 use serde_json::{Value, json};
@@ -16,6 +17,8 @@ pub enum Error {
 type Result<T> = std::result::Result<T, Error>;
 pub enum Driver {
     Marzban,
+    Xui(Option<Zeroizing<String>>),
+    Rebecca(Option<Zeroizing<String>>),
     Pasarguard { legacy: bool },
 }
 pub struct Panel {
@@ -105,6 +108,17 @@ impl Panel {
         url
     }
     async fn fresh(&self, stale: Option<&str>) -> Result<Zeroizing<String>> {
+        match &self.driver {
+            Driver::Rebecca(Some(token)) => {
+                return if stale.is_some() {
+                    Err(Error::Http(401))
+                } else {
+                    Ok(token.clone())
+                };
+            }
+            Driver::Xui(_) => return Err(Error::Config),
+            _ => (),
+        }
         let mut guard = self.token.lock().await;
         if let Some(t) = guard.as_ref().filter(|v| Some(v.as_str()) != stale) {
             return Ok(t.clone());
@@ -158,6 +172,9 @@ impl Panel {
         Err(Error::Http(401))
     }
     pub async fn options(&self) -> Result<Vec<Value>> {
+        if matches!(self.driver, Driver::Rebecca(_) | Driver::Xui(_)) {
+            return self.service_options().await;
+        }
         if !matches!(self.driver, Driver::Marzban) {
             return self.groups().await;
         }

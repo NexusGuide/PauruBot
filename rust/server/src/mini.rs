@@ -104,6 +104,7 @@ enum Op {
     PreviewRenewal,
     Services,
     ServiceDetail,
+    Devices,
     ServiceRevoke,
     MoveOptions,
     CancelQuote,
@@ -288,6 +289,10 @@ pub fn routes() -> Router<App> {
         .route(
             "/api/webapp/services/{service_id}",
             get(handle).layer(Extension(Op::ServiceDetail)),
+        )
+        .route(
+            "/api/webapp/services/{service_id}/devices",
+            get(handle).layer(Extension(Op::Devices)),
         )
         .route(
             "/api/webapp/services/{service_id}/revoke",
@@ -743,6 +748,7 @@ async fn run(
             | Op::PayOrder
             | Op::PreviewRenewal
             | Op::Services
+            | Op::Devices
             | Op::ServiceDetail
             | Op::ServiceRevoke
             | Op::MoveOptions
@@ -929,6 +935,16 @@ async fn run(
                     account.id,
                     *path.get("order_id").ok_or(BAD)?,
                     op == Op::CancelOrder,
+                )
+                .await?
+            }
+            Op::Devices => {
+                services::devices(
+                    &mut tx,
+                    &mut redis,
+                    who.shop,
+                    account.id,
+                    *path.get("service_id").ok_or(BAD)?,
                 )
                 .await?
             }

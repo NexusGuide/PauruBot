@@ -30,6 +30,19 @@ def local_panel():
             self.wfile.write(json.dumps(body).encode())
 
         def do_POST(self):
+            if self.path == "/login":
+                self.send_response(200)
+                self.send_header("Set-Cookie", "session=local; Secure; HttpOnly")
+                self.send_header("Content-Length", "16")
+                self.end_headers()
+                self.wfile.write(b'{"success":true}')
+                return
+            if self.path.endswith("/clientIps/sample"):
+                if self.headers.get("Cookie") != "session=local":
+                    return self.send_error(403)
+                return self.reply(
+                    {"success": True, "obj": ["192.0.2.1 (now)", {"ip": "2001:db8::1"}, "192.0.2.1", "bad"]}
+                )
             if self.path == "/api/user/by-username/sample/revoke_sub":
                 if self.headers.get("Authorization") != "Bearer sample":
                     return self.send_error(403)
@@ -64,6 +77,12 @@ def local_panel():
                     return self.send_error(400)
                 return self.reply({"total": 4, "users": users})
             replies = {
+                "/api/core/access/insights": {
+                    "items": [
+                        {"user_label": "sample", "sources": ["192.0.2.1", "2001:db8::1"]},
+                        {"user_key": "unrelated", "sources": ["192.0.3.1"]},
+                    ]
+                },
                 "/api/system": {
                     "version": "local",
                     "total_user": "4",

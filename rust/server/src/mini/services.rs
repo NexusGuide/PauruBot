@@ -337,3 +337,39 @@ pub(super) async fn options(
     }
     Ok(json!({"refund":refund,"requires_approval":approval,"pending":pending}))
 }
+
+pub(super) async fn devices(
+    tx: &mut Transaction<'_, Postgres>,
+    redis: &mut MultiplexedConnection,
+    shop: i64,
+    customer: i64,
+    id: i64,
+) -> Result<Value> {
+    use sqlx::Row;
+    const UNAVAILABLE: Fail = Fail(503, "panel_unavailable");
+    let row=sqlx::query("SELECT p.kind,p.base_url,p.username,p.password_enc,p.options,p.tls_cert_pem,p.allow_private_address,s.panel_username,coalesce(l.ip_limit,0)::bigint AS ip_limit
+    FROM services s JOIN panels p ON p.id=s.panel_id LEFT JOIN plans l ON l.id=s.plan_id WHERE s.id=$1 AND s.shop_id=$2 AND s.customer_id=$3 AND s.status<>'deleted'").bind(id).bind(shop).bind(customer).fetch_optional(&mut **tx).await?.ok_or(MISSING)?;
+    if !matches!(row.try_get::<&str, _>("kind")?, "xui" | "rebecca") {
+        return Err(Fail(409, "devices_unsupported"));
+    }
+    if webapp::hit(redis, &format!("rl:devices:{id}"), 60)
+        .await
+        .map_err(|_| DOWN)?
+        > 6
+    {
+        return Err(Fail(429, "rate_limited"));
+    }
+    let name: &str = row.try_get("panel_username")?;
+    let limit = row.try_get("ip_limit")?;
+    tokio::time::timeout(std::time::Duration::from_secs(17), async {
+        crate::management::panel_access::connect(&row)
+            .await?
+            .devices(name, limit)
+            .await
+            .ok()
+    })
+    .await
+    .ok()
+    .flatten()
+    .ok_or(UNAVAILABLE)
+}

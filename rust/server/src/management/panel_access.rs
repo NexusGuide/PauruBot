@@ -22,8 +22,20 @@ pub(crate) async fn connect(row: &sqlx::postgres::PgRow) -> Option<Panel> {
     if !addresses.iter().all(|addr| allowed(addr.ip(), private)) {
         return None;
     }
+    let api_token = || -> Option<Option<zeroize::Zeroizing<String>>> {
+        let options: Value = row.try_get("options").ok()?;
+        let Some(enc) = options["api_token_enc"].as_str().filter(|s| !s.is_empty()) else {
+            return Some(None);
+        };
+        let bytes = zeroize::Zeroizing::new(cipher.decrypt(enc).ok()?);
+        Some(Some(zeroize::Zeroizing::new(
+            std::str::from_utf8(&bytes).ok()?.to_owned(),
+        )))
+    };
     let driver = match row.try_get::<&str, _>("kind").ok()? {
         "marzban" => Driver::Marzban,
+        "rebecca" => Driver::Rebecca(api_token()?),
+        "xui" => Driver::Xui(api_token()?),
         "pasarguard" => Driver::Pasarguard {
             legacy: row.try_get::<Value, _>("options").ok()?["legacy_paths"] == true,
         },

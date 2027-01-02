@@ -607,6 +607,7 @@ async def main():
                 from paurubot.api.routes.webapp import service_view
                 from paurubot.core.settings import defaults
 
+                assert (await c.get("services/1/devices")).status_code == 404
                 assert (await c.post("services/1/revoke")).status_code == 404
                 assert (await c.get("services/1?refresh=true")).status_code == 404
                 assert (await c.post("services/1/rename", json={"label": "foreign"})).status_code == 404
@@ -2105,6 +2106,22 @@ async def main():
                     )
                     async with Redis.from_url(os.environ["REDIS_URL"]) as kv:
                         assert not await kv.exists("lock:service:modify:1")
+                    assert (await c.get("services/1/devices")).status_code == 409
+                    for kind in ("xui", "rebecca"):
+                        await conn.execute(
+                            m.Panel.__table__.update().where(m.Panel.id == 1).values(kind=kind)
+                        )
+                        await conn.commit()
+                        devices = await c.get("services/1/devices")
+                        assert devices.json() == {
+                            "count": 2,
+                            "limit": 0,
+                            "addresses": ["192.0.2.x", "2001:0db8:0000:…"],
+                        }, devices.text
+                    await conn.execute(
+                        m.Panel.__table__.update().where(m.Panel.id == 1).values(kind="pasarguard")
+                    )
+                    await conn.commit()
                     lookup = "foxima/external-renewal/lookup"
                     payload = {"panel_id": 1, "username": " alice "}
                     found = await c.post(lookup, json=payload)
