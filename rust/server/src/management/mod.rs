@@ -172,6 +172,7 @@ enum Op {
     SaveText,
     Settings,
     FxSettings,
+    PatchFxSettings,
     ImportBundle,
     ExportBundle,
     ExportSettings,
@@ -580,6 +581,10 @@ pub fn routes() -> Router<App> {
         .route(
             "/api/admin/foxima/settings",
             get(handle).layer(Extension(FxSettings)),
+        )
+        .route(
+            "/api/admin/foxima/settings",
+            axum::routing::patch(handle).layer(Extension(PatchFxSettings)),
         )
         .route(
             "/api/admin/foxima/file-rules",
@@ -1612,6 +1617,7 @@ async fn handle(
             | TicketReply
             | OldReceipts
             | RejectPayment
+            | PatchFxSettings
             | UpdateCron
             | SaveButtons
     ) {
@@ -1915,8 +1921,8 @@ impl Request<'_> {
             return permissions.contains(&"resellers.manage");
         }
         let key = match self.op {
-            ClearCache | ExportSettings | CheckChannel | VerifyChannels | AddForced | AddTrust
-            | SetupTopics | TestTopic => "settings.write",
+            PatchFxSettings | ClearCache | ExportSettings | CheckChannel | VerifyChannels
+            | AddForced | AddTrust | SetupTopics | TestTopic => "settings.write",
             CreateStaff | EditStaff => "staff.manage",
             VoidPayment | ConfirmVoid | RefundOrder | ConfirmRefund | RecordSettlement => {
                 "payments.refund"
@@ -2084,6 +2090,7 @@ impl Request<'_> {
             ExportBundle => bundle::export(&mut ctx).await,
             ExportSettings => foxima::export(&mut ctx, self).await,
             Settings | FxSettings => foxima::settings(&mut ctx, self.op, off).await,
+            PatchFxSettings => foxima::patch(&mut ctx, self.body).await,
             AddDomain | LinkDomain | RemoveDomain => infrastructure::domain(&mut ctx, self).await,
             MyBot | DisconnectBot | ResellerBot | StopBot | AllowBot => {
                 infrastructure::resale(&mut ctx, self).await

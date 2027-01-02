@@ -919,6 +919,29 @@ def exercise(c, login, cache):
     fx = get("foxima/settings")
     assert fx["values"]["rialit_api_key"] == "••••••••"
     assert "secret_fixture" not in json.dumps(fx)
+    path = "foxima/settings"
+    changed = call(
+        "PATCH",
+        path,
+        {
+            "values": {
+                "rialit_api_key": "••••••••",
+                "tetraminator_api_key": "local_fixture",
+                "auto_file_delivery_enabled": True,
+                "unknown": True,
+            }
+        },
+    )
+    assert changed == {"updated": ["auto_file_delivery_enabled", "tetraminator_api_key"]}
+    call(
+        "PATCH",
+        path,
+        {"values": {"auto_file_delivery_enabled": False, "proxy_panel_url": "file:///tmp/test"}},
+        422,
+    )
+    refreshed = get(path)["values"]
+    assert refreshed["auto_file_delivery_enabled"] is True
+    assert refreshed["tetraminator_api_key"] == "••••••••"
     assert fx["values"]["account_keyboard_layout"] == [[dict(id="back", style="none")]]
     assert get("foxima/trust-queue")["items"][0]["text"] == "آ" * 240
     assert get("foxima/telemetry")["items"][0]["action"] == "hello"
@@ -2096,6 +2119,12 @@ def probe(env, cache, key, token, initial, replacement):
                 assert denied.status_code == 403
             assert c.get("/api/admin/discounts").status_code == 403
             assert c.get("/api/admin/foxima/settings").status_code == 403
+            assert (
+                c.patch(
+                    "/api/admin/foxima/settings", headers={"x-csrf-token": "test"}, json={"values": {}}
+                ).status_code
+                == 403
+            )
             assert c.get("/api/admin/partner-bots").status_code == 403
             login(1, 2)
             assert c.get("/api/admin/settings").status_code == 403
@@ -2808,6 +2837,15 @@ async def main():
                     prefix,
                     digest,
                 ) = await asyncio.to_thread(probe, env, cache, key, token, initial, replacement)
+            for name, expected in [
+                ("rialit_api_key", "secret_fixture"),
+                ("tetraminator_api_key", "local_fixture"),
+            ]:
+                encrypted = await conn.scalar(
+                    text("SELECT value->>'enc' FROM shop_settings WHERE shop_id=1 AND key=:key"),
+                    {"key": name},
+                )
+                assert secretbox.decrypt("payment", encrypted) == expected
             hashed, version = (
                 await conn.execute(text("SELECT password_hash,session_version FROM staff WHERE id=1"))
             ).one()

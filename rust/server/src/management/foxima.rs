@@ -459,3 +459,95 @@ pub(super) async fn prices(c: &mut Context<'_>, b: &Value) -> Result<Value> {
     .fetch_all(&mut *c.db).await.map_err(|e|if e.as_database_error().and_then(|e|e.code()).as_deref()==Some("22003"){invalid("delta")}else{e.into()})?;
     Ok(json!({"dry_run":dry,"count":rows.len(),"items":rows}))
 }
+
+fn normalize(key: &str, raw: &Value) -> Result<Value> {
+    use pauru_core::settings::{boolean, validate_collection, validate_number, validate_text};
+    let invalid = || Failure::HttpError(422, "invalid_setting");
+    let spec = spec(key).ok_or_else(invalid)?;
+    if key == "account_keyboard_layout" {
+        return Ok(account_layout(raw));
+    }
+    if matches!(key, "proxy_telegram_url" | "proxy_panel_url") {
+        let text = if raw.is_null() {
+            ""
+        } else {
+            raw.as_str().ok_or_else(invalid)?.trim()
+        };
+        if !text.is_empty()
+            && !reqwest::Url::parse(text).is_ok_and(|url| {
+                url.has_host() && matches!(url.scheme(), "http" | "https" | "socks5" | "socks5h")
+            })
+        {
+            return Err(Failure::HttpError(422, "invalid_proxy_url"));
+        }
+        return Ok(json!(text));
+    }
+    if raw.is_null() {
+        return Ok(Value::Null);
+    }
+    match spec.kind.as_str() {
+        "bool" => Ok(json!(
+            raw.as_bool()
+                .or_else(|| boolean(raw.as_str().unwrap_or(&raw.to_string())))
+                .ok_or_else(invalid)?
+        )),
+        "int" => {
+            if raw.as_str().is_some_and(|s| {
+                matches!(s.trim().to_ascii_lowercase().as_str(), "" | "none" | "null")
+            }) {
+                return Ok(Value::Null);
+            }
+            let n = raw
+                .as_i64()
+                .or_else(|| raw.as_str()?.trim().parse().ok())
+                .ok_or_else(invalid)?;
+            validate_number(key, n.into()).map_err(|_| invalid())?;
+            Ok(json!(n))
+        }
+        "str" => {
+            let s = raw.as_str().ok_or_else(invalid)?;
+            validate_text(key, s).map_err(|_| invalid())?;
+            Ok(json!(s))
+        }
+        "dict" | "list"
+            if (spec.kind == "list" && raw.is_array())
+                || (spec.kind == "dict" && raw.is_object()) =>
+        {
+            validate_collection(key, &raw.to_string()).map_err(|_| invalid())?;
+            Ok(raw.clone())
+        }
+        _ => Err(invalid()),
+    }
+}
+
+pub(super) async fn patch(ctx: &mut Context<'_>, body: &Value) -> Result<Value> {
+    let empty = Map::new();
+    let values = body
+        .as_object()
+        .ok_or_else(|| invalid("values"))?
+        .get("values")
+        .map(|v| v.as_object().ok_or_else(|| invalid("values")))
+        .transpose()?
+        .unwrap_or(&empty);
+    let mut clean = std::collections::BTreeMap::new();
+    for (key, value) in values {
+        if !CATALOG.foxima.contains(key) {
+            continue;
+        }
+        let secret = spec(key).ok_or_else(|| invalid("values"))?.secret;
+        if secret && value == "••••••••" {
+            continue;
+        }
+        let mut stored = normalize(key, value)?;
+        if secret && truthy(&stored) {
+            let text = stored.as_str().ok_or_else(|| invalid("values"))?;
+            stored = json!({"enc":stock::secret_cipher(b"payment")?.encrypt(text.as_bytes())});
+        }
+        clean.insert(key, stored);
+    }
+    for (key, value) in &clean {
+        sqlx::query("INSERT INTO shop_settings(shop_id,key,value) VALUES($1,$2,$3) ON CONFLICT(shop_id,key) DO UPDATE SET value=excluded.value")
+        .bind(ctx.shop).bind(key).bind(value).execute(&mut *ctx.db).await?;
+    }
+    Ok(json!({"updated":clean.keys().collect::<Vec<_>>()}))
+}
